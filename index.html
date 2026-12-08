@@ -106,10 +106,10 @@
   border: 1px solid rgba(24, 23, 42, 0.08);
   border-radius: 18px;
 }
-[data-theme="editorial-bento"] .hero-card.t1 { background: linear-gradient(180deg, #FFFFFF 0%, #F7F6FF 100%); }
-[data-theme="editorial-bento"] .hero-card.t2 { background: linear-gradient(180deg, #FFFFFF 0%, #F4FDF7 100%); }
-[data-theme="editorial-bento"] .hero-card.t3 { background: linear-gradient(180deg, #FFFFFF 0%, #FFF6F9 100%); }
-[data-theme="editorial-bento"] .hero-card.t4 { background: #FFFFFF; }
+[data-theme="editorial-bento"] .hero-card.tint-1 { background: linear-gradient(180deg, #FFFFFF 0%, #F7F6FF 100%); }
+[data-theme="editorial-bento"] .hero-card.tint-2 { background: linear-gradient(180deg, #FFFFFF 0%, #F4FDF7 100%); }
+[data-theme="editorial-bento"] .hero-card.tint-3 { background: linear-gradient(180deg, #FFFFFF 0%, #FFF6F9 100%); }
+[data-theme="editorial-bento"] .hero-card.tint-4 { background: #FFFFFF; }
 [data-theme="editorial-bento"] .sidebar { border-right: 1px solid rgba(24, 23, 42, 0.07); }
 
 [data-theme="warm-paper"] {
@@ -161,10 +161,10 @@
   box-shadow: 3px 3px 0 #16122B !important;
   border-radius: 16px;
 }
-[data-theme="pop-tactile"] .hero-card.t1 { background: #EFE8FF !important; border-top: 8px solid #6C3BFF !important; }
-[data-theme="pop-tactile"] .hero-card.t2 { background: #D6FFF0 !important; border-top: 8px solid #00D68F !important; }
-[data-theme="pop-tactile"] .hero-card.t3 { background: #FFE0EC !important; border-top: 8px solid #FF2E7E !important; }
-[data-theme="pop-tactile"] .hero-card.t4 { background: #FFF4C2 !important; border-top: 8px solid #FFC700 !important; }
+[data-theme="pop-tactile"] .hero-card.tint-1 { background: #EFE8FF !important; border-top: 8px solid #6C3BFF !important; }
+[data-theme="pop-tactile"] .hero-card.tint-2 { background: #D6FFF0 !important; border-top: 8px solid #00D68F !important; }
+[data-theme="pop-tactile"] .hero-card.tint-3 { background: #FFE0EC !important; border-top: 8px solid #FF2E7E !important; }
+[data-theme="pop-tactile"] .hero-card.tint-4 { background: #FFF4C2 !important; border-top: 8px solid #FFC700 !important; }
 [data-theme="pop-tactile"] .btn-primary {
   background: #6C3BFF !important; color: #FFFFFF !important;
   border: 2px solid #16122B !important; box-shadow: 2px 2px 0 #16122B;
@@ -215,10 +215,10 @@
   border-color: #2D313B;
   color: #E4E4E7;
 }
-[data-theme="semaforo-tatico"] .hero-card.t1 { border-top: 4px solid #16A34A; }
-[data-theme="semaforo-tatico"] .hero-card.t2 { border-top: 4px solid #F59E0B; }
-[data-theme="semaforo-tatico"] .hero-card.t3 { border-top: 4px solid #DC2626; }
-[data-theme="semaforo-tatico"] .hero-card.t4 { border-top: 4px solid #18181B; }
+[data-theme="semaforo-tatico"] .hero-card.tint-1 { border-top: 4px solid #16A34A; }
+[data-theme="semaforo-tatico"] .hero-card.tint-2 { border-top: 4px solid #F59E0B; }
+[data-theme="semaforo-tatico"] .hero-card.tint-3 { border-top: 4px solid #DC2626; }
+[data-theme="semaforo-tatico"] .hero-card.tint-4 { border-top: 4px solid #18181B; }
 
 [data-theme="aurora-midnight"] {
   --bg: #0B0D17; --surface: #131626; --surface-2: #1A1E33; --sidebar-bg: #0E101D;
@@ -545,6 +545,28 @@ textarea { resize: vertical; }
   border-radius: 24px; padding: 26px 28px; box-shadow: 0 24px 60px rgba(0,0,0,0.16);
 }
 
+
+/* ==================== OVERFLOW & RESPONSIVE HARDENING ==================== */
+.main-wrap, .main-inner, .page-view, .card, .hero-card, .chart-box { min-width: 0; max-width: 100%; }
+.card, .hero-card { overflow: hidden; }
+.chart-box { position: relative; width: 100%; overflow: hidden; }
+.chart-box canvas { max-width: 100% !important; }
+.hero-grid-4 { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.05fr); }
+.mid-grid-2 { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.perf-grid-4 { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr) minmax(0, 0.85fr) minmax(0, 0.85fr); }
+.bottom-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1340px) {
+  .perf-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1240px) {
+  .hero-grid-4, .perf-grid-4, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .hero-grid-4, .mid-grid-2, .perf-grid-4, .bottom-grid-2, .grid-2, .grid-3, .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head>
 <body>
@@ -669,11 +691,14 @@ textarea { resize: vertical; }
           <div class="hero-card tint-4">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <span class="hero-label" style="margin-bottom:0;"><i data-lucide="timer" style="width:14px;height:14px;color:var(--primary);"></i>Cronômetro</span>
-              <button class="btn btn-soft btn-sm" onclick="openExpandedTimerModal()"><i data-lucide="arrow-up-right" style="width:13px;height:13px;"></i>Expandir</button>
+              <button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" onclick="openExpandedTimerModal()"><i data-lucide="arrow-up-right" style="width:12px;height:12px;"></i>Expandir</button>
             </div>
-            <div style="display:flex;align-items:baseline;justify-content:space-between;margin:4px 0;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;">
               <span class="tabular font-display" id="homeTimerClock" style="font-size:30px;font-weight:800;line-height:1;">25:00</span>
-              <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
+                <button class="btn btn-outline btn-sm" id="homeFreeModeBtn" style="padding:3px 8px;font-size:11px;" title="Alternar entre Modo Livre (00:00 ↑) e Regressivo" onclick="toggleFreeModeQuick()">Livre ↑</button>
+              </div>
             </div>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-primary btn-sm" id="homeTimerBtn" onclick="toggleTimer()" style="flex:1;"><i data-lucide="play" style="width:13px;height:13px;"></i><span>Iniciar</span></button>
@@ -1112,6 +1137,29 @@ function setCloudUI(ok, text) {
   if (txt) txt.textContent = text;
   if (log) log.textContent = text + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
+let _lastAppliedCloudTs = 0;
+let _unsubFirestore = null;
+function applyRemotePayload(rem, manual) {
+  if (!rem || typeof rem !== 'object') return;
+  const remTs = Number(rem.updatedAt || 0);
+  const locTs = Number(state.updatedAt || 0);
+  if (manual || (remTs > locTs && remTs !== _lastAppliedCloudTs)) {
+    _lastAppliedCloudTs = remTs;
+    state = Object.assign(state, rem);
+    if (!state.planOverrides) state.planOverrides = {};
+    if (!state.topicOverrides) state.topicOverrides = {};
+    if (!state.mapaChecks) state.mapaChecks = {};
+    if (!state.mapaFinalChecks) state.mapaFinalChecks = {};
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+    applyTheme(state.theme || 'digital-cool', true);
+    renderExamSelectors();
+    goView(currentView);
+    setCloudUI(true, 'Firestore: Sincronizado');
+    if (manual) showToast('Dados baixados do Firestore!');
+    else showToast('Atualizado em tempo real pela nuvem!');
+  }
+}
+
 function initFirebase() {
   try {
     if (typeof firebase !== 'undefined' && firebase.initializeApp) {
@@ -1120,6 +1168,18 @@ function initFirebase() {
       cloudConnected = true;
       setCloudUI(true, 'Firestore: Conectado');
       pullFromFirestore(false);
+      // Real-time sync across MacBook, Windows, iPad & iPhone
+      if (_unsubFirestore) { try { _unsubFirestore(); } catch(e) {} }
+      _unsubFirestore = db.collection('studyera_users').doc('rapha_main').onSnapshot(snap => {
+        if (snap.exists && snap.data() && snap.data().payload) {
+          try { applyRemotePayload(JSON.parse(snap.data().payload), false); } catch(e) {}
+        }
+      }, err => {
+        setCloudUI(false, 'Modo Local');
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') pullFromFirestore(false);
+      });
     } else setCloudUI(false, 'Modo Local');
   } catch (e) { cloudConnected = false; setCloudUI(false, 'Modo Local'); }
 }
@@ -1214,14 +1274,9 @@ async function pullFromFirestore(manual) {
   if (!db) return;
   try {
     const snap = await db.collection('studyera_users').doc('rapha_main').get();
-    if (snap.exists && snap.data().payload) {
+    if (snap.exists && snap.data() && snap.data().payload) {
       const rem = JSON.parse(snap.data().payload);
-      if ((rem.updatedAt||0) > (state.updatedAt||0) || manual) {
-        state = Object.assign(state, rem);
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
-        applyTheme(state.theme); renderExamSelectors(); goView(currentView);
-        if (manual) showToast('Dados baixados do Firestore!');
-      }
+      applyRemotePayload(rem, !!manual);
     } else if (manual) await syncToFirestore(true);
     setCloudUI(true, 'Firestore: Sincronizado');
   } catch(e) { setCloudUI(false, 'Modo Local'); }
@@ -1230,15 +1285,15 @@ async function pullFromFirestore(manual) {
 /* ==================== UTILS ==================== */
 function fmtHM(mins) { const m = Math.round(mins||0), h = Math.floor(m/60), r = m%60; return h>0?`${h}h ${String(r).padStart(2,'0')}m`:`${r} min`; }
 function fmtDateBR(ymd) { if(!ymd) return '—'; const p=ymd.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:ymd; }
-function fmtClock(sec) { const m=Math.floor(sec/60), s=sec%60; return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
+function fmtClock(sec) { sec=Math.max(0,Math.floor(sec||0)); const h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60; return h>0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function showToast(msg) { const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(()=>t.classList.remove('show'),2800); }
 function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function closeModal() { document.getElementById('modalBackdrop').classList.remove('show'); }
 function openModal(html) { document.getElementById('modalBox').innerHTML=html; document.getElementById('modalBackdrop').classList.add('show'); if(window.lucide) lucide.createIcons(); }
 
 /* ==================== THEMES ==================== */
-function applyTheme(id) {
-  state.theme = id; document.documentElement.setAttribute('data-theme', id); saveState();
+function applyTheme(id, skipSave) {
+  state.theme = id; document.documentElement.setAttribute('data-theme', id); if (!skipSave) saveState();
   const th = THEMES.find(t=>t.id===id);
   const b = document.getElementById('activeThemeBadge'); if (b&&th) b.textContent='Tema ativo: '+th.name;
   renderThemesGrid(); setTimeout(rebuildVisibleCharts, 60);
@@ -1255,6 +1310,71 @@ function renderThemesGrid() {
 
 /* ==================== NAVIGATION ==================== */
 let currentView = 'hoje';
+
+const DAILY_QUOTES = [
+  'Um bloco de cada vez. Respira, liga o cronômetro e vai.',
+  'O ritmo que você sustenta vence a pressa que te cansa.',
+  'Mesmo nos dias difíceis, aparecer já te mantém na frente.',
+  'Seu futuro agradece cada minuto de foco que você protege hoje.',
+  'Não precisa dar conta de tudo agora — só do próximo passo.',
+  'Constância gentil constrói resultados sólidos.',
+  'Aprender de verdade pede calma, não perfeição.',
+  'Cada questão entendida hoje é uma dúvida a menos no dia da prova.',
+  'Respeite suas pausas: descansar bem também faz parte de estudar bem.',
+  'Pequenos avanços diários viram grandes conquistas quase sem você notar.',
+  'Você já percorreu muito caminho — confie no processo que está construindo.',
+  'Hoje não precisa ser épico; precisa ser possível e consistente.',
+  'Quando a mente cansar, diminua o passo, não a direção.',
+  'Errar no treino é presente: é a chance de acertar quando realmente importa.',
+  'Foco calmo rende o dobro do desespero.',
+  'Um assunto revisado com atenção vale mais que cinco lidos correndo.',
+  'Celebre cada bloco concluído, por menor que pareça.',
+  'Você não precisa saber tudo hoje — só um pouco mais do que ontem.',
+  'Respire fundo: clareza vem quando a gente desacelera para entender.',
+  'O seu melhor possível de hoje já é suficiente.',
+  'Cuidar da sua mente é cuidar da sua aprovação.',
+  'Estudar com leveza ajuda a memória a guardar o que importa.',
+  'Sem comparação com ninguém: só você, seu plano e o seu ritmo.',
+  'Cada revisão tranquila fortalece o que você já sabe.',
+  'A tranquilidade no dia da prova nasce da rotina calma que você cria agora.',
+  'Comece simples: 25 minutos de foco abrem o caminho do dia inteiro.',
+  'Dias lentos ainda contam. O importante é continuar em movimento.',
+  'Organização traz paz — e paz traz concentração.',
+  'Permita-se aprender no seu tempo, com paciência e firmeza.',
+  'Você está construindo algo bonito, tijolo por tijolo.',
+  'A confiança cresce toda vez que você cumpre um combinado consigo mesma.',
+  'Menos cobrança, mais presença no assunto que está na sua frente.',
+  'O progresso silencioso de hoje é a tranquilidade do seu amanhã.',
+  'Tudo que parece difícil agora fica natural depois de algumas revisões.',
+  'Beba água, ajeite a postura e faça só este próximo bloco com calma.',
+  'Seu esforço diário tem valor mesmo quando o resultado ainda está invisível.',
+  'Estudar bem é uma maratona serena, não uma corrida de 100 metros.',
+  'Cada página lida com atenção é um investimento que ninguém tira de você.',
+  'Vá com calma e com constância — você está no caminho certo.',
+  'A aprovação é feita de muitos dias comuns bem vividos.',
+  'Deixe a ansiedade do lado de fora: aqui dentro é só um passo de cada vez.',
+  'Acolha o cansaço, ajuste o ritmo e siga com gentileza.',
+  'O que você fixa hoje com calma fica com você por muito tempo.',
+  'Hoje é um ótimo dia para fazer o básico muito bem feito.',
+  'Confie na sua rotina: ela está trabalhando a seu favor todos os dias.'
+];
+let _quoteOffset = 0;
+function getDailyQuoteIndex() {
+  const now = new Date();
+  const daySeed = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate();
+  return (daySeed + _quoteOffset) % DAILY_QUOTES.length;
+}
+function renderDailyQuote() {
+  const el = document.getElementById('pageSub');
+  if (!el) return;
+  const q = DAILY_QUOTES[getDailyQuoteIndex()];
+  el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${q}</span><button onclick="nextDailyQuote()" title="Ver outra frase do dia" style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);font-size:11px;cursor:pointer;opacity:.75;transition:opacity .15s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='.75'">↻</button></span>`;
+}
+function nextDailyQuote() {
+  _quoteOffset++;
+  renderDailyQuote();
+}
+
 const VIEW_TITLES = {
   hoje:['Olá, Rapha!','Mais um passo rumo à sua aprovação.'],
   plano:['Plano de estudos','Organize atividades diárias, semanais e acompanhe seus 25 dias.'],
@@ -1279,7 +1399,7 @@ function goView(view) {
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active', b.dataset.view===view));
   const [h,s] = VIEW_TITLES[view] || ['studyera.',''];
   document.getElementById('pageHeading').textContent = h;
-  document.getElementById('pageSub').textContent = s;
+  if (view === 'hoje') renderDailyQuote(); else document.getElementById('pageSub').textContent = s;
   document.getElementById('sidebar').classList.remove('mobile-open');
   updateFloatingTimer();
   if (view==='hoje') { renderHome(); setTimeout(buildHomeCharts,30); }
@@ -1320,6 +1440,9 @@ function syncTimerUI() {
   const fqc = document.getElementById('floatQClock'); if (fqc) { fqc.style.display=(qTimer.running||qTimer.sec>0)?'inline-block':'none'; fqc.textContent='Q '+qTxt; }
   const mqt = document.getElementById('miniQBtnTxt'); if (mqt) mqt.textContent = qTimer.running?'Parar Q':'Questão';
   const hb = document.getElementById('homeTimerBtn'); if (hb) hb.innerHTML = `<i data-lucide="${timer.running?'pause':'play'}" style="width:13px;height:13px;"></i><span>${timer.running?'Pausar':'Iniciar'}</span>`;
+  const eb = document.getElementById('expTimerBtn'); if (eb) eb.textContent = timer.running?'Pausar':'Iniciar';
+  const eqb = document.getElementById('expQBtn'); if (eqb) eqb.textContent = qTimer.running?'Pausar':'Iniciar questão';
+  const hfb = document.getElementById('homeFreeModeBtn'); if (hfb) { hfb.textContent = timer.mode==='stopwatch'?'Livre ↑ ✓':'Livre ↑'; hfb.classList.toggle('btn-primary', timer.mode==='stopwatch'); hfb.classList.toggle('btn-outline', timer.mode!=='stopwatch'); }
   const sb = document.getElementById('sessTimerBtn'); if (sb) sb.innerHTML = `<i data-lucide="${timer.running?'pause':'play'}" style="width:14px;height:14px;"></i><span>${timer.running?'Pausar':'Iniciar'}</span>`;
   const fb = document.getElementById('focusPlayBtn'); if (fb) fb.textContent = timer.running?'Pausar':'Retomar';
   const qlb = document.getElementById('qLapStartBtn'); if (qlb) qlb.textContent = qTimer.running?'Pausar questão':'Iniciar questão';
@@ -1374,19 +1497,45 @@ function renderQuestionLaps() {
   if (avgB) avgB.textContent = laps.length ? `Média: ${Math.round(laps.reduce((a,b)=>a+b.sec,0)/laps.length)}s (${laps.length}q)` : 'Média: —';
   if (box) box.innerHTML = laps.length ? laps.slice(0,6).map(l=>`<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--border);"><span>${l.ts} · ${l.subj}</span><span><strong>${l.sec}s</strong> · <span style="color:${l.ok?'var(--success)':'var(--danger)'};font-weight:600;">${l.ok?'Acertou':'Errou'}</span></span></div>`).join('') : 'Nenhuma questão cronometrada ainda.';
 }
+function setTimerFreeMode() {
+  clearInterval(timer.interval);
+  timer.running = false;
+  timer.mode = 'stopwatch';
+  timer.elapsedSec = 0;
+  syncTimerUI();
+  if (document.getElementById('expTimerClock')) openExpandedTimerModal();
+  showToast('Modo Livre ativo: começa em 00:00 e sobe as horas!');
+}
+function toggleFreeModeQuick() {
+  if (timer.mode === 'stopwatch') { setTimerPreset(25); showToast('Modo regressivo: 25 min'); }
+  else { setTimerFreeMode(); }
+}
 function openExpandedTimerModal() {
+  const isFree = timer.mode === 'stopwatch';
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
       <h3 style="font-size:18px;">Cronômetro de estudos &amp; Questão</h3>
       <button class="btn btn-soft btn-sm" onclick="closeModal();openFocusMode();">Modo Foco tela cheia</button>
     </div>
-    <div style="text-align:center;padding:14px;border-radius:16px;background:var(--surface-2);margin-bottom:14px;">
-      <div style="font-size:12px;color:var(--text-muted);font-weight:600;">Sessão principal (${timer.subj})</div>
-      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${fmtClock(timer.mode==='stopwatch'?timer.elapsedSec:timer.leftSec)}</div>
+    <div style="text-align:center;padding:16px;border-radius:16px;background:var(--surface-2);margin-bottom:14px;">
+      <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--text-muted);font-weight:600;">Matéria:</span>
+        <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="timer.subj=this.value;syncTimerUI();">
+          ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${timer.subj===s?'selected':''}>${s}</option>`).join('')}
+        </select>
+        <span class="badge ${isFree?'success':'primary'}">${isFree?'Livre · Progressivo ↑':'Regressivo ↓'}</span>
+      </div>
+      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${fmtClock(isFree?timer.elapsedSec:timer.leftSec)}</div>
+      <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn ${isFree?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerFreeMode()">Livre (00:00 ↑)</button>
+        <button class="btn ${!isFree&&timer.totalSec===1500?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(25);openExpandedTimerModal();">25m</button>
+        <button class="btn ${!isFree&&timer.totalSec===3000?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(50);openExpandedTimerModal();">50m</button>
+        <button class="btn ${!isFree&&timer.totalSec===5400?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(90);openExpandedTimerModal();">90m</button>
+      </div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-        <button class="btn btn-primary" onclick="toggleTimer()">${timer.running?'Pausar':'Iniciar foco'}</button>
-        <button class="btn btn-outline" onclick="setTimerPreset(25)">25m</button><button class="btn btn-outline" onclick="setTimerPreset(50)">50m</button><button class="btn btn-outline" onclick="setTimerPreset(90)">90m</button>
-        <button class="btn btn-soft" onclick="closeModal();openPostSessionModal();">Finalizar</button>
+        <button class="btn btn-primary" id="expTimerBtn" onclick="toggleTimer()">${timer.running?'Pausar':'Iniciar'}</button>
+        <button class="btn btn-outline" onclick="if(timer.mode==='stopwatch'){setTimerFreeMode();}else{setTimerPreset(Math.round(timer.totalSec/60)||25);openExpandedTimerModal();}">Zerar</button>
+        <button class="btn btn-soft" onclick="closeModal();openPostSessionModal();">Finalizar e salvar</button>
       </div>
     </div>
     <div style="padding:14px;border-radius:16px;background:var(--tint-4);border:1px solid var(--border);">
@@ -1395,7 +1544,7 @@ function openExpandedTimerModal() {
         <span class="tabular font-display" id="expQClock" style="font-size:22px;font-weight:800;">${fmtClock(qTimer.sec)}</span>
       </div>
       <div style="display:flex;gap:8px;">
-        <button class="btn btn-primary btn-sm" onclick="toggleQuestionTimer()" style="flex:1;">${qTimer.running?'Pausar':'Iniciar questão'}</button>
+        <button class="btn btn-primary btn-sm" id="expQBtn" onclick="toggleQuestionTimer()" style="flex:1;">${qTimer.running?'Pausar':'Iniciar questão'}</button>
         <button class="btn btn-success btn-sm" onclick="finishQuestionLap(true)">Acertou</button>
         <button class="btn btn-danger btn-sm" onclick="finishQuestionLap(false)">Errou</button>
       </div>
@@ -2510,6 +2659,7 @@ function syncExternalLinks() {
 
 /* ==================== RENDER HOJE, CHARTS, ANALYTICS & OTHER VIEWS ==================== */
 function renderHome() {
+  if (currentView === 'hoje') renderDailyQuote();
   const isC = state.activeExam==='CETESB';
   const todayMin = (isC?0:(REAL.dayMin['2026-12-08']||0)) + (state.extraTodayMin||0);
   const goalPct = Math.min(100, Math.round(todayMin/360*100));
@@ -2531,7 +2681,7 @@ function renderHome() {
   document.getElementById('hojeErrRev').textContent = allErr.filter(e=>e.rev).length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e=>!e.rev).length;
 
-  document.getElementById('hojeChecklist').innerHTML = state.todayTasks.length ? state.todayTasks.map((t,i)=>`<div class="task-item"><button class="task-check ${t.done?'done':''}" onclick="toggleTask(${i})">${t.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button><div style="flex:1;min-width:0;"><div class="task-title ${t.done?'done':''}">${t.subj} · ${t.topic}</div><div class="task-meta">${t.min} min</div></div><button class="icon-btn" style="width:28px;height:28px;" title="Editar ou mover para outro dia" onclick="openEditTodayTaskModal(${i})"><i data-lucide="calendar-sync" style="width:13px;height:13px;"></i></button><button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${t.subj}','${t.topic.replace(/'/g,'')}',${t.min})"><i data-lucide="play" style="width:13px;height:13px;"></i></button></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Nenhuma atividade pendente para hoje. Clique em + Atividade para adicionar.</div>';
+  document.getElementById('hojeChecklist').innerHTML = state.todayTasks.length ? state.todayTasks.map((t,i)=>`<div class="task-item"><button class="task-check ${t.done?'done':''}" onclick="toggleTask(${i})">${t.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button><div style="flex:1;min-width:0;"><div class="task-title ${t.done?'done':''}">${t.subj} · ${t.topic}</div><div class="task-meta">${t.min} min</div></div><button class="icon-btn" style="width:28px;height:28px;" title="Editar ou mover para outro dia" onclick="openEditTodayTaskModal(${i})"><i data-lucide="pencil" style="width:13px;height:13px;"></i></button><button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${t.subj}','${t.topic.replace(/'/g,'')}',${t.min})"><i data-lucide="play" style="width:13px;height:13px;"></i></button></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Nenhuma atividade pendente para hoje. Clique em + Atividade para adicionar.</div>';
   const dn = state.todayTasks.filter(t=>t.done).length;
   document.getElementById('hojeCheckBar').style.width = (state.todayTasks.length ? Math.round(dn/state.todayTasks.length*100) : 0)+'%';
   document.getElementById('hojeCheckTxt').textContent = `${dn} de ${state.todayTasks.length} atividades`;
@@ -3740,7 +3890,7 @@ document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=
 document.getElementById('collapseBtn').onclick = () => document.getElementById('sidebar').classList.toggle('collapsed');
 document.getElementById('mobileMenuBtn').onclick = () => document.getElementById('sidebar').classList.toggle('mobile-open');
 
-applyTheme(state.theme);
+applyTheme(state.theme, true);
 renderExamSelectors();
 renderHome();
 syncTimerUI();
