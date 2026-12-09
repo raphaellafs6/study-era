@@ -660,6 +660,7 @@ textarea { resize: vertical; }
               <div class="hero-label"><i data-lucide="clock" style="width:14px;height:14px;"></i>Estudado hoje</div>
               <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
               <div class="hero-sub">Meta diária: 6h 00m · conta questões auto</div>
+              <button class="btn btn-soft btn-sm" style="margin-top:6px;padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openSessionForm()">+ Registrar sessão</button>
               <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
                 <div class="prog-track"><div class="prog-fill green" id="heroGoalBar" style="width:14%;"></div></div>
                 <span class="tabular" id="heroGoalPct" style="font-size:12px;font-weight:700;">14%</span>
@@ -773,7 +774,7 @@ textarea { resize: vertical; }
           <div class="card clickable" onclick="goView('erros')">
             <div class="card-header">
               <div class="card-title"><i data-lucide="alert-circle"></i>Caderno de erros</div>
-              <button class="btn btn-soft btn-sm" onclick="event.stopPropagation();goView('questoes');setQSubtab('colar');">+ Colar texto</button>
+              <button class="btn btn-soft btn-sm" onclick="event.stopPropagation();openSessionForm();">+ Registrar / colar</button>
             </div>
             <div class="err-stat-row">
               <div class="err-stat-box" style="background:var(--surface-2);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;" id="hojeErrTot">266</div><div style="font-size:11.5px;color:var(--text-muted);">registradas</div></div>
@@ -887,19 +888,15 @@ textarea { resize: vertical; }
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:16px;">
-          <div class="card-header"><div class="card-title"><i data-lucide="plus-circle"></i>Registro manual de horas</div></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1.6fr auto;gap:8px;align-items:end;">
-            <div><label style="font-size:11px;color:var(--text-muted);font-weight:600;">Matéria</label><select class="select-box" id="manSubj" style="margin-top:3px;"><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select></div>
-            <div><label style="font-size:11px;color:var(--text-muted);font-weight:600;">Minutos</label><input class="input" type="number" id="manMin" value="45" style="margin-top:3px;" /></div>
-            <div><label style="font-size:11px;color:var(--text-muted);font-weight:600;">Assunto</label><input class="input" id="manTopic" placeholder="Conteúdo estudado" style="margin-top:3px;" /></div>
-            <button class="btn btn-primary" onclick="addManualSession()">Salvar</button>
-          </div>
+        <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div><div class="card-title"><i data-lucide="plus-circle"></i>Registrar sessão</div>
+          <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Tempo, questões feitas e acertos (reais ou treino) e texto colado com pontos de atenção e questões erradas.</div></div>
+          <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="plus" style="width:14px;height:14px;"></i>Registrar sessão</button>
         </div>
 
         <div class="card">
           <div class="card-header"><div class="card-title"><i data-lucide="history"></i>Histórico de sessões (inclui tempo automático de questões)</div></div>
-          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Concurso</th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
+          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
         </div>
       </section>
 
@@ -908,7 +905,6 @@ textarea { resize: vertical; }
         <div class="tab-bar" id="qSubtabBar">
           <button class="tab-btn active" data-qtab="resolver" onclick="setQSubtab('resolver',this)">Resolver Banco (2.887)</button>
           <button class="tab-btn" data-qtab="cadernos" onclick="setQSubtab('cadernos',this)">Meus Cadernos</button>
-          <button class="tab-btn" data-qtab="colar" onclick="setQSubtab('colar',this)">Colar Texto Inteligente</button>
           <button class="tab-btn" data-qtab="leiseca" onclick="setQSubtab('leiseca',this)">Lei Seca (Leitura &amp; Lacunas)</button>
           <button class="tab-btn" data-qtab="tabuada" onclick="setQSubtab('tabuada',this)">Tabuada (Jogo &amp; 1 min)</button>
         </div>
@@ -942,9 +938,10 @@ textarea { resize: vertical; }
           <div style="display:flex;gap:8px;align-items:center;">
             <span class="badge primary" id="errCountBadge">266 erros</span>
             <button class="btn btn-soft" onclick="startFilteredErrorsSession()"><i data-lucide="play-circle" style="width:14px;height:14px;"></i>Refazer erros filtrados</button>
-            <button class="btn btn-primary" onclick="goView('questoes');setQSubtab('colar');"><i data-lucide="sparkles" style="width:14px;height:14px;"></i>Colar texto</button>
+            <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i>Registrar sessão / colar texto</button>
           </div>
         </div>
+        <div id="attnBox" style="margin-bottom:14px;"></div>
         <div id="errorsList" style="display:flex;flex-direction:column;gap:12px;"></div>
       </section>
 
@@ -1012,6 +1009,7 @@ textarea { resize: vertical; }
             <div><label style="font-size:11.5px;font-weight:600;color:var(--text-muted);">Link do seu caderno no NotebookLM</label><input class="input" id="cfgNotebookUrl" value="https://notebooklm.google.com/" onchange="state.notebookUrl=this.value.trim()||'https://notebooklm.google.com/';saveState();syncExternalLinks();showToast('Link do NotebookLM atualizado!');" style="margin-top:4px;" /></div>
           </div>
         </div>
+        <div class="card" style="margin-bottom:16px;" id="notaCfgCard"></div>
         <div class="card"><div class="card-header"><div class="card-title">Dados preservados em <code>historico_importado</code></div></div><div id="histImpGrid" class="grid-4"></div></div>
       </section>
     </div>
@@ -1163,7 +1161,8 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
   try {
     state = Object.assign(state, rem);
     stripDropped(state);
-    if (!Array.isArray(state.customReviews)) state.customReviews = [];
+    ensureAllErrorQuestions();
+    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = [];
     if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
     state.syncRev = Math.max(locRev, remRev);
     state.updatedAt = Math.max(locTs, remTs);
@@ -1280,7 +1279,11 @@ let state = {
   topicOverrides: {},
   backupSnapshot: null,
   customReviews: [],
-  weeklyGoalMin: 36*60
+  weeklyGoalMin: 36*60,
+  qLog: [],
+  attentionPoints: [],
+  notaCfg: null,
+  lastQType: 'real'
 };
 // Campos antigos (flashcards removidos) que não devem mais ir para a nuvem
 const DROPPED_KEYS = ['flashcards','fcDecks','fcStyle','geminiApiKey'];
@@ -1288,7 +1291,7 @@ function stripDropped(o) { if (o) DROPPED_KEYS.forEach(k => { delete o[k]; }); r
 
 try { const s = localStorage.getItem(STORAGE_KEY); if (s) state = Object.assign(state, JSON.parse(s)); } catch(e) {}
 stripDropped(state);
-if (!Array.isArray(state.customReviews)) state.customReviews = [];
+if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = [];
 if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
 if (!state.planOverrides) state.planOverrides = {};
 if (!state.topicOverrides) state.topicOverrides = {};
@@ -1560,7 +1563,7 @@ const VIEW_TITLES = {
   materias:['Matérias e mapa de domínio','Edital hierárquico com domínio, acertos, horas e revisões.'],
   revisoes:['Central de revisões','Atrasadas, hoje, próximas e concluídas.'],
   sessoes:['Sessões de estudo e modo foco','Cronômetro principal + cronômetro simultâneo da questão.'],
-  questoes:['Questões, Lei Seca & Tabuada','Banco completo com 2.887 questões, filtros por nível/revisão, tesourinha, colar texto inteligente, Lei Seca e Tabuada.'],
+  questoes:['Questões, Lei Seca & Tabuada','Banco completo com 2.887 questões, filtros por nível/revisão, tesourinha, Lei Seca e Tabuada.'],
   simulados:['Simulados','Provas reais, cumulativos e evolução.'],
   erros:['Caderno de erros','Revise, refaça dentro do banco ou cole erros em texto livre.'],
   desempenho:['Análise de desempenho','7 painéis exclusivos com gráficos distintos.'],
@@ -1783,13 +1786,7 @@ function resetTimer() { clearInterval(timer.interval); timer.running=false; time
 function startActivityTimer(subj, topic, mins) { timer.subj=subj; timer.mode='countdown'; timer.totalSec=(mins||50)*60; timer.leftSec=timer.totalSec; document.getElementById('focusGoalText').textContent=topic; if(!timer.running) toggleTimer(); else syncTimerUI(); showToast(`Sessão iniciada: ${subj}`); }
 function openFocusMode() { document.getElementById('focusOverlay').classList.add('show'); syncTimerUI(); }
 function closeFocusMode() { document.getElementById('focusOverlay').classList.remove('show'); }
-function openPostSessionModal() {
-  if(timer.running) toggleTimer();
-  const sm = Math.max(1, Math.round((timer.mode==='stopwatch'?timer.elapsedSec:(timer.totalSec-timer.leftSec))/60)||25);
-  openModal(`<h3 style="font-size:18px;margin-bottom:10px;">Registrar sessão</h3>
-    <div class="grid-2" style="gap:10px;margin-bottom:10px;"><div><label style="font-size:12px;font-weight:600;">Matéria</label><input class="input" id="psSubj" value="${timer.subj}" style="margin-top:4px;" /></div><div><label style="font-size:12px;font-weight:600;">Minutos</label><input class="input" type="number" id="psMin" value="${sm}" style="margin-top:4px;" /></div></div>
-    <div style="margin-bottom:12px;"><label style="font-size:12px;font-weight:600;">Assunto</label><input class="input" id="psTopic" value="Estudo focado" style="margin-top:4px;" /></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSessions.unshift({id:'cs'+Date.now(),date:getTodayISO(),subj:document.getElementById('psSubj').value,topic:document.getElementById('psTopic').value,min:Number(document.getElementById('psMin').value)||25,exam:state.activeExam==='CETESB'?'CETESB':'SETEC'});saveState();closeModal();resetTimer();renderHome();buildHomeCharts();renderSessions();showToast('Sessão salva!');">Salvar</button></div>`);
+function openPostSessionModal() { openSessionForm({ fromTimer: true }); 
 }
 
 /* ==================== FEATURE 1: INTERACTIVE QUESTION SOLVER (SCISSORS + SKIP + AUTO STUDY TIME + REDO WRONG) ==================== */
@@ -1846,7 +1843,8 @@ function getFilteredSolverList() {
     list = list.filter(q => q.tid && revTids.has(q.tid));
   }
   if (solverFilter.onlyWrong) {
-    const errQids = new Set([...state.wrongQIds, ...state.customErrors.map(e=>e.qid).filter(Boolean), ...(REAL.erros||[]).filter(e=>!e.rev && e.qid).map(e=>e.qid)]);
+    const idSet = new Set(getAllQuestions().map(x => x.id));
+    const errQids = new Set([...state.wrongQIds, ...getAllErrors().filter(e => !e.rev).map(e => errorQuestionId(e, idSet))]);
     list = list.filter(q => errQids.has(q.id));
   }
   return list;
@@ -1883,27 +1881,29 @@ function submitSolverAnswer(oi) {
   solverAnswered = oi;
   const isOk = oi === q.ans;
   state.solvedQIds[q.id] = isOk ? 'ok' : 'err';
+  logBankAnswer(q, isOk);
   // AUTO-LOG time to subject & today's study time!
   creditAutoStudyTime(q.subj, Math.max(5, solverSec), `Questões · ${q.subj} (tempo automático)`);
+  const linked = getErrorsForQid(q.id);
   if (!isOk) {
     if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
-    // Also offer/add to Caderno de Erros
-    if (!state.customErrors.some(e=>e.qid===q.id)) {
+    if (linked.length) linked.forEach(e => setErrorRev(e.id, false));
+    else {
       state.customErrors.unshift({
-        id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic,
+        id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
         mot:'Falta de conhecimento', rev:false,
-        txt: q.q + `\nMarquei: ${q.opts[oi]||''}`,
-        ok: `${q.opts[q.ans]||''}${q.exp ? ' — ' + q.exp : ''}`
+        txt: q.q + (q.opts && q.opts[oi] ? `\nMarquei: ${q.opts[oi]}` : ''),
+        ok: `${(q.opts && q.opts[q.ans]) || ''}${q.exp ? ' — ' + q.exp : ''}`
       });
     }
     scheduleErrorReviews(q.subj, q.topic, q.tid);
   } else {
     state.wrongQIds = state.wrongQIds.filter(id=>id!==q.id);
-    [...state.customErrors, ...(REAL.erros||[])].forEach(e => { if (e.qid === q.id) e.rev = true; });
+    linked.forEach(e => setErrorRev(e.id, true));
   }
   saveState();
   renderSolverCardOnly();
-  showToast(isOk ? `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.` : `Errou (${solverSec}s). Salva para refazer e no Caderno de Erros!`);
+  showToast(isOk ? (linked.length ? 'Acertou! Erro marcado como superado (revisado).' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`) : `Errou (${solverSec}s). Salva para refazer, no Caderno de Erros e nas revisões!`);
 }
 function nextSolverQ(skipped) {
   const list = getFilteredSolverList();
@@ -1956,7 +1956,7 @@ function renderSolverCardOnly() {
       <div style="font-size:14.5px;font-weight:500;line-height:1.6;margin-bottom:16px;white-space:pre-line;">${q.q}</div>
 
       <div>
-        ${(q.opts||[]).map((o, oi) => {
+        ${q.selfCheck ? renderSelfCheckBlock(q) : (q.opts||[]).map((o, oi) => {
           let cls = '';
           if (solverCut[oi]) cls += ' cut';
           if (solverAnswered !== null) {
@@ -1978,7 +1978,7 @@ function renderSolverCardOnly() {
 
       ${solverAnswered !== null ? `
         <div style="margin-top:14px;padding:13px 15px;border-radius:12px;background:${isOk?'var(--success-bg)':'var(--danger-bg)'};font-size:13px;">
-          <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0))}</strong>
+          <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
           ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${q.exp}</div>` : ''}
         </div>` : ''}
 
@@ -1990,108 +1990,6 @@ function renderSolverCardOnly() {
       </div>
     </div>`;
   if (window.lucide) lucide.createIcons();
-}
-
-/* ==================== FEATURE 2: SMART PLAINTEXT AUTO-PARSER (COLAR TUDO DE UMA VEZ) ==================== */
-let parsedBatch = [];
-function detectSubjFromText(t) {
-  const s = t.toLowerCase();
-  if (/licita|14\.133|administra|lgpd|ofício|memorando|redação oficial|ética|servidor|contrato|atos administrativos/.test(s)) return 'Específicos';
-  if (/equaç|fraç|porcent|juros|regra de três|razão|proporç|mmc|mdc|área|perímetro|média|número|cálculo|\d+\s*[x×\+\-\/]/.test(s)) return 'Matemática';
-  if (/excel|word|navegador|atalho|ctrl\+|windows|e-mail|planilha|hardware|software|nuvem|internet/.test(s)) return 'Informática';
-  return 'Português';
-}
-function runSmartParser() {
-  const raw = (document.getElementById('smartPasteBox')?.value || '').trim();
-  if (!raw) { showToast('Cole seu texto primeiro.'); return; }
-  // Split into blocks by "Questão N", numbered blocks, or double blank lines with A)
-  let blocks = raw.split(/(?=(?:^|\n)(?:Quest[aã]o\s*\d+|Q\d+[\.\:\-]|\d+[\)\.]\s+[A-ZÁÉÍÓÚ]|---\s*\n))/i).map(b=>b.trim()).filter(b=>b.length>15);
-  if (!blocks.length) blocks = [raw];
-
-  parsedBatch = blocks.map((blk, idx) => {
-    const lines = blk.split('\n').map(l=>l.trim()).filter(Boolean);
-    const opts = [];
-    const stem = [];
-    let gabLetter = null, markedLetter = null, exp = '', isErr = false;
-
-    lines.forEach(l => {
-      const mOpt = l.match(/^([A-Ea-e])[\)\.\-]\s+(.+)/);
-      const mGab = l.match(/(?:gabarito|correta|resposta correta|resp\.?)\s*[:\-]\s*([A-Ea-e])?(.*)/i);
-      const mMar = l.match(/(?:marquei|errei|minha resposta)\s*[:\-]?\s*([A-Ea-e])?(.*)/i);
-      const mExp = l.match(/(?:explica[çc][aã]o|coment[aá]rio|justificativa)\s*[:\-]\s*(.+)/i);
-      if (mGab) {
-        if (mGab[1]) gabLetter = mGab[1].toUpperCase();
-        if (mGab[2] && mGab[2].trim()) exp = (exp ? exp + ' ' : '') + mGab[2].trim();
-      } else if (mMar) {
-        isErr = true;
-        if (mMar[1]) markedLetter = mMar[1].toUpperCase();
-        if (mMar[2] && mMar[2].trim()) exp = (exp ? exp + ' ' : '') + 'Marquei: ' + mMar[2].trim();
-      } else if (mExp) {
-        exp = (exp ? exp + ' ' : '') + mExp[1].trim();
-      } else if (mOpt) {
-        opts.push(mOpt[2]);
-      } else {
-        stem.push(l);
-      }
-    });
-    if (/errei|erro|incorret/i.test(blk)) isErr = true;
-    const ansIdx = gabLetter ? Math.max(0, gabLetter.charCodeAt(0) - 65) : 0;
-    const subj = detectSubjFromText(blk);
-    return {
-      id: 'auto_' + Date.now() + '_' + idx,
-      subj,
-      topic: 'Importado via texto',
-      q: stem.join('\n') || blk,
-      opts: opts.length >= 2 ? opts : ['Alternativa A', 'Alternativa B', 'Alternativa C', 'Alternativa D'],
-      hasRealOpts: opts.length >= 2,
-      ans: ansIdx < opts.length ? ansIdx : 0,
-      gabLetter: gabLetter || 'A',
-      markedLetter,
-      exp: exp || (opts[ansIdx] ? opts[ansIdx] : 'Conferir gabarito colado'),
-      isErr
-    };
-  });
-
-  const prev = document.getElementById('smartPreviewBox');
-  prev.innerHTML = `
-    <div style="padding:12px 14px;border-radius:12px;background:var(--tint-1);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-      <div><strong>${parsedBatch.length} ${parsedBatch.length===1?'questão detectada':'questões detectadas'} automaticamente!</strong> (${parsedBatch.filter(x=>x.isErr).length} marcadas como erro)</div>
-      <button class="btn btn-primary" onclick="commitSmartBatch()"><i data-lucide="check" style="width:14px;height:14px;"></i>Confirmar e salvar tudo no Banco + Erros</button>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:8px;">
-      ${parsedBatch.map((p, i)=>`
-        <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-            <span class="badge primary">${p.subj}</span>
-            <span class="badge success">Gabarito: ${p.gabLetter}</span>
-            ${p.hasRealOpts?`<span class="badge neutral">${p.opts.length} alternativas</span>`:'<span class="badge warn">Texto livre (erro)</span>'}
-            ${p.isErr?'<span class="badge danger">Vai também p/ Caderno de Erros</span>':''}
-          </div>
-          <div style="font-weight:600;margin-bottom:4px;">${p.q.slice(0,180)}${p.q.length>180?'...':''}</div>
-          <div style="color:var(--text-muted);">${p.exp.slice(0,140)}</div>
-        </div>`).join('')}
-    </div>`;
-  if (window.lucide) lucide.createIcons();
-}
-function commitSmartBatch() {
-  if (!parsedBatch.length) return;
-  const nbId = document.getElementById('smartNbSel')?.value || '';
-  const forceErr = document.getElementById('smartForceErr')?.checked;
-  parsedBatch.forEach(p => {
-    const qOpts = p.hasRealOpts ? p.opts : [p.exp || 'Resposta correta registrada', 'Alternativa incorreta (revisar)'];
-    state.customQuestions.unshift({ id:p.id, subj:p.subj, topic:p.topic, banca:'Importada', ano:2026, lv:'M', q:p.q, opts:qOpts, ans:p.hasRealOpts?p.ans:0, exp:p.exp });
-    if (nbId) addQToNotebook(p.id, nbId);
-    if (p.isErr || forceErr || !p.hasRealOpts) {
-      state.customErrors.unshift({ id:'ce_'+p.id, qid:p.id, date:getTodayISO(), subj:p.subj, topic:p.topic, mot:'Falta de conhecimento', rev:false, txt:p.q + (p.markedLetter?`\nMarquei: ${p.markedLetter}`:''), ok:`Gabarito ${p.gabLetter} — ${p.exp}` });
-      if (!state.wrongQIds.includes(p.id)) state.wrongQIds.unshift(p.id);
-    }
-  });
-  const cnt = parsedBatch.length;
-  parsedBatch = [];
-  saveState();
-  document.getElementById('smartPasteBox').value = '';
-  document.getElementById('smartPreviewBox').innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--success-bg);color:var(--success);font-weight:600;">${cnt} itens configurados e salvos automaticamente no Banco e no Caderno de Erros!</div>`;
-  showToast(`${cnt} itens importados automaticamente!`);
 }
 
 /* ==================== FEATURE 3: LEI SECA (MODO LEITURA + TREINO DE LACUNAS) ==================== */
@@ -2294,30 +2192,6 @@ function renderQSubtab() {
           </div>`).join('')}
       </div>`;
   }
-  else if (qSubtab === 'colar') {
-    box.innerHTML = `
-      <div class="card">
-        <div class="card-header">
-          <div class="card-title"><i data-lucide="sparkles"></i>Colar texto livre (1 ou várias questões / sessão inteira / erros)</div>
-          <span class="badge primary">Automático · sem preencher campo por campo</span>
-        </div>
-        <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">
-          Cole aqui qualquer texto de questões, bateria do ChatGPT ou erros anotados. O <strong>studyera.</strong> identifica automaticamente a matéria, enunciado, alternativas (A, B, C, D...), gabarito, explicação e erros!
-        </p>
-        <textarea class="textarea" id="smartPasteBox" rows="7" placeholder="Exemplo — cole 1 ou várias questões de uma vez:\n\nQuestão 1\nAssinale a alternativa em que o emprego da crase está correto:\nA) Vou à Campinas amanhã.\nB) Entreguei o relatório à diretora.\nC) Referiu-se à ele com respeito.\nD) Começou à chover cedo.\nMarquei: A\nGabarito: B\nExplicação: Antes de substantivo feminino determinado ('diretora'), usa-se crase."></textarea>
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0;">
-          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-            <label style="font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;"><input type="checkbox" id="smartForceErr" checked />Enviar todas também para o Caderno de Erros</label>
-            <select class="select-box" id="smartNbSel" style="width:auto;padding:6px 10px;font-size:12px;">
-              <option value="">Opcional: salvar em caderno...</option>
-              ${state.notebooks.map(n=>`<option value="${n.id}">${n.name}</option>`).join('')}
-            </select>
-          </div>
-          <button class="btn btn-primary" onclick="runSmartParser()"><i data-lucide="wand-2" style="width:14px;height:14px;"></i>Analisar e configurar automaticamente</button>
-        </div>
-        <div id="smartPreviewBox"></div>
-      </div>`;
-  }
   else if (qSubtab === 'leiseca') {
     const art = LEI_TEXTS[leiIdx % LEI_TEXTS.length];
     let clozeHTML = art.full;
@@ -2459,25 +2333,15 @@ function renderTabFullscreenShell() {
 }
 
 function startFilteredErrorsSession() {
-  const allE = [...state.customErrors, ...(REAL.erros||[])];
+  if (ensureAllErrorQuestions()) saveState();
+  const allE = getAllErrors();
+  const idSet = new Set(getAllQuestions().map(x => x.id));
   const q = (document.getElementById('errSearch')?.value||'').toLowerCase();
   const sf = document.getElementById('errSubjFilter')?.value||'';
   const mf = document.getElementById('errMotFilter')?.value||'';
   const stf = document.getElementById('errStatusFilter')?.value||'';
   const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
-  const qids = [];
-  matched.forEach(e => {
-    if (e.qid) { qids.push(e.qid); }
-    else {
-      // Ensure even errors without original qid become playable redoable questions!
-      const genId = 'errq_' + e.id;
-      if (!state.customQuestions.some(x=>x.id===genId)) {
-        state.customQuestions.unshift({ id:genId, subj:e.subj, topic:e.topic, banca:'Caderno de Erros', ano:2026, lv:'M', q:e.txt, opts:[e.ok||'Resposta correta registrada','Outra alternativa (revisar)'], ans:0, exp:e.ok });
-      }
-      e.qid = genId;
-      qids.push(genId);
-    }
-  });
+  const qids = matched.map(e => errorQuestionId(e, idSet));
   if (!qids.length) { showToast('Nenhum erro encontrado nos filtros atuais.'); return; }
   goView('questoes');
   solverFilter = { subj:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds: qids, workoutLabel: `Refazendo Erros (${qids.length})` };
@@ -2553,6 +2417,365 @@ function syncExternalLinks() {
 }
 
 /* ==================== RENDER HOJE, CHARTS, ANALYTICS & OTHER VIEWS ==================== */
+/* ==================== REGISTRO ÚNICO DE SESSÃO (tempo + questões + texto colado) ==================== */
+const SUBJS = ['Português','Matemática','Específicos','Informática'];
+const Q_TYPES = [['real','Reais (provas anteriores / da banca)'],['treino','Treino (IA, apostila, outras)'],['simulado','Simulado']];
+let sessParsed = null;
+let sessFromTimer = false;
+
+function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+
+function openSessionForm(opts) {
+  opts = opts || {};
+  sessFromTimer = !!opts.fromTimer; sessParsed = null;
+  let mins = 0;
+  if (sessFromTimer) {
+    if (timer.running) toggleTimer();
+    mins = Math.max(1, Math.round((timer.mode === 'stopwatch' ? timer.elapsedSec : (timer.totalSec - timer.leftSec)) / 60) || 0);
+  }
+  const subj = opts.subj || (SUBJS.includes(timer.subj) ? timer.subj : 'Português');
+  const qType = state.lastQType || 'real';
+  const lbl = 'font-size:12px;font-weight:600;';
+  openModal(`
+    <h3 style="font-size:18px;margin-bottom:4px;">Registrar sessão de estudo</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Tudo num lugar só: tempo, questões feitas e acertos, e (opcional) o texto da sessão com pontos de atenção e as questões que você errou.</p>
+    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+      <div><label style="${lbl}">Data</label><input class="input" type="date" id="sfDate" value="${getTodayISO()}" style="margin-top:3px;" /></div>
+      <div><label style="${lbl}">Matéria</label><select class="select-box" id="sfSubj" style="margin-top:3px;" onchange="sessUpdateTopics()">${SUBJS.map(s => `<option ${s === subj ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    </div>
+    <div style="margin-bottom:8px;"><label style="${lbl}">Assunto</label><input class="input" id="sfTopic" list="sfTopicList" placeholder="Ex.: Crase, Porcentagem, Lei 14.133..." style="margin-top:3px;" /><datalist id="sfTopicList"></datalist></div>
+    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+      <div><label style="${lbl}">Tempo</label><div style="display:flex;gap:6px;margin-top:3px;align-items:center;"><input class="input" type="number" min="0" max="16" id="sfH" value="${Math.floor(mins / 60)}" style="width:70px;" /><span style="font-size:12px;">h</span><input class="input" type="number" min="0" max="59" id="sfM" value="${mins % 60}" style="width:70px;" /><span style="font-size:12px;">min</span></div></div>
+      <div><label style="${lbl}">Tipo das questões</label><select class="select-box" id="sfType" style="margin-top:3px;">${Q_TYPES.map(([v, l]) => `<option value="${v}" ${v === qType ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    </div>
+    <div class="grid-2" style="gap:8px;margin-bottom:10px;">
+      <div><label style="${lbl}">Questões feitas</label><input class="input" type="number" min="0" id="sfN" placeholder="0" style="margin-top:3px;" /></div>
+      <div><label style="${lbl}">Acertos</label><input class="input" type="number" min="0" id="sfA" placeholder="0" style="margin-top:3px;" /></div>
+    </div>
+    <div style="font-size:11.5px;color:var(--text-muted);margin:-4px 0 10px;">Só questões do tipo <strong>Reais</strong> entram na <strong>nota prevista</strong>.</div>
+    <div style="margin-bottom:8px;">
+      <label style="${lbl}">Colar texto da sessão (opcional)</label>
+      <textarea class="textarea" id="sfPaste" rows="6" style="margin-top:3px;font-size:12.5px;" placeholder="Cole aqui o resumo da sessão. Exemplo:
+
+Fiz 30 questões de Português, acertei 24.
+
+Pontos de atenção:
+- Crase antes de pronome demonstrativo
+- Regência do verbo assistir
+
+Questão 1
+Assinale a alternativa correta quanto à crase:
+A) Vou à Campinas.
+B) Entreguei à diretora o relatório.
+Marquei: A
+Gabarito: B
+Explicação: ..."></textarea>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button class="btn btn-soft btn-sm" onclick="sessParseNow()"><i data-lucide="wand-2" style="width:13px;height:13px;"></i>Ler texto colado</button></div>
+    </div>
+    <div id="sfPreview" style="margin-bottom:12px;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveSessionForm()">Salvar sessão</button></div>
+  `);
+  sessUpdateTopics();
+}
+
+function sessUpdateTopics() {
+  const s = document.getElementById('sfSubj')?.value;
+  const dl = document.getElementById('sfTopicList'); if (!dl) return;
+  dl.innerHTML = getTopics().filter(t => t.subj === s).map(t => `<option value="${escHtml(t.name)}"></option>`).join('');
+}
+
+/* Lê o texto colado: contagem de questões/acertos, pontos de atenção e questões (com alternativas, gabarito, o que marquei) */
+function parseSessionText(raw) {
+  const text = String(raw || '').replace(/\r/g, '');
+  const res = { points: [], questions: [], n: null, a: null, type: null };
+  const t = text.toLowerCase();
+  let m;
+  if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)\s*(?:\/|de)\s*(\d+)/))) { res.a = +m[1]; res.n = +m[2]; }
+  else if ((m = t.match(/(\d+)\s*\/\s*(\d+)\s*(?:quest|acert)/))) { res.a = +m[1]; res.n = +m[2]; }
+  else {
+    if ((m = t.match(/(\d+)\s*quest(?:õ|o)es/))) res.n = +m[1];
+    else if ((m = t.match(/quest(?:õ|o)es\s*(?:feitas|resolvidas)?\s*:\s*(\d+)/))) res.n = +m[1];
+    if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*acertos?/))) res.a = +m[1];
+    else if (res.n != null && ((m = t.match(/err(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*erros?\b/)))) res.a = Math.max(0, res.n - (+m[1]));
+  }
+  if (/simulado/.test(t)) res.type = 'simulado';
+  else if (/quest(?:õ|o)es reais|provas? anteriores|prova real|quest(?:õ|o)es de prova|prova da banca/.test(t)) res.type = 'real';
+  else if (/\b(?:gemini|chatgpt|gpt|apostila|inventad|geradas? por ia)\b/.test(t)) res.type = 'treino';
+
+  const lines = text.split('\n');
+  const OPT = /^\s*\(?([A-Ea-e])\s*[\)\.\-–:]\s+(.+)/;
+  const isOpt = l => OPT.test(l);
+  const isNamedQStart = l => /^\s*(?:\*\*)?\s*(?:quest(?:ã|a)o\s*\d+|q\s*\d+\s*[\.\:\-\)])/i.test(l);
+  const isNumberedStart = (i) => {
+    if (!/^\s*\d{1,3}\s*[\)\.\-]\s+\S/.test(lines[i])) return false;
+    for (let k = i + 1; k < Math.min(lines.length, i + 14); k++) { if (isOpt(lines[k])) return true; if (isNamedQStart(lines[k]) || /^\s*\d{1,3}\s*[\)\.\-]\s+\S/.test(lines[k])) return false; }
+    return false;
+  };
+  const POINTS_HDR = /^\s*[#*\-•]*\s*(?:\*\*)?\s*(?:pontos?\s+de\s+aten(?:ç|c)(?:ã|a)o|pontos?\s+fracos?|o\s+que\s+(?:eu\s+)?errei|li(?:ç|c)(?:õ|o)es(?:\s+do\s+dia)?|aten(?:ç|c)(?:ã|a)o)\b\s*(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$/i;
+  const isOtherHeader = l => /^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l) || (/:\s*$/.test(l) && l.trim().length < 60 && !/^\s*[-•*]/.test(l));
+  const stripBullet = l => l.replace(/^\s*(?:[-•*·]|\d{1,2}[\)\.])\s*/, '').replace(/\*\*/g, '').trim();
+
+  let mode = 'none', cur = null;
+  const blocks = [];
+  lines.forEach((l, i) => {
+    if (isNamedQStart(l) || (mode !== 'points' && isNumberedStart(i))) { cur = [l]; blocks.push(cur); mode = 'q'; return; }
+    const ph = l.match(POINTS_HDR);
+    if (ph && !isOpt(l)) {
+      mode = 'points';
+      const rest = (ph[1] || '').trim();
+      if (rest) res.points.push(stripBullet(rest));
+      return;
+    }
+    if (mode === 'points') {
+      if (!l.trim()) return;
+      if (isOtherHeader(l)) { mode = 'none'; return; }
+      const p = stripBullet(l); if (p) res.points.push(p);
+      return;
+    }
+    if (mode === 'q') { if (/^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l)) { mode = 'none'; return; } cur.push(l); return; }
+    if (/^\s*(?:⚠️?|❗)/.test(l)) res.points.push(stripBullet(l.replace(/^\s*(?:⚠️?|❗)\s*/, '')));
+  });
+
+  blocks.forEach(b => {
+    const opts = [], stem = [];
+    let gab = null, marked = null, exp = '', saysOk = false, saysErr = false;
+    b.forEach((l, idx) => {
+      let s = l.trim(); if (!s) return;
+      if (idx === 0) s = s.replace(/^\s*(?:\*\*)?\s*(?:quest(?:ã|a)o\s*\d+|q\s*\d+|\d{1,3})\s*(?:\*\*)?\s*[\.\:\-\)–]?\s*/i, '');
+      if (!s) return;
+      let mm;
+      if ((mm = s.match(OPT)) && (opts.length || stem.length)) { opts.push(mm[2].trim()); return; }
+      if ((mm = s.match(/^(?:resposta|resp\.?)\s*:\s*(.+)$/i))) {
+        const v = mm[1].trim(), lt = v.match(/^(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i);
+        if (lt && (v.length === 1 || /^[A-Ea-e]\s*[\)\.\-–:]/.test(v) || /^letra/i.test(v))) { gab = lt[1].toUpperCase(); if (lt[2]) exp = (exp ? exp + ' ' : '') + lt[2]; }
+        else exp = (exp ? exp + ' ' : '') + v;
+        return;
+      }
+      if ((mm = s.match(/(?:marquei|minha\s+resposta|respondi|eu\s+marquei)\s*(?:a|:|-|=|foi)?\s*(?:letra\s*)?\(?([A-Ea-e])\b/i))) { marked = mm[1].toUpperCase(); saysErr = saysErr || /errei/i.test(s); return; }
+      if ((mm = s.match(/(?:gabarito|resposta\s+correta|resposta\s+certa|alternativa\s+correta|correta)\s*(?:é|e|:|-|=)?\s*(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i))) { gab = mm[1].toUpperCase(); if (mm[2] && mm[2].trim()) exp = (exp ? exp + ' ' : '') + mm[2].trim(); return; }
+      if ((mm = s.match(/^(?:explica(?:ç|c)(?:ã|a)o|coment(?:á|a)rio|justificativa)\s*:\s*(.+)/i))) { exp = (exp ? exp + ' ' : '') + mm[1].trim(); return; }
+      if (/^\s*(?:✅|acertei)/i.test(s)) { saysOk = true; return; }
+      if (/^\s*(?:❌|errei)/i.test(s)) { saysErr = true; return; }
+      if ((mm = s.match(OPT)) && (opts.length || stem.length)) { opts.push(mm[2].trim()); return; }
+      if (opts.length) exp = (exp ? exp + ' ' : '') + s; else stem.push(s);
+    });
+    if (!stem.length && !opts.length) return;
+    const ans = gab ? gab.charCodeAt(0) - 65 : -1;
+    const wrong = saysOk ? false : (marked && gab ? marked !== gab : true) || saysErr;
+    res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, wrong });
+  });
+  return res;
+}
+
+function sessParseNow() {
+  const raw = document.getElementById('sfPaste')?.value || '';
+  const box = document.getElementById('sfPreview');
+  if (!raw.trim()) { sessParsed = null; if (box) box.innerHTML = ''; showToast('Cole o texto primeiro.'); return; }
+  sessParsed = parseSessionText(raw);
+  const nIn = document.getElementById('sfN'), aIn = document.getElementById('sfA'), tIn = document.getElementById('sfType');
+  if (sessParsed.n != null && !nIn.value) nIn.value = sessParsed.n;
+  if (sessParsed.a != null && !aIn.value) aIn.value = sessParsed.a;
+  if (sessParsed.type && tIn) tIn.value = sessParsed.type;
+  const qs = sessParsed.questions, wrongN = qs.filter(q => q.wrong).length;
+  box.innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
+    <div style="font-weight:700;margin-bottom:6px;">Encontrei no texto:</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+      <span class="badge primary">${sessParsed.n != null ? sessParsed.n + ' questões feitas' : 'total de questões não encontrado'}</span>
+      <span class="badge ${sessParsed.a != null ? 'success' : 'neutral'}">${sessParsed.a != null ? sessParsed.a + ' acertos' : 'acertos não encontrados'}</span>
+      <span class="badge warn">${sessParsed.points.length} pontos de atenção</span>
+      <span class="badge danger">${wrongN} questões erradas → Banco + Caderno de erros + Revisões</span>
+      ${qs.length - wrongN ? `<span class="badge neutral">${qs.length - wrongN} certas → só Banco</span>` : ''}
+    </div>
+    ${sessParsed.points.length ? `<div style="margin-bottom:8px;"><strong>Pontos de atenção</strong><ul style="margin:4px 0 0 18px;">${sessParsed.points.map(p => `<li>${escHtml(p)}</li>`).join('')}</ul></div>` : ''}
+    ${qs.map((q, i) => `<div style="padding:8px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);margin-top:6px;">
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:4px;">
+        <span class="badge ${q.wrong ? 'danger' : 'success'}">${q.wrong ? 'Errei' : 'Acertei'}</span>
+        ${q.opts.length >= 2 ? `<span class="badge neutral">${q.opts.length} alternativas</span>` : '<span class="badge warn">sem alternativas → responder e conferir</span>'}
+        ${q.gab ? `<span class="badge success">Gabarito ${q.gab}</span>` : (q.opts.length >= 2 ? '<span class="badge warn">sem gabarito no texto</span>' : '')}
+        ${q.marked ? `<span class="badge neutral">Marquei ${q.marked}</span>` : ''}
+      </div>
+      <div>${escHtml(q.q.slice(0, 160))}${q.q.length > 160 ? '…' : ''}</div></div>`).join('')}
+    ${!qs.length && !sessParsed.points.length ? '<div style="color:var(--text-muted);">Não achei questões nem pontos de atenção. Dica: comece cada questão com "Questão 1", as alternativas com "A)", e escreva "Gabarito: B" e "Marquei: C".</div>' : ''}
+  </div>`;
+  if (window.lucide) lucide.createIcons();
+}
+
+function saveSessionForm() {
+  const date = document.getElementById('sfDate').value || getTodayISO();
+  const subj = document.getElementById('sfSubj').value || 'Português';
+  const topicIn = (document.getElementById('sfTopic').value || '').trim();
+  const topicObj = getTopics().find(t => t.subj === subj && t.name.toLowerCase() === topicIn.toLowerCase());
+  const tid = topicObj ? topicObj.id : '';
+  const topic = topicObj ? topicObj.name : (topicIn || subj);
+  const min = Math.max(0, Number(document.getElementById('sfH').value) || 0) * 60 + Math.max(0, Number(document.getElementById('sfM').value) || 0);
+  const n = Math.max(0, Math.round(Number(document.getElementById('sfN').value) || 0));
+  const a = Math.max(0, Math.round(Number(document.getElementById('sfA').value) || 0));
+  const type = document.getElementById('sfType').value || 'real';
+  const raw = document.getElementById('sfPaste').value || '';
+  if (raw.trim() && !sessParsed) sessParsed = parseSessionText(raw);
+  const parsed = sessParsed || { points: [], questions: [] };
+  if (a > n) { showToast('Acertos não podem ser maiores que questões feitas.'); return; }
+  if (!min && !n && !parsed.points.length && !parsed.questions.length) { showToast('Preencha o tempo, as questões ou cole um texto.'); return; }
+
+  const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  const sid = 'ss' + Date.now();
+  if (min > 0 || n > 0) state.customSessions.unshift({ id: sid, date, subj, topic, tid, min, exam, n, a, qType: type });
+  if (n > 0) state.qLog.push({ id: sid, d: date, subj, n, a, real: type === 'real', type, src: 'sessao' });
+  if (type === 'simulado' && n > 0) state.customSims.unshift({ id: 'sim_' + sid, name: topicIn || ('Simulado de ' + subj), banca: 'Registrado na sessão', exam, cargo: 'Ambos', date, n, ac: a, min: min || null, by: { [subj]: [a, n] }, type: 'Simulado' });
+
+  parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, d: date, subj, topic, tid, txt: p }));
+
+  let wrongN = 0;
+  parsed.questions.forEach((pq, i) => {
+    const qid = 'sq_' + sid + '_' + i;
+    const selfCheck = pq.opts.length < 2 || pq.ans < 0;
+    const gabTxt = pq.gab ? `Gabarito ${pq.gab}${pq.opts[pq.ans] ? ' — ' + pq.opts[pq.ans] : ''}` : '';
+    const expFull = [gabTxt, pq.exp].filter(Boolean).join(' · ') || 'Resposta não informada no texto colado.';
+    state.customQuestions.unshift({ id: qid, subj, topic, tid, banca: 'Sessão ' + fmtDateBR(date), ano: Number(date.slice(0, 4)), lv: 'M',
+      q: pq.q, opts: selfCheck ? (pq.opts.length >= 2 ? pq.opts.map((o, k) => String.fromCharCode(65 + k) + ') ' + o) : []) : pq.opts,
+      ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: type === 'real' });
+    if (selfCheck && pq.opts.length >= 2) { const cq = state.customQuestions[0]; cq.q = cq.q + '\n\n' + cq.opts.join('\n'); cq.opts = []; }
+    if (pq.wrong) {
+      wrongN++;
+      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj, topic, tid, mot: 'Falta de conhecimento', rev: false,
+        txt: pq.q + (pq.marked ? `\nMarquei: ${pq.marked}${pq.opts[pq.marked.charCodeAt(0) - 65] ? ' — ' + pq.opts[pq.marked.charCodeAt(0) - 65] : ''}` : ''), ok: expFull });
+      if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
+    }
+  });
+  if (wrongN) scheduleErrorReviews(subj, topic, tid);
+
+  if (sessFromTimer) resetTimer();
+  state.lastQType = type;
+  sessParsed = null;
+  saveState(); closeModal();
+  renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
+  const bits = [];
+  if (min) bits.push(fmtHM(min)); if (n) bits.push(`${a}/${n} questões${type === 'real' ? ' reais' : ''}`);
+  if (parsed.points.length) bits.push(parsed.points.length + ' pontos de atenção');
+  if (parsed.questions.length) bits.push(`${parsed.questions.length} questões no banco (${wrongN} no caderno de erros)`);
+  showToast('Sessão salva: ' + bits.join(' · '));
+}
+
+/* ==================== ERROS ⇄ BANCO: todo erro pode ser refeito no banco ==================== */
+let solverRevealId = null;
+function getErrorsForQid(qid) { return getAllErrors().filter(e => e.qid === qid || ('errq_' + e.id) === qid); }
+function setErrorRev(id, v) { state.errorRevOverrides[id] = v; const ce = (state.customErrors || []).find(x => x.id === id); if (ce) ce.rev = v; }
+function errorQuestionId(e, idSet) { return (e.qid && idSet.has(e.qid)) ? e.qid : 'errq_' + e.id; }
+/* Garante que cada erro tenha uma questão no banco (erros sem alternativas viram "responder e conferir") */
+function ensureAllErrorQuestions() {
+  const idSet = new Set(getAllQuestions().map(q => q.id));
+  let created = 0;
+  getAllErrors().forEach(e => {
+    if (e.qid && idSet.has(e.qid)) return;
+    const id = 'errq_' + e.id;
+    const ex = state.customQuestions.find(x => x.id === id);
+    if (!ex) { state.customQuestions.push({ id, subj: e.subj, topic: e.topic, tid: e.tid || '', banca: 'Caderno de Erros', ano: 2026, lv: 'M', q: e.txt, opts: [], ans: 0, exp: e.ok || 'Sem resposta registrada.', selfCheck: true }); created++; }
+    else if (!ex.selfCheck) { ex.selfCheck = true; ex.opts = []; ex.ans = 0; ex.exp = e.ok || ex.exp; created++; }
+  });
+  return created;
+}
+function redoErrorInBank(id) {
+  const e = getAllErrors().find(x => x.id === id); if (!e) return;
+  if (ensureAllErrorQuestions()) saveState();
+  const qid = errorQuestionId(e, new Set(getAllQuestions().map(q => q.id)));
+  goView('questoes');
+  solverFilter = { subj:'', tid:'', topicLabel:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds:[qid], workoutLabel:'Refazendo erro do caderno' };
+  solverIdx = 0; solverCut = {}; solverAnswered = null;
+  setQSubtab('resolver');
+}
+function renderSelfCheckBlock(q) {
+  if (solverAnswered !== null) return '';
+  if (solverRevealId !== q.id) return `<div style="padding:12px;border-radius:12px;background:var(--surface-2);font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Questão sem alternativas clicáveis: responda de cabeça e depois confira a resposta.</div>
+    <button class="btn btn-primary" onclick="solverRevealId='${q.id}';renderSolverCardOnly();">Mostrar resposta</button>`;
+  return `<div style="padding:13px 15px;border-radius:12px;background:var(--surface-2);font-size:13px;margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp || '—'}</div>
+    <div style="display:flex;gap:8px;"><button class="btn btn-success" onclick="submitSolverAnswer(0)">Acertei</button><button class="btn btn-danger" onclick="submitSolverAnswer(1)">Errei</button></div>`;
+}
+function renderAttentionPoints() {
+  const box = document.getElementById('attnBox'); if (!box) return;
+  const mine = state.attentionPoints || [];
+  const old = (REAL.paSamples || []).map(p => ({ id: p.id, d: p.d, subj: (getTopicById(p.tid) || {}).subj || '', topic: (getTopicById(p.tid) || {}).name || '', txt: p.txt, old: true }));
+  const all = [...mine, ...old];
+  if (!all.length) { box.innerHTML = ''; return; }
+  const showAll = !!window._attnAll;
+  box.innerHTML = `<div class="card" style="padding:15px;">
+    <div class="card-header"><div class="card-title"><i data-lucide="flag"></i>Pontos de atenção (${all.length})</div>
+      <button class="btn btn-outline btn-sm" onclick="window._attnAll=!window._attnAll;renderAttentionPoints();">${showAll ? 'Mostrar menos' : 'Ver todos'}</button></div>
+    <div style="display:flex;flex-direction:column;gap:6px;">${(showAll ? all : all.slice(0, 6)).map(p => `
+      <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">
+        <span class="tabular" style="color:var(--text-soft);white-space:nowrap;">${fmtDateBR(p.d)}</span>
+        ${p.subj ? `<span class="badge primary">${escHtml(p.subj)}</span>` : ''}
+        <span style="flex:1;">${p.topic ? `<strong>${escHtml(p.topic)}:</strong> ` : ''}${escHtml(p.txt)}</span>
+        ${p.old ? '' : `<button class="btn btn-outline btn-sm" style="padding:1px 7px;" title="Apagar" onclick="state.attentionPoints=state.attentionPoints.filter(x=>x.id!=='${p.id}');saveState();renderAttentionPoints();">✕</button>`}
+      </div>`).join('')}</div></div>`;
+  if (window.lucide) lucide.createIcons();
+}
+
+/* ==================== NOTA PREVISTA (calculada só com questões reais) ==================== */
+const NOTA_DEFAULT = { windowDays: 14, bancoReal: true, w: {
+  a: { 'Português': 10, 'Matemática': 10, 'Específicos': 15, 'Informática': 5 },
+  s: { 'Português': 10, 'Matemática': 10, 'Específicos': 15, 'Informática': 5 } } };
+function getNotaCfg() {
+  const c = state.notaCfg;
+  if (!c || !c.w || !c.w.a || !c.w.s) return JSON.parse(JSON.stringify(NOTA_DEFAULT));
+  return c;
+}
+function isBankReal(q) { const id = String(q.id); return !!getNotaCfg().bancoReal && !q.selfCheck && !/^(errq_|sq_|auto_)/.test(id) && !(state.customQuestions || []).some(x => x.id === id) && !getErrorsForQid(id).length; }
+function logBankAnswer(q, ok) {
+  state.qLog = state.qLog || [];
+  const d = getTodayISO(), real = isBankReal(q);
+  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real);
+  if (!e) { e = { id: 'qb_' + d + '_' + q.subj + '_' + (real ? 'r' : 't'), d, subj: q.subj, n: 0, a: 0, real, src: 'banco' }; state.qLog.push(e); }
+  e.n++; if (ok) e.a++;
+}
+function getRealQLog() { return (state.qLog || []).filter(e => e.real && e.n > 0); }
+function fallbackSubjAcc(s) { const v = (REAL.subjQ || {})[s]; return v && v[1] ? v[0] / v[1] : 0.7; }
+function computeNota(dayISO) {
+  const cfg = getNotaCfg();
+  const log = getRealQLog().filter(e => e.d <= dayISO);
+  if (!log.length) return null;
+  const from = new Date(dayISO + 'T12:00:00'); from.setDate(from.getDate() - ((Number(cfg.windowDays) || 14) - 1));
+  const fromISO = getTodayISO(from);
+  const acc = {};
+  SUBJS.forEach(s => {
+    const sum = arr => arr.reduce((o, e) => ({ n: o.n + e.n, a: o.a + e.a }), { n: 0, a: 0 });
+    let r = sum(log.filter(e => e.subj === s && e.d >= fromISO));
+    if (r.n < 5) r = sum(log.filter(e => e.subj === s));
+    acc[s] = r.n ? r.a / r.n : null;
+  });
+  const out = { nReal: log.filter(e => e.d >= fromISO).reduce((x, e) => x + e.n, 0), ok: 1, calc: true };
+  ['a', 's'].forEach(k => {
+    let W = 0, S = 0;
+    SUBJS.forEach(s => { const w = Number(cfg.w[k][s]) || 0; if (!w) return; W += w; S += w * (acc[s] != null ? acc[s] : fallbackSubjAcc(s)); });
+    out[k] = W ? +(S / W * 100).toFixed(1) : null;
+  });
+  return out;
+}
+function getNotaHistory() {
+  const h = Object.assign({}, REAL.nh || {});
+  [...new Set(getRealQLog().map(e => e.d))].forEach(d => { const v = computeNota(d); if (v) h[d] = v; });
+  return Object.fromEntries(Object.entries(h).sort());
+}
+function renderNotaCfg() {
+  const box = document.getElementById('notaCfgCard'); if (!box) return;
+  const c = getNotaCfg();
+  const inp = (k, s) => `<input class="input tabular" type="number" min="0" max="80" value="${c.w[k][s]}" style="width:64px;padding:5px 8px;" onchange="setNotaWeight('${k}','${s}',this.value)" />`;
+  const realN = getRealQLog().reduce((x, e) => x + e.n, 0);
+  const today = computeNota(getTodayISO());
+  box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista (só questões reais)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais registradas</span></div>
+    <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">A nota de cada cargo = seu % de acerto em <strong>questões reais</strong> de cada matéria (últimos ${c.windowDays} dias), pesado pelo nº de questões da matéria na prova. Matéria sem questões reais ainda usa seu % geral do histórico. <strong>Confira os pesos no edital.</strong></p>
+    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Matéria</th><th>Agente Administrativo</th><th>Agente de Suporte Técnico</th></tr></thead>
+      <tbody>${SUBJS.map(s => `<tr><td><strong>${s}</strong></td><td>${inp('a', s)}</td><td>${inp('s', s)}</td></tr>`).join('')}
+      <tr><td>Total de questões</td><td class="tabular">${SUBJS.reduce((x, s) => x + (Number(c.w.a[s]) || 0), 0)}</td><td class="tabular">${SUBJS.reduce((x, s) => x + (Number(c.w.s[s]) || 0), 0)}</td></tr></tbody></table></div>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12.5px;">
+      <label style="display:flex;align-items:center;gap:6px;">Janela: <input class="input tabular" type="number" min="3" max="90" value="${c.windowDays}" style="width:64px;padding:5px 8px;" onchange="setNotaOpt('windowDays',Math.max(3,Number(this.value)||14))" /> dias</label>
+      <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" ${c.bancoReal ? 'checked' : ''} onchange="setNotaOpt('bancoReal',this.checked)" />Questões do banco do app contam como reais</label>
+      ${today ? `<span class="badge primary">Hoje: Adm ${String(today.a).replace('.', ',')} · Suporte ${String(today.s).replace('.', ',')}</span>` : ''}
+    </div>`;
+  if (window.lucide) lucide.createIcons();
+}
+function setNotaWeight(k, s, v) { const c = getNotaCfg(); c.w[k][s] = Math.max(0, Number(v) || 0); state.notaCfg = c; saveState(); renderNotaCfg(); }
+function setNotaOpt(k, v) { const c = getNotaCfg(); c[k] = v; state.notaCfg = c; saveState(); renderNotaCfg(); }
+
 /* ==================== NÚMEROS AO VIVO (calculados a partir dos dados) ==================== */
 function fmtPct(v) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + '%'; }
 function fmtInt(n) { return Number(n || 0).toLocaleString('pt-BR'); }
@@ -2560,6 +2783,7 @@ function getQuestionStats() {
   let f = (REAL.meta && REAL.meta.totalQuestionsF) || 0, a = (REAL.meta && REAL.meta.totalQuestionsA) || 0;
   Object.values(state.solvedQIds || {}).forEach(v => { f++; if (v === 'ok') a++; });
   (state.questionLaps || []).forEach(l => { f++; if (l.ok) a++; });
+  (state.qLog || []).filter(e => e.src === 'sessao').forEach(e => { f += e.n; a += e.a; });
   return { f, a, pct: f ? a / f * 100 : 0 };
 }
 function getStudyStreak() {
@@ -2609,7 +2833,7 @@ function renderHomeLiveNumbers(isC) {
   const avg = valid.length ? valid.reduce((a, s) => a + s.ac / s.n * 100, 0) / valid.length : 0;
   set('hojeSimTot', fmtInt(sims.length)); set('hojeSimAvg', valid.length ? fmtPct(avg) : '—');
   const sb = document.getElementById('hojeSimBar'); if (sb) sb.style.width = avg.toFixed(1) + '%';
-  set('hojeEvoDays', Object.keys(REAL.nh || {}).length + ' dias');
+  { const nhAll = getNotaHistory(), last = Object.values(nhAll).pop(); set('hojeEvoDays', last && last.calc ? `Adm ${String(last.a).replace('.', ',')} · Sup ${String(last.s).replace('.', ',')}` : Object.keys(nhAll).length + ' dias'); }
   const streak = getStudyStreak();
   const sbd = document.getElementById('heroStreakBadge');
   if (sbd) sbd.innerHTML = '<i data-lucide="flame" style="width:11px;height:11px;"></i>' + streak + 'd';
@@ -2684,7 +2908,7 @@ function buildHomeCharts() {
   destroyChart('homeWeek');
   const cw=document.getElementById('chartHomeWeek');
   if(cw) charts.homeWeek=new Chart(cw,{type:'bar',data:{labels:days.map(getWeekdayShortBR),datasets:[{data:vals,backgroundColor:days.map((_,i)=>i===6?c1:c2),borderRadius:8,barPercentage:0.6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'h'},beginAtZero:true}}}});
-  const nh=Object.entries(REAL.nh).slice(-10); destroyChart('homeEvo');
+  const nh=Object.entries(getNotaHistory()).slice(-10); destroyChart('homeEvo');
   const ce=document.getElementById('chartHomeEvo');
   if(ce) charts.homeEvo=new Chart(ce,{type:'line',data:{labels:nh.map(([d])=>d.slice(5).split('-').reverse().join('/')),datasets:[{label:'Adm',data:nh.map(([,v])=>v.a),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.35},{label:'Suporte',data:nh.map(([,v])=>v.s),borderColor:c3,tension:0.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:txt,boxWidth:10,font:{size:11}}}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'%'},min:40,max:100}}}});
 }
@@ -2711,61 +2935,8 @@ function getCombinedSubjMin() {
   return map;
 }
 
-function openLogHoursModal(defaultSubj) {
-  const todayStr = getTodayISO();
-  openModal(`
-    <h3 style="font-size:17px;margin-bottom:4px;">Registrar horas estudadas</h3>
-    <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">Esqueceu de ligar o cronômetro? Lance aqui — já entra automaticamente nos gráficos de Dia, Semana, Mês e Matéria.</p>
-    <div class="grid-2" style="gap:8px;margin-bottom:10px;">
-      <div>
-        <label style="font-size:12px;font-weight:600;">Data</label>
-        <input class="input" type="date" id="lhDate" value="${todayStr}" style="margin-top:4px;" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;">Matéria</label>
-        <select class="select-box" id="lhSubj" style="margin-top:4px;">
-          ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${defaultSubj===s?'selected':''}>${s}</option>`).join('')}
-        </select>
-      </div>
-    </div>
-    <div class="grid-2" style="gap:8px;margin-bottom:10px;">
-      <div>
-        <label style="font-size:12px;font-weight:600;">Horas</label>
-        <input class="input" type="number" min="0" max="16" id="lhHours" value="1" style="margin-top:4px;" />
-      </div>
-      <div>
-        <label style="font-size:12px;font-weight:600;">Minutos</label>
-        <input class="input" type="number" min="0" max="59" id="lhMins" value="0" style="margin-top:4px;" />
-      </div>
-    </div>
-    <div style="margin-bottom:14px;">
-      <label style="font-size:12px;font-weight:600;">Assunto estudado (opcional)</label>
-      <input class="input" id="lhTopic" placeholder="Ex.: Porcentagem, Lei 14.133, Crase..." style="margin-top:4px;" />
-    </div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;">
-      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
-      <button class="btn btn-primary" onclick="saveLogHours()">Salvar horas</button>
-    </div>
-  `);
-}
+function openLogHoursModal(defaultSubj) { openSessionForm({ subj: defaultSubj }); }
 
-function saveLogHours() {
-  const date = document.getElementById('lhDate').value || getTodayISO();
-  const subj = document.getElementById('lhSubj').value || 'Específicos';
-  const hrs = Math.max(0, Number(document.getElementById('lhHours').value) || 0);
-  const mins = Math.max(0, Number(document.getElementById('lhMins').value) || 0);
-  const totalMin = hrs * 60 + mins;
-  if (totalMin <= 0) { showToast('Informe pelo menos 1 minuto.'); return; }
-  const topic = (document.getElementById('lhTopic').value || '').trim() || 'Estudo registrado manualmente';
-  state.customSessions.unshift({ id: 'lh' + Date.now(), date, subj, topic, min: totalMin, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC' });
-  saveState();
-  closeModal();
-  renderHome();
-  if (currentView === 'hoje') buildHomeCharts();
-  if (currentView === 'desempenho') renderAnalytics();
-  if (currentView === 'sessoes') renderSessions();
-  showToast(`${fmtHM(totalMin)} registrados em ${subj}!`);
-}
 
 function deleteCustomSession(id) {
   const idx = (state.customSessions || []).findIndex(s => s.id === id);
@@ -2823,7 +2994,7 @@ function renderAnalytics() {
         }
       });
 
-      const nh=Object.entries(REAL.nh);
+      const nh=Object.entries(getNotaHistory());
       const lbls = nh.map(([d])=>d.slice(5).split('-').reverse().join('/'));
       charts.ana2=new Chart(document.getElementById('chartAna2'),{
         type:'line',
@@ -3705,8 +3876,8 @@ function renderReviews(){
   document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${nivelBadge(r.nivel)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="completeReviewItem('${r.id}')">Concluir</button>`:`<span class="badge success">${fmtDateBR(r.doneDate)}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
 }
 
-function addManualSession(){ const m=Number(document.getElementById('manMin').value)||30; state.customSessions.unshift({id:'m'+Date.now(),date:getTodayISO(),subj:document.getElementById('manSubj').value,topic:document.getElementById('manTopic').value||'Estudo manual',min:m,exam:state.activeExam==='CETESB'?'CETESB':'SETEC'}); document.getElementById('manTopic').value=''; saveState(); renderSessions(); renderHome(); showToast(`${m} min registrados!`); }
-function renderSessions(){ document.getElementById('sessionsTableBody').innerHTML=[...state.customSessions,...REAL.sessions].slice(0,30).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td>${s.exam}</td></tr>`).join(''); renderQuestionLaps(); }
+
+function renderSessions(){ document.getElementById('sessionsTableBody').innerHTML=[...state.customSessions,...REAL.sessions].slice(0,30).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td></tr>`).join(''); renderQuestionLaps(); }
 
 function renderSimulados(){ document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join(''); }
 function buildSimCharts(){
@@ -3720,6 +3891,7 @@ function buildSimCharts(){
 function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="${getTodayISO()}" /><input class="input" type="number" id="nsN" value="50" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||50,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
 
 function renderErrors(){
+  renderAttentionPoints();
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
   const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
@@ -3733,7 +3905,7 @@ function renderErrors(){
       <div style="font-size:12.5px;padding:9px 12px;border-radius:10px;background:var(--surface-2);color:var(--text-muted);margin-bottom:10px;"><strong style="color:var(--success);">Gabarito / Explicação:</strong> ${e.ok}</div>
       <div style="display:flex;gap:8px;">
         <button class="btn btn-soft btn-sm" onclick="toggleErr('${e.id}')">${e.rev?'Reabrir':'Marcar como superado'}</button>
-        ${e.qid ? `<button class="btn btn-outline btn-sm" onclick="redoQuestionInBank('${e.qid}')">Refazer no banco →</button>` : ''}
+        <button class="btn btn-outline btn-sm" onclick="redoErrorInBank('${e.id}')">Refazer no banco →</button>
       </div>
     </div>`).join('');
 }
@@ -3766,7 +3938,7 @@ function showDayDetail(y){
   document.getElementById('dayDetailBox').innerHTML=`<div class="grid-2" style="gap:10px;"><div style="padding:12px;border-radius:12px;background:var(--tint-2);"><div style="font-size:11.5px;color:var(--text-muted);">Horas</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${fmtHM(mins)}</div></div><div style="padding:12px;border-radius:12px;background:var(--tint-1);"><div style="font-size:11.5px;color:var(--text-muted);">Questões</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${qf?`${qa}/${qf}`:'—'}</div></div></div>`;
 }
 
-function renderConfig(){
+function renderConfig(){ renderNotaCfg();
   const gIn=document.getElementById('cfgGeminiUrl'); if(gIn) gIn.value=state.geminiProjectUrl||'https://gemini.google.com/app';
   const nIn=document.getElementById('cfgNotebookUrl'); if(nIn) nIn.value=state.notebookUrl||'https://notebooklm.google.com/';
   const h=REAL.historicoImportadoKeys;
@@ -3803,6 +3975,7 @@ renderHome();
 restoreTimerFromState();
 syncTimerUI();
 syncExternalLinks();
+ensureAllErrorQuestions();
 initFirebase();
 setTimeout(buildHomeCharts, 80);
 setInterval(checkDayRollover, 30000);
