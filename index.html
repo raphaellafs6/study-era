@@ -567,6 +567,17 @@ textarea { resize: vertical; }
 @media (max-width: 900px) {
   .hero-grid-4, .mid-grid-2, .perf-grid-4, .bottom-grid-2, .grid-2, .grid-3, .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+@keyframes pulseLiveDot { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.45; } }
+.live-timer-pill {
+  display: none; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px;
+  background: var(--danger-bg); color: var(--danger); border: 1.5px solid var(--danger);
+  font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 10px rgba(220,38,38,0.16);
+  white-space: nowrap; flex-shrink: 0;
+}
+.live-timer-pill.show { display: inline-flex; }
+.live-rec-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--danger); animation: pulseLiveDot 1.2s infinite; flex-shrink: 0; }
+
 </style>
 </head>
 <body>
@@ -628,6 +639,12 @@ textarea { resize: vertical; }
           </div>
         </div>
         <div class="header-actions">
+          <button class="live-timer-pill" id="headerLiveTimer" onclick="openExpandedTimerModal()" title="Cronômetro rodando — clique para abrir ou finalizar">
+            <span class="live-rec-dot"></span>
+            <span>Gravando</span>
+            <span class="tabular" id="headerLiveClock" style="font-weight:800;">00:00</span>
+            <span id="headerLiveSubj" style="opacity:.85;font-weight:600;">Português</span>
+          </button>
           <button class="cloud-pill" onclick="syncToFirestore(true)" title="Sincronizar com Firebase Firestore">
             <span class="cloud-dot" id="cloudDot"></span>
             <span id="cloudStatusTxt">Firestore: Conectando...</span>
@@ -1041,6 +1058,8 @@ textarea { resize: vertical; }
 
 <!-- FLOATING TIMER, FOCUS OVERLAY, MODAL & TOAST -->
 <div class="floating-timer" id="floatingTimer">
+  <span class="live-rec-dot" style="background:#FF5C77;"></span>
+  <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;opacity:.9;">Gravando</span>
   <span class="tabular" id="floatClock" style="font-weight:800;font-size:15px;">25:00</span>
   <span id="floatSubj" style="font-size:12px;opacity:0.8;">Português</span>
   <span class="tabular" id="floatQClock" style="font-size:12px;padding:2px 7px;border-radius:99px;background:rgba(255,255,255,0.16);display:none;">Q 00:00</span>
@@ -1178,6 +1197,14 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
     if (!state.topicOverrides) state.topicOverrides = {};
     if (!state.mapaChecks) state.mapaChecks = {};
     if (!state.mapaFinalChecks) state.mapaFinalChecks = {};
+    if (!state.errorRevOverrides) state.errorRevOverrides = {};
+    if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
+    if (typeof restoreTimerFromState === 'function') restoreTimerFromState();
+if (!state.errorRevOverrides) state.errorRevOverrides = {};
+if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
+if (!state.timerState) state.timerState = null;
+
+
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
     applyTheme(state.theme || 'digital-cool', true);
     renderExamSelectors();
@@ -1289,6 +1316,9 @@ if (!state.planOverrides) state.planOverrides = {};
 if (!state.topicOverrides) state.topicOverrides = {};
 if (!state.mapaChecks) state.mapaChecks = {};
 if (!state.mapaFinalChecks) state.mapaFinalChecks = {};
+if (!state.errorRevOverrides) state.errorRevOverrides = {};
+if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
+if (!state.timerState) state.timerState = null;
 
 function getPlanDays() {
   return (REAL.plan || []).map(d => Object.assign({}, d, state.planOverrides[d.dayNum] || {}));
@@ -1298,6 +1328,18 @@ function getTopics() {
 }
 function getTopicById(tid) {
   return getTopics().find(t => t.id === tid) || null;
+}
+function getAllErrors() {
+  return [...(state.customErrors || []), ...(REAL.erros || [])].map(e => {
+    const ov = state.errorRevOverrides[e.id];
+    return ov !== undefined ? Object.assign({}, e, { rev: ov }) : e;
+  });
+}
+function getAllReviews() {
+  return (REAL.reviews || []).map(r => {
+    const ov = state.reviewDoneOverrides[r.id];
+    return ov ? Object.assign({}, r, ov) : r;
+  });
 }
 
 let syncTimer = null;
@@ -1500,7 +1542,9 @@ let qTimer = { running:false, sec:0, interval:null };
 
 function syncTimerUI() {
   const txt = fmtClock(timer.mode==='stopwatch'?timer.elapsedSec:timer.leftSec);
-  ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
+  ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock','headerLiveClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
+  ['floatSubj','headerLiveSubj'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=timer.subj; });
+  const hlt = document.getElementById('headerLiveTimer'); if (hlt) hlt.classList.toggle('show', !!(timer.running || qTimer.running));
   const qTxt = fmtClock(qTimer.sec);
   ['qLapClock','focusQClock','expQClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=qTxt; });
   const mqb = document.getElementById('miniQTimerBadge'); if (mqb) { mqb.style.display=(qTimer.running||qTimer.sec>0)?'inline-flex':'none'; mqb.textContent='Q: '+qTxt; }
@@ -1520,17 +1564,64 @@ function updateFloatingTimer() {
   const fl = document.getElementById('floatingTimer');
   if (fl) fl.classList.toggle('show', (timer.running||qTimer.running) && currentView!=='hoje' && currentView!=='sessoes');
 }
-function toggleTimer() {
-  if (timer.running) { clearInterval(timer.interval); timer.running=false; }
-  else {
-    timer.running=true;
-    timer.interval = setInterval(()=>{
-      if (timer.mode==='stopwatch') timer.elapsedSec++;
-      else if (timer.leftSec>0) timer.leftSec--;
-      else { clearInterval(timer.interval); timer.running=false; showToast('Sessão concluída!'); openPostSessionModal(); }
-      syncTimerUI();
-    }, 1000);
+function persistTimerState() {
+  state.timerState = {
+    mode: timer.mode,
+    totalSec: timer.totalSec,
+    leftSec: timer.leftSec,
+    elapsedSec: timer.elapsedSec,
+    running: timer.running,
+    startedAt: timer.running ? Date.now() : null,
+    subj: timer.subj
+  };
+  saveState();
+}
+
+function startTimerIntervalOnly() {
+  clearInterval(timer.interval);
+  timer.interval = setInterval(() => {
+    if (timer.mode === 'stopwatch') timer.elapsedSec++;
+    else if (timer.leftSec > 0) timer.leftSec--;
+    else {
+      clearInterval(timer.interval);
+      timer.running = false;
+      persistTimerState();
+      showToast('Sessão concluída!');
+      openPostSessionModal();
+    }
+    syncTimerUI();
+  }, 1000);
+}
+
+function restoreTimerFromState() {
+  const ts = state.timerState;
+  if (!ts) return;
+  clearInterval(timer.interval);
+  timer.mode = ts.mode || 'pomodoro';
+  timer.totalSec = Number(ts.totalSec || 1500);
+  timer.subj = ts.subj || 'Português';
+  const deltaSec = (ts.running && ts.startedAt) ? Math.max(0, Math.floor((Date.now() - ts.startedAt) / 1000)) : 0;
+  if (timer.mode === 'stopwatch') {
+    timer.elapsedSec = (Number(ts.elapsedSec) || 0) + deltaSec;
+    timer.leftSec = Number(ts.leftSec || 1500);
+  } else {
+    timer.elapsedSec = Number(ts.elapsedSec || 0);
+    timer.leftSec = Math.max(0, (Number(ts.leftSec) || 0) - deltaSec);
   }
+  timer.running = !!ts.running && (timer.mode === 'stopwatch' || timer.leftSec > 0);
+  if (timer.running) startTimerIntervalOnly();
+  syncTimerUI();
+}
+
+function toggleTimer() {
+  if (timer.running) {
+    clearInterval(timer.interval);
+    timer.running = false;
+  } else {
+    timer.running = true;
+    startTimerIntervalOnly();
+  }
+  persistTimerState();
   syncTimerUI();
 }
 function toggleQuestionTimer() {
@@ -1569,6 +1660,7 @@ function setTimerFreeMode() {
   timer.running = false;
   timer.mode = 'stopwatch';
   timer.elapsedSec = 0;
+  persistTimerState();
   syncTimerUI();
   if (document.getElementById('expTimerClock')) openExpandedTimerModal();
   showToast('Modo Livre ativo: começa em 00:00 e sobe as horas!');
@@ -1587,7 +1679,7 @@ function openExpandedTimerModal() {
     <div style="text-align:center;padding:16px;border-radius:16px;background:var(--surface-2);margin-bottom:14px;">
       <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
         <span style="font-size:12px;color:var(--text-muted);font-weight:600;">Matéria:</span>
-        <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="timer.subj=this.value;syncTimerUI();">
+        <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="timer.subj=this.value;persistTimerState();syncTimerUI();">
           ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${timer.subj===s?'selected':''}>${s}</option>`).join('')}
         </select>
         <span class="badge ${isFree?'success':'primary'}">${isFree?'Livre · Progressivo ↑':'Regressivo ↓'}</span>
@@ -1617,7 +1709,7 @@ function openExpandedTimerModal() {
       </div>
     </div>`);
 }
-function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; syncTimerUI(); }
+function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; persistTimerState(); syncTimerUI(); }
 function setTimerMode(mode, btn) { clearInterval(timer.interval); timer.running=false; timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); syncTimerUI(); }
 function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; syncTimerUI(); }
 function startActivityTimer(subj, topic, mins) { timer.subj=subj; timer.mode='countdown'; timer.totalSec=(mins||50)*60; timer.leftSec=timer.totalSec; document.getElementById('focusGoalText').textContent=topic; if(!timer.running) toggleTimer(); else syncTimerUI(); showToast(`Sessão iniciada: ${subj}`); }
@@ -2743,7 +2835,7 @@ function renderHome() {
   document.getElementById('heroQTotal').textContent = isC?'0 questões':'1.419 / 1.766 q';
   document.getElementById('heroStreakBadge').style.display = state.gamification?'inline-flex':'none';
 
-  const allErr = [...state.customErrors, ...REAL.erros];
+  const allErr = getAllErrors();
   document.getElementById('hojeErrTot').textContent = allErr.length;
   document.getElementById('hojeErrRev').textContent = allErr.filter(e=>e.rev).length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e=>!e.rev).length;
@@ -3035,7 +3127,7 @@ function renderAnalytics() {
   } else if (anaTab==='dominio') {
     // Calculate ROI priority blocks from MAPA_EDITAL + errors
     const errByTopic = {};
-    [...state.customErrors, ...REAL.erros].forEach(e => { if (!e.rev && e.topic) errByTopic[e.topic.toLowerCase()] = (errByTopic[e.topic.toLowerCase()]||0)+1; });
+    getAllErrors().forEach(e => { if (!e.rev && e.topic) errByTopic[e.topic.toLowerCase()] = (errByTopic[e.topic.toLowerCase()]||0)+1; });
     const roiList = MAPA_EDITAL.map(b => {
       const done = b.cai.filter((_,i)=>state.mapaChecks[`${b.code}_${i}`]).length;
       const gaps = b.cai.length - done;
@@ -3096,7 +3188,7 @@ function renderAnalytics() {
     },30);
 
   } else if (anaTab==='erros') {
-    const ae=[...state.customErrors,...REAL.erros];
+    const ae=getAllErrors();
     const cured = ae.filter(e=>e.rev).length;
     const curePct = ae.length ? Math.round(cured/ae.length*100) : 0;
     box.innerHTML = `<div class="grid-2"><div class="card"><div class="card-header"><div class="card-title">Taxa de cura por matéria (Superados × Pendentes)</div><span class="badge ${curePct>=50?'success':'warn'}">${curePct}% superados</span></div><div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div><div class="card"><div class="card-header"><div class="card-title">Raio-X dos erros por motivo</div></div><div class="chart-box tall"><canvas id="chartAna2"></canvas></div></div></div>`;
@@ -3869,9 +3961,15 @@ function renderMapaEdital() {
 
 let revTab='overdue';
 function setRevTab(t,btn){ revTab=t; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderReviews(); }
+function completeReviewItem(id) {
+  state.reviewDoneOverrides[id] = { status: 'done', doneDate: '2026-12-08' };
+  saveState();
+  renderReviews();
+  showToast('Revisão concluída e sincronizada!');
+}
 function renderReviews(){
-  const sf=document.getElementById('revSubjFilter').value, list=REAL.reviews.filter(r=>r.status===revTab&&(!sf||r.subj===sf));
-  document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${nivelBadge(r.nivel)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="const x=REAL.reviews.find(z=>z.id==='${r.id}');if(x){x.status='done';x.doneDate='2026-12-08';}renderReviews();showToast('Revisão concluída!');">Concluir</button>`:`<span class="badge success">${fmtDateBR(r.doneDate)}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
+  const sf=document.getElementById('revSubjFilter').value, list=getAllReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
+  document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${nivelBadge(r.nivel)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="completeReviewItem('${r.id}')">Concluir</button>`:`<span class="badge success">${fmtDateBR(r.doneDate)}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
 }
 
 function addManualSession(){ const m=Number(document.getElementById('manMin').value)||30; state.extraTodayMin+=m; state.customSessions.unshift({id:'m'+Date.now(),date:'2026-12-08',subj:document.getElementById('manSubj').value,topic:document.getElementById('manTopic').value||'Estudo manual',min:m,exam:'SETEC'}); document.getElementById('manTopic').value=''; saveState(); renderSessions(); renderHome(); showToast(`${m} min registrados!`); }
@@ -3889,7 +3987,7 @@ function buildSimCharts(){
 function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="2026-12-08" /><input class="input" type="number" id="nsN" value="50" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||50,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
 
 function renderErrors(){
-  const allE=[...state.customErrors,...REAL.erros], q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
+  const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
   const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
   document.getElementById('errorsList').innerHTML=list.slice(0,25).map(e=>`
@@ -3906,7 +4004,7 @@ function renderErrors(){
       </div>
     </div>`).join('');
 }
-function toggleErr(id){ const e=[...state.customErrors,...REAL.erros].find(x=>x.id===id); if(e) e.rev=!e.rev; saveState(); renderErrors(); showToast('Status atualizado!'); }
+function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; state.errorRevOverrides[id]=!e.rev; const ce=(state.customErrors||[]).find(x=>x.id===id); if(ce) ce.rev=!e.rev; saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
 
 let calMonth=11;
 function switchCalMonth(m){ calMonth=m; renderFullCalendar(); }
@@ -3960,6 +4058,7 @@ document.getElementById('mobileMenuBtn').onclick = () => document.getElementById
 applyTheme(state.theme, true);
 renderExamSelectors();
 renderHome();
+restoreTimerFromState();
 syncTimerUI();
 syncExternalLinks();
 initFirebase();
