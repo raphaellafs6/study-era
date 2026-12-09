@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyEra — Captura de Questões</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <div class="brand">
+        <div class="logo">✓</div>
+        <div>
+          <div class="title">StudyEra</div>
+          <div class="subtitle">Captura 100% passiva</div>
+        </div>
+      </div>
+      <a class="link-btn" id="openStudyEra" href="#" title="Abrir StudyEra">Abrir site ↗</a>
+    </header>
+
+    <section class="card toggle-card">
+      <div class="toggle-info">
+        <div class="toggle-status">
+          <span class="dot" id="statusDot"></span>
+          <strong id="statusTitle">Pausada</strong>
+        </div>
+        <div class="muted" id="statusDesc">Ligue quando for resolver questões no Gran ou Tec.</div>
+      </div>
+      <label class="switch" title="Ligar ou desligar captura">
+        <input type="checkbox" id="toggleEnabled" />
+        <span class="slider"></span>
+      </label>
+    </section>
+
+    <div class="safety-note">
+      🔒 Não clica, não navega e não injeta nada na página do Gran/Tec.
+    </div>
+
+    <section class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-num" id="statTotal">0</div>
+        <div class="stat-lbl">Hoje</div>
+      </div>
+      <div class="stat-box ok">
+        <div class="stat-num" id="statOk">0</div>
+        <div class="stat-lbl">Acertos</div>
+      </div>
+      <div class="stat-box err">
+        <div class="stat-num" id="statErr">0</div>
+        <div class="stat-lbl">Erros / Dúv.</div>
+      </div>
+    </section>
+
+    <section class="card cfg-card">
+      <div class="cfg-row">
+        <label for="cfgExam">Concurso</label>
+        <select id="cfgExam">
+          <option value="SETEC">SETEC</option>
+          <option value="CETESB">CETESB</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <label for="cfgSubj">Matéria</label>
+        <select id="cfgSubj">
+          <option value="">Automático (ler da página)</option>
+          <option value="Português">Português</option>
+          <option value="Matemática">Matemática</option>
+          <option value="Informática">Informática</option>
+          <option value="Específicos">Específicos</option>
+        </select>
+      </div>
+      <div class="cfg-row">
+        <label for="cfgCargo">Cargo</label>
+        <select id="cfgCargo">
+          <option value="">Automático</option>
+          <option value="ambos">Ambos os cargos</option>
+          <option value="adm">Só Agente Administrativo</option>
+          <option value="sup">Só Suporte Técnico</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="actions">
+      <button class="btn btn-warn" id="btnDoubt" disabled>
+        ★ Marcar última como "Acertei no chute / dúvida"
+      </button>
+      <div class="actions-row">
+        <button class="btn btn-primary" id="btnCaptureNow">Capturar respondida</button>
+        <button class="btn btn-outline" id="btnSaveOnly" title="Salva direto no Banco do StudyEra como questão real, sem contar na Nota Prevista">Só salvar no banco</button>
+      </div>
+      <button class="btn btn-outline hidden" id="btnFlushQueue">Reenviar fila (0)</button>
+    </section>
+
+    <div class="toast hidden" id="toast"></div>
+
+    <section class="card list-card">
+      <div class="list-head">
+        <span>Últimas capturadas</span>
+        <button class="mini-link" id="btnClearHist">Limpar lista</button>
+      </div>
+      <div class="list" id="historyList">
+        <div class="empty">Nenhuma questão capturada ainda.</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button class="mini-link" id="btnDiagnostic" title="Copia a estrutura HTML sem dados pessoais para calibrar seletores offline">Copiar diagnóstico</button>
+      <span class="sep">·</span>
+      <button class="mini-link" id="btnExport">Exportar JSON</button>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
