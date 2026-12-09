@@ -633,7 +633,7 @@ textarea { resize: vertical; }
         <div style="display:flex;align-items:flex-start;gap:12px;">
           <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn"><i data-lucide="menu"></i></button>
           <div>
-            <div class="header-date">Terça-feira, 8 de dezembro de 2026</div>
+            <div class="header-date" id="headerDate"></div>
             <h1 class="header-greeting" id="pageHeading">Olá, Rapha!</h1>
             <div class="header-sub" id="pageSub">Mais um passo rumo à sua aprovação.</div>
           </div>
@@ -742,7 +742,7 @@ textarea { resize: vertical; }
 
           <div class="card">
             <div class="card-header" style="margin-bottom:8px;">
-              <div class="card-title"><i data-lucide="calendar"></i>Dezembro 2026 &amp; Revisões</div>
+              <div class="card-title"><i data-lucide="calendar"></i><span id="miniCalTitle">Dezembro 2026</span> &amp; Revisões</div>
               <button class="btn btn-outline btn-sm" onclick="goView('calendario')">Histórico</button>
             </div>
             <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px;align-items:start;">
@@ -993,7 +993,7 @@ textarea { resize: vertical; }
       <section class="page-view" id="view-calendario">
         <div class="grid-2">
           <div class="card">
-            <div class="card-header"><div class="card-title"><span id="fullCalTitle">Dezembro 2026</span></div><div style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="switchCalMonth(10)">Nov</button><button class="btn btn-primary btn-sm" onclick="switchCalMonth(11)">Dez</button></div></div>
+            <div class="card-header"><div class="card-title"><span id="fullCalTitle">Dezembro 2026</span></div><div style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="shiftCalMonth(-1)">‹ Anterior</button><button class="btn btn-outline btn-sm" onclick="resetCalToday()">Hoje</button><button class="btn btn-outline btn-sm" onclick="shiftCalMonth(1)">Próximo ›</button></div></div>
             <div class="cal-grid" id="fullCalGrid" style="gap:8px;"></div>
           </div>
           <div class="card"><div class="card-header"><div class="card-title">Registros do dia <span id="selDayLabel">08/12/2026</span></div></div><div id="dayDetailBox"></div></div>
@@ -1420,6 +1420,65 @@ function renderThemesGrid() {
 /* ==================== NAVIGATION ==================== */
 let currentView = 'hoje';
 
+/* ==================== DYNAMIC LOCAL DATE & AUTO DAILY ROLLOVER (V17) ==================== */
+const PT_WEEKDAYS = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+const PT_WEEKDAYS_SHORT = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const PT_MONTHS = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const PT_MONTHS_CAP = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+
+function getTodayISO(d) {
+  const dt = d ? new Date(d) : new Date();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+function formatHeaderDateBR(d) {
+  const dt = d ? new Date(d) : new Date();
+  return `${PT_WEEKDAYS[dt.getDay()]}, ${dt.getDate()} de ${PT_MONTHS[dt.getMonth()]} de ${dt.getFullYear()}`;
+}
+function formatMonthYearBR(year, month0) {
+  return `${PT_MONTHS_CAP[month0]} ${year}`;
+}
+function daysUntil(ymd) {
+  const parts = String(ymd).split('-').map(Number);
+  if (parts.length !== 3) return 0;
+  const now = new Date();
+  const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetLocal = new Date(parts[0], parts[1] - 1, parts[2]);
+  return Math.max(0, Math.round((targetLocal - todayLocal) / 86400000));
+}
+function getLastNDaysISO(n) {
+  const out = [];
+  const now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    out.push(getTodayISO(dt));
+  }
+  return out;
+}
+function getWeekdayShortBR(ymd) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  return PT_WEEKDAYS_SHORT[new Date(y, m - 1, d).getDay()];
+}
+function updateHeaderDate() {
+  const el = document.getElementById('headerDate');
+  if (el) el.textContent = formatHeaderDateBR();
+}
+let _lastKnownTodayISO = getTodayISO();
+function checkDayRollover() {
+  const nowISO = getTodayISO();
+  if (nowISO !== _lastKnownTodayISO) {
+    _lastKnownTodayISO = nowISO;
+    updateHeaderDate();
+    renderHome();
+    if (currentView === 'hoje') setTimeout(buildHomeCharts, 30);
+    if (currentView === 'desempenho') renderAnalytics();
+    if (currentView === 'calendario') { resetCalToday(); }
+    if (window.lucide) lucide.createIcons();
+  }
+}
+
 const DAILY_QUOTES = [
   'Um bloco de cada vez. Respira, liga o cronômetro e vai.',
   'O ritmo que você sustenta vence a pressa que te cansa.',
@@ -1641,13 +1700,13 @@ function finishQuestionLap(ok) {
 }
 function creditAutoStudyTime(subj, sec, label) {
   if (!sec || sec < 1) return;
+  const todayISO = getTodayISO();
   state.autoSubjSec[subj] = (state.autoSubjSec[subj]||0) + sec;
   const addMin = sec / 60;
-  state.extraTodayMin = +( (state.extraTodayMin||0) + addMin ).toFixed(2);
   // Group into a rolling auto-session for today + subject
-  const existing = state.customSessions.find(s => s.date==='2026-12-08' && s.subj===subj && s.autoQ);
+  const existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && s.autoQ);
   if (existing) existing.min = +(existing.min + addMin).toFixed(1);
-  else state.customSessions.unshift({ id:'auto_'+subj, date:'2026-12-08', subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam:'SETEC', autoQ:true });
+  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj, date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam: state.activeExam==='CETESB'?'CETESB':'SETEC', autoQ:true });
   saveState();
 }
 function renderQuestionLaps() {
@@ -1721,7 +1780,7 @@ function openPostSessionModal() {
   openModal(`<h3 style="font-size:18px;margin-bottom:10px;">Registrar sessão</h3>
     <div class="grid-2" style="gap:10px;margin-bottom:10px;"><div><label style="font-size:12px;font-weight:600;">Matéria</label><input class="input" id="psSubj" value="${timer.subj}" style="margin-top:4px;" /></div><div><label style="font-size:12px;font-weight:600;">Minutos</label><input class="input" type="number" id="psMin" value="${sm}" style="margin-top:4px;" /></div></div>
     <div style="margin-bottom:12px;"><label style="font-size:12px;font-weight:600;">Assunto</label><input class="input" id="psTopic" value="Estudo focado" style="margin-top:4px;" /></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.extraTodayMin+=Number(document.getElementById('psMin').value)||25;state.customSessions.unshift({id:'cs'+Date.now(),date:'2026-12-08',subj:document.getElementById('psSubj').value,topic:document.getElementById('psTopic').value,min:Number(document.getElementById('psMin').value)||25,exam:'SETEC'});saveState();closeModal();resetTimer();renderHome();renderSessions();showToast('Sessão salva!');">Salvar</button></div>`);
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSessions.unshift({id:'cs'+Date.now(),date:getTodayISO(),subj:document.getElementById('psSubj').value,topic:document.getElementById('psTopic').value,min:Number(document.getElementById('psMin').value)||25,exam:state.activeExam==='CETESB'?'CETESB':'SETEC'});saveState();closeModal();resetTimer();renderHome();buildHomeCharts();renderSessions();showToast('Sessão salva!');">Salvar</button></div>`);
 }
 
 /* ==================== FEATURE 1: INTERACTIVE QUESTION SOLVER (SCISSORS + SKIP + AUTO STUDY TIME + REDO WRONG) ==================== */
@@ -1822,7 +1881,7 @@ function submitSolverAnswer(oi) {
     // Also offer/add to Caderno de Erros
     if (!state.customErrors.some(e=>e.qid===q.id)) {
       state.customErrors.unshift({
-        id:'ce_'+Date.now(), qid:q.id, date:'2026-12-08', subj:q.subj, topic:q.topic,
+        id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic,
         mot:'Falta de conhecimento', rev:false,
         txt: q.q + `\nMarquei: ${q.opts[oi]||''}`,
         ok: `${q.opts[q.ans]||''}${q.exp ? ' — ' + q.exp : ''}`
@@ -2013,7 +2072,7 @@ function commitSmartBatch() {
     state.customQuestions.unshift({ id:p.id, subj:p.subj, topic:p.topic, banca:'Importada', ano:2026, lv:'M', q:p.q, opts:qOpts, ans:p.hasRealOpts?p.ans:0, exp:p.exp });
     if (nbId) addQToNotebook(p.id, nbId);
     if (p.isErr || forceErr || !p.hasRealOpts) {
-      state.customErrors.unshift({ id:'ce_'+p.id, qid:p.id, date:'2026-12-08', subj:p.subj, topic:p.topic, mot:'Falta de conhecimento', rev:false, txt:p.q + (p.markedLetter?`\nMarquei: ${p.markedLetter}`:''), ok:`Gabarito ${p.gabLetter} — ${p.exp}` });
+      state.customErrors.unshift({ id:'ce_'+p.id, qid:p.id, date:getTodayISO(), subj:p.subj, topic:p.topic, mot:'Falta de conhecimento', rev:false, txt:p.q + (p.markedLetter?`\nMarquei: ${p.markedLetter}`:''), ok:`Gabarito ${p.gabLetter} — ${p.exp}` });
       if (!state.wrongQIds.includes(p.id)) state.wrongQIds.unshift(p.id);
     }
   });
@@ -2818,12 +2877,17 @@ function syncExternalLinks() {
 
 /* ==================== RENDER HOJE, CHARTS, ANALYTICS & OTHER VIEWS ==================== */
 function renderHome() {
+  updateHeaderDate();
   if (currentView === 'hoje') renderDailyQuote();
   const isC = state.activeExam==='CETESB';
-  const todayMin = (isC?0:(REAL.dayMin['2026-12-08']||0)) + (state.extraTodayMin||0);
+  const todayISO = getTodayISO();
+  const dayMap = getCombinedDayMin();
+  const todayMin = isC
+    ? (state.customSessions||[]).filter(s => s.date === todayISO && s.exam === 'CETESB').reduce((a,s)=>a+(Number(s.min)||0), 0)
+    : (dayMap[todayISO] || 0);
   const goalPct = Math.min(100, Math.round(todayMin/360*100));
   document.getElementById('heroExamLbl').textContent = isC?'Próxima prova · CETESB':(state.activeExam==='ALL'?'Consolidado · SETEC':'Próxima prova · SETEC');
-  document.getElementById('heroCountdown').textContent = isC?'131 dias':'40 dias';
+  document.getElementById('heroCountdown').textContent = daysUntil(isC ? '2027-04-18' : '2027-01-17') + ' dias';
   document.getElementById('heroExamDate').textContent = isC?'18 abr 2027':'17 jan 2027 · 18/25 dias';
   const pp = isC?0:72;
   document.getElementById('heroPlanPct').textContent = pp+'%';
@@ -2845,8 +2909,13 @@ function renderHome() {
   document.getElementById('hojeCheckBar').style.width = (state.todayTasks.length ? Math.round(dn/state.todayTasks.length*100) : 0)+'%';
   document.getElementById('hojeCheckTxt').textContent = `${dn} de ${state.todayTasks.length} atividades`;
 
-  let html = ['D','S','T','Q','Q','S','S'].map(d=>`<div class="cal-dow">${d}</div>`).join('') + '<div></div><div></div>';
-  for(let d=1;d<=31;d++){ const y=`2026-12-${String(d).padStart(2,'0')}`; html+=`<div class="cal-day ${d===8?'today':((REAL.dayMin[y]||0)>0?'studied':(d>=9&&d<=15?'planned':''))}" onclick="openCalDay('${y}')">${d}</div>`; }
+  const nowDt = new Date(), mYear = nowDt.getFullYear(), mMonth = nowDt.getMonth();
+  const miniTitle = document.getElementById('miniCalTitle');
+  if (miniTitle) miniTitle.textContent = formatMonthYearBR(mYear, mMonth);
+  const firstDow = new Date(mYear, mMonth, 1).getDay();
+  const daysInMonth = new Date(mYear, mMonth + 1, 0).getDate();
+  let html = ['D','S','T','Q','Q','S','S'].map(d=>`<div class="cal-dow">${d}</div>`).join('') + '<div></div>'.repeat(firstDow);
+  for(let d=1;d<=daysInMonth;d++){ const y=`${mYear}-${String(mMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; const cls = y===todayISO ? 'today' : ((dayMap[y]||0)>0 ? 'studied' : ''); html+=`<div class="cal-day ${cls}" onclick="openCalDay('${y}')">${d}</div>`; }
   document.getElementById('miniCalGrid').innerHTML = html;
 
   document.getElementById('hojeMasteryBars').innerHTML = ['Específicos','Português','Matemática','Informática'].map((s,idx)=>{
@@ -2860,12 +2929,14 @@ const charts = {};
 function destroyChart(id) { if(charts[id]){ charts[id].destroy(); delete charts[id]; } }
 function buildHomeCharts() {
   const c1=getCss('--chart-1'), c2=getCss('--chart-2'), c3=getCss('--chart-3'), txt=getCss('--text-muted'), grid=getCss('--border');
-  const days=['2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06','2026-12-07','2026-12-08'];
-  const vals=days.map(d=>+(((REAL.dayMin[d]||0)+(d==='2026-12-08'?(state.extraTodayMin||0):0))/60).toFixed(1));
-  document.getElementById('hojeWeekTotal').textContent = fmtHM(vals.reduce((a,b)=>a+b,0)*60);
+  const dayMap = getCombinedDayMin();
+  const days = getLastNDaysISO(7);
+  const vals = days.map(d => +((dayMap[d]||0)/60).toFixed(1));
+  const rawMinTotal = days.reduce((a,d) => a + (dayMap[d]||0), 0);
+  document.getElementById('hojeWeekTotal').textContent = fmtHM(rawMinTotal);
   destroyChart('homeWeek');
   const cw=document.getElementById('chartHomeWeek');
-  if(cw) charts.homeWeek=new Chart(cw,{type:'bar',data:{labels:['Qua','Qui','Sex','Sáb','Dom','Seg','Ter'],datasets:[{data:vals,backgroundColor:days.map((_,i)=>i===6?c1:c2),borderRadius:8,barPercentage:0.6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'h'},beginAtZero:true}}}});
+  if(cw) charts.homeWeek=new Chart(cw,{type:'bar',data:{labels:days.map(getWeekdayShortBR),datasets:[{data:vals,backgroundColor:days.map((_,i)=>i===6?c1:c2),borderRadius:8,barPercentage:0.6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'h'},beginAtZero:true}}}});
   const nh=Object.entries(REAL.nh).slice(-10); destroyChart('homeEvo');
   const ce=document.getElementById('chartHomeEvo');
   if(ce) charts.homeEvo=new Chart(ce,{type:'line',data:{labels:nh.map(([d])=>d.slice(5).split('-').reverse().join('/')),datasets:[{label:'Adm',data:nh.map(([,v])=>v.a),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.35},{label:'Suporte',data:nh.map(([,v])=>v.s),borderColor:c3,tension:0.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:txt,boxWidth:10,font:{size:11}}}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'%'},min:40,max:100}}}});
@@ -2878,7 +2949,7 @@ let tempoPeriod = 'dia'; // dia | semana | mes
 function getCombinedDayMin() {
   const map = Object.assign({}, REAL.dayMin || {});
   (state.customSessions || []).forEach(s => {
-    const d = s.date || '2026-12-08';
+    const d = s.date || getTodayISO();
     map[d] = (map[d] || 0) + (Number(s.min) || 0);
   });
   return map;
@@ -2894,7 +2965,7 @@ function getCombinedSubjMin() {
 }
 
 function openLogHoursModal(defaultSubj) {
-  const todayStr = '2026-12-08';
+  const todayStr = getTodayISO();
   openModal(`
     <h3 style="font-size:17px;margin-bottom:4px;">Registrar horas estudadas</h3>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">Esqueceu de ligar o cronômetro? Lance aqui — já entra automaticamente nos gráficos de Dia, Semana, Mês e Matéria.</p>
@@ -2932,7 +3003,7 @@ function openLogHoursModal(defaultSubj) {
 }
 
 function saveLogHours() {
-  const date = document.getElementById('lhDate').value || '2026-12-08';
+  const date = document.getElementById('lhDate').value || getTodayISO();
   const subj = document.getElementById('lhSubj').value || 'Específicos';
   const hrs = Math.max(0, Number(document.getElementById('lhHours').value) || 0);
   const mins = Math.max(0, Number(document.getElementById('lhMins').value) || 0);
@@ -2940,10 +3011,10 @@ function saveLogHours() {
   if (totalMin <= 0) { showToast('Informe pelo menos 1 minuto.'); return; }
   const topic = (document.getElementById('lhTopic').value || '').trim() || 'Estudo registrado manualmente';
   state.customSessions.unshift({ id: 'lh' + Date.now(), date, subj, topic, min: totalMin, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC' });
-  if (date === '2026-12-08') state.extraTodayMin = (state.extraTodayMin || 0) + totalMin;
   saveState();
   closeModal();
   renderHome();
+  if (currentView === 'hoje') buildHomeCharts();
   if (currentView === 'desempenho') renderAnalytics();
   if (currentView === 'sessoes') renderSessions();
   showToast(`${fmtHM(totalMin)} registrados em ${subj}!`);
@@ -2952,11 +3023,10 @@ function saveLogHours() {
 function deleteCustomSession(id) {
   const idx = (state.customSessions || []).findIndex(s => s.id === id);
   if (idx === -1) return;
-  const s = state.customSessions[idx];
-  if (s.date === '2026-12-08') state.extraTodayMin = Math.max(0, (state.extraTodayMin || 0) - (Number(s.min) || 0));
   state.customSessions.splice(idx, 1);
   saveState();
   renderHome();
+  if (currentView === 'hoje') buildHomeCharts();
   if (currentView === 'desempenho') renderAnalytics();
   if (currentView === 'sessoes') renderSessions();
   showToast('Registro removido.');
@@ -3219,7 +3289,7 @@ function renderAnalytics() {
       <div class="grid-2">
         <div class="card">
           <div class="card-header"><div class="card-title">Mapa de constância (28 dias)</div><span class="badge success">19 dias seguidos</span></div>
-          <div class="heatmap-grid" style="margin-bottom:14px;">${Array.from({length:28},(_,i)=>{const y=new Date(2026,10,11+i).toISOString().slice(0,10),m=dayMap[y]||0;return `<div class="hm-cell ${m===0?'':(m<120?'hm-1':(m<300?'hm-2':(m<480?'hm-3':'hm-4')))}" title="${fmtDateBR(y)}: ${fmtHM(m)}"></div>`;}).join('')}</div>
+          <div class="heatmap-grid" style="margin-bottom:14px;">${getLastNDaysISO(28).map(y=>{const m=dayMap[y]||0;return `<div class="hm-cell ${m===0?'':(m<120?'hm-1':(m<300?'hm-2':(m<480?'hm-3':'hm-4')))}" title="${fmtDateBR(y)}: ${fmtHM(m)}"></div>`;}).join('')}</div>
           <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Saúde da Memória · ${fcs.length} Flashcards SRS</div>
           <div class="chart-box" style="height:170px;"><canvas id="chartAna2"></canvas></div>
         </div>
@@ -3524,7 +3594,7 @@ function toggleTopicStudied(tid) {
   const next = !t.studied;
   state.topicOverrides[tid] = Object.assign({}, state.topicOverrides[tid] || {}, {
     studied: next,
-    lastStudy: next ? '2026-12-08' : t.lastStudy
+    lastStudy: next ? getTodayISO() : t.lastStudy
   });
   saveState();
   renderMastery();
@@ -3962,7 +4032,7 @@ function renderMapaEdital() {
 let revTab='overdue';
 function setRevTab(t,btn){ revTab=t; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderReviews(); }
 function completeReviewItem(id) {
-  state.reviewDoneOverrides[id] = { status: 'done', doneDate: '2026-12-08' };
+  state.reviewDoneOverrides[id] = { status: 'done', doneDate: getTodayISO() };
   saveState();
   renderReviews();
   showToast('Revisão concluída e sincronizada!');
@@ -3972,7 +4042,7 @@ function renderReviews(){
   document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${nivelBadge(r.nivel)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="completeReviewItem('${r.id}')">Concluir</button>`:`<span class="badge success">${fmtDateBR(r.doneDate)}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
 }
 
-function addManualSession(){ const m=Number(document.getElementById('manMin').value)||30; state.extraTodayMin+=m; state.customSessions.unshift({id:'m'+Date.now(),date:'2026-12-08',subj:document.getElementById('manSubj').value,topic:document.getElementById('manTopic').value||'Estudo manual',min:m,exam:'SETEC'}); document.getElementById('manTopic').value=''; saveState(); renderSessions(); renderHome(); showToast(`${m} min registrados!`); }
+function addManualSession(){ const m=Number(document.getElementById('manMin').value)||30; state.customSessions.unshift({id:'m'+Date.now(),date:getTodayISO(),subj:document.getElementById('manSubj').value,topic:document.getElementById('manTopic').value||'Estudo manual',min:m,exam:state.activeExam==='CETESB'?'CETESB':'SETEC'}); document.getElementById('manTopic').value=''; saveState(); renderSessions(); renderHome(); showToast(`${m} min registrados!`); }
 function renderSessions(){ document.getElementById('sessionsTableBody').innerHTML=[...state.customSessions,...REAL.sessions].slice(0,30).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td>${s.exam}</td></tr>`).join(''); renderQuestionLaps(); }
 
 function renderSimulados(){ document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join(''); }
@@ -3984,7 +4054,7 @@ function buildSimCharts(){
   const x2=document.getElementById('chartSimSubj'), ks=['Português','Matemática','Específicos','Informática'];
   if(x2) charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:ks.map(k=>{const[a,f]=REAL.subjQ[k]||[0,1];return Math.round(a/f*100);}),backgroundColor:[c1,c2,c3,c4],borderRadius:8}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}}}}});
 }
-function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="2026-12-08" /><input class="input" type="number" id="nsN" value="50" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||50,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
+function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="${getTodayISO()}" /><input class="input" type="number" id="nsN" value="50" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||50,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
 
 function renderErrors(){
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
@@ -4006,20 +4076,30 @@ function renderErrors(){
 }
 function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; state.errorRevOverrides[id]=!e.rev; const ce=(state.customErrors||[]).find(x=>x.id===id); if(ce) ce.rev=!e.rev; saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
 
-let calMonth=11;
-function switchCalMonth(m){ calMonth=m; renderFullCalendar(); }
-function renderFullCalendar(){
-  document.getElementById('fullCalTitle').textContent=calMonth===10?'Novembro 2026':'Dezembro 2026';
-  const fd=new Date(2026,calMonth,1).getDay(), dm=new Date(2026,calMonth+1,0).getDate();
-  let html=['D','S','T','Q','Q','S','S'].map(d=>`<div class="cal-dow">${d}</div>`).join('');
+let calYear = new Date().getFullYear(), calMonth = new Date().getMonth();
+function switchCalMonth(m){ calMonth = m; renderFullCalendar(); }
+function shiftCalMonth(delta){ const dt = new Date(calYear, calMonth + delta, 1); calYear = dt.getFullYear(); calMonth = dt.getMonth(); renderFullCalendar(); }
+function resetCalToday(){ const dt = new Date(); calYear = dt.getFullYear(); calMonth = dt.getMonth(); renderFullCalendar(getTodayISO()); }
+function renderFullCalendar(selectedISO){
+  const todayISO = getTodayISO();
+  const dayMap = getCombinedDayMin();
+  document.getElementById('fullCalTitle').textContent = formatMonthYearBR(calYear, calMonth);
+  const fd = new Date(calYear, calMonth, 1).getDay(), dm = new Date(calYear, calMonth + 1, 0).getDate();
+  let html = ['D','S','T','Q','Q','S','S'].map(d=>`<div class="cal-dow">${d}</div>`).join('');
   for(let i=0;i<fd;i++) html+='<div></div>';
-  for(let d=1;d<=dm;d++){ const y=`2026-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; html+=`<div class="cal-day ${y==='2026-12-08'?'today':((REAL.dayMin[y]||0)>0?'studied':'')}" onclick="showDayDetail('${y}')">${d}</div>`; }
-  document.getElementById('fullCalGrid').innerHTML=html; showDayDetail('2026-12-07');
+  for(let d=1;d<=dm;d++){ const y=`${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; html+=`<div class="cal-day ${y===todayISO?'today':((dayMap[y]||0)>0?'studied':'')}" onclick="showDayDetail('${y}')">${d}</div>`; }
+  document.getElementById('fullCalGrid').innerHTML = html;
+  showDayDetail(selectedISO || todayISO);
 }
-function openCalDay(y){ goView('calendario'); showDayDetail(y); }
+function openCalDay(y){
+  const [yr, mo] = String(y).split('-').map(Number);
+  if (yr && mo) { calYear = yr; calMonth = mo - 1; }
+  goView('calendario');
+  renderFullCalendar(y);
+}
 function showDayDetail(y){
-  document.getElementById('selDayLabel').textContent=fmtDateBR(y);
-  const mins=REAL.dayMin[y]||0, [qa,qf]=REAL.dayQ[y]||[0,0];
+  document.getElementById('selDayLabel').textContent = fmtDateBR(y);
+  const mins = getCombinedDayMin()[y] || 0, [qa,qf] = REAL.dayQ[y] || [0,0];
   document.getElementById('dayDetailBox').innerHTML=`<div class="grid-2" style="gap:10px;"><div style="padding:12px;border-radius:12px;background:var(--tint-2);"><div style="font-size:11.5px;color:var(--text-muted);">Horas</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${fmtHM(mins)}</div></div><div style="padding:12px;border-radius:12px;background:var(--tint-1);"><div style="font-size:11.5px;color:var(--text-muted);">Questões</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${qf?`${qa}/${qf}`:'—'}</div></div></div>`;
 }
 
@@ -4063,6 +4143,9 @@ syncTimerUI();
 syncExternalLinks();
 initFirebase();
 setTimeout(buildHomeCharts, 80);
+setInterval(checkDayRollover, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
+window.addEventListener('focus', checkDayRollover);
 if (window.lucide) lucide.createIcons();
 </script>
 </body>
