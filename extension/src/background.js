@@ -6,10 +6,52 @@ import {
   DEFAULT_SETTINGS
 } from "./config.js";
 
-const MAX_HISTORY = 30;
-let badgeResetTimer = null;
+const MAX_HISTORY = 50;
+const SYNC_COOLDOWN_MS = 2 * 60 * 1000;
+const JUST_ANSWERED_WINDOW_MS = 20 * 1000;
 
-/* ==================== FIRESTORE REST ENCODING ==================== */
+let badgeResetTimer = null;
+let flashActiveUntil = 0;
+let popoutWindowId = null;
+
+/* ==================== HELPERS ==================== */
+function getTodayLocalISO(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function normText(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function simpleHash(str) {
+  let h = 2166136261;
+  const s = String(str || "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function computeStemHash(stemText) {
+  const cleaned = normText(stemText)
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+  if (cleaned.length < 25) return "";
+  return "s_" + simpleHash(cleaned);
+}
+
+/* ==================== FIRESTORE REST ENCODING / DECODING ==================== */
 function toFirestoreValue(val) {
   if (val === null || val === undefined) return { nullValue: null };
   if (typeof val === "boolean") return { booleanValue: val };
@@ -29,6 +71,28 @@ function toFirestoreValue(val) {
     return { mapValue: { fields } };
   }
   return { stringValue: String(val) };
+}
+
+function fromFirestoreValue(val) {
+  if (!val || typeof val !== "object") return null;
+  if ("nullValue" in val) return null;
+  if ("booleanValue" in val) return Boolean(val.booleanValue);
+  if ("integerValue" in val) return Number(val.integerValue);
+  if ("doubleValue" in val) return Number(val.doubleValue);
+  if ("stringValue" in val) return String(val.stringValue);
+  if ("arrayValue" in val) {
+    const arr = val.arrayValue && Array.isArray(val.arrayValue.values) ? val.arrayValue.values : [];
+    return arr.map((v) => fromFirestoreValue(v));
+  }
+  if ("mapValue" in val) {
+    const out = {};
+    const fields = (val.mapValue && val.mapValue.fields) || {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = fromFirestoreValue(v);
+    }
+    return out;
+  }
+  return null;
 }
 
 function sanitizeEventId(platform, sourceId) {
@@ -87,51 +151,266 @@ async function sendEventToFirestore(eventObj) {
   }
 }
 
+async function fetchFirestoreDocMap(docName, mapField) {
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents/${FIRESTORE_COLLECTION}/${docName}`;
+  const params = new URLSearchParams();
+  params.append("mask.fieldPaths", mapField);
+  params.append("key", FIREBASE_CONFIG.apiKey);
+
+  const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET" });
+  if (res.status === 404 || res.status === 403) {
+    return {};
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+  }
+  const json = await res.json();
+  const field = json && json.fields && json.fields[mapField];
+  const decoded = field ? fromFirestoreValue(field) : null;
+  return decoded && typeof decoded === "object" ? decoded : {};
+}
+
+/* ==================== SOLVED INDEX & DAILY STATS ==================== */
+function makePlatformKey(platform, sourceId) {
+  if (!platform || !sourceId) return "";
+  return `${String(platform).toLowerCase()}:${String(sourceId).trim()}`;
+}
+
+function makeStemKey(stemHash) {
+  if (!stemHash) return "";
+  return `stem:${String(stemHash).trim()}`;
+}
+
+function mergeIntoIndexEntry(prev, item) {
+  const ts = Number(item.ts) || 0;
+  const date = String(item.date || "");
+  const correct = Boolean(item.correct);
+  const doubt = Boolean(item.doubt);
+  const isNewer = !prev || ts >= (Number(prev.lastTs) || 0);
+
+  if (!prev) {
+    return {
+      count: 1,
+      lastDate: date,
+      lastTs: ts,
+      lastCorrect: correct,
+      lastDoubt: doubt,
+      platform: item.platform || "",
+      sourceId: String(item.sourceId || ""),
+      rawSubj: String(item.subjOverride || item.rawSubj || ""),
+      rawTopic: String(item.rawTopic || "")
+    };
+  }
+
+  return {
+    count: (Number(prev.count) || 1) + 1,
+    lastDate: isNewer ? date || prev.lastDate : prev.lastDate,
+    lastTs: isNewer ? ts : prev.lastTs,
+    lastCorrect: isNewer ? correct : prev.lastCorrect,
+    lastDoubt: isNewer ? doubt : prev.lastDoubt,
+    platform: isNewer ? item.platform || prev.platform : prev.platform,
+    sourceId: isNewer ? String(item.sourceId || prev.sourceId) : prev.sourceId,
+    rawSubj: isNewer ? String(item.subjOverride || item.rawSubj || prev.rawSubj) : prev.rawSubj,
+    rawTopic: isNewer ? String(item.rawTopic || prev.rawTopic) : prev.rawTopic
+  };
+}
+
+function buildIndexAndDailyStats(allItemsObj, existingIndex) {
+  const index = {};
+  const today = getTodayLocalISO();
+  const daily = { date: today, total: 0, ok: 0, err: 0 };
+  const uniqueQuestions = new Set();
+
+  const items = Object.values(allItemsObj || {}).filter(
+    (it) => it && typeof it === "object" && !it.savedOnly
+  );
+  items.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0));
+
+  for (const item of items) {
+    const pKey = makePlatformKey(item.platform, item.sourceId);
+    const stemHash = item.stemHash || (item.q ? computeStemHash(item.q) : "");
+    const sKey = makeStemKey(stemHash);
+
+    if (pKey) {
+      index[pKey] = mergeIntoIndexEntry(index[pKey], item);
+      uniqueQuestions.add(pKey);
+    }
+    if (sKey) {
+      index[sKey] = mergeIntoIndexEntry(index[sKey], item);
+      if (!pKey) uniqueQuestions.add(sKey);
+    }
+
+    if (item.date === today) {
+      daily.total++;
+      if (item.correct && !item.doubt) daily.ok++;
+      else daily.err++;
+    }
+  }
+
+  // Preserva entradas locais pendentes que ainda não chegaram na nuvem
+  if (existingIndex && typeof existingIndex === "object") {
+    for (const [k, v] of Object.entries(existingIndex)) {
+      if (!index[k] && v && typeof v === "object") {
+        index[k] = v;
+        if (!k.startsWith("stem:")) uniqueQuestions.add(k);
+      }
+    }
+  }
+
+  return { index, daily, uniqueCount: uniqueQuestions.size };
+}
+
+function lookupSolvedMatch(solvedIndex, view) {
+  if (!solvedIndex || !view) return null;
+  const pKey = makePlatformKey(view.platform, view.sourceId);
+  if (pKey && solvedIndex[pKey]) {
+    return Object.assign({ matchedBy: "id" }, solvedIndex[pKey]);
+  }
+  const sKey = makeStemKey(view.stemHash);
+  if (sKey && solvedIndex[sKey]) {
+    return Object.assign({ matchedBy: "stem" }, solvedIndex[sKey]);
+  }
+  return null;
+}
+
 /* ==================== STORAGE & BADGE ==================== */
 async function getStore() {
   const res = await chrome.storage.local.get([
     "settings",
     "history",
     "pendingQueue",
-    "lastFullCapture"
+    "lastFullCapture",
+    "solvedIndex",
+    "solvedIndexMeta",
+    "dailyStats",
+    "currentView"
   ]);
   return {
     settings: Object.assign({}, DEFAULT_SETTINGS, res.settings || {}),
     history: Array.isArray(res.history) ? res.history : [],
     pendingQueue: Array.isArray(res.pendingQueue) ? res.pendingQueue : [],
-    lastFullCapture: res.lastFullCapture || null
+    lastFullCapture: res.lastFullCapture || null,
+    solvedIndex: res.solvedIndex && typeof res.solvedIndex === "object" ? res.solvedIndex : {},
+    solvedIndexMeta: res.solvedIndexMeta || { count: 0, lastSyncTs: 0, syncError: "" },
+    dailyStats: res.dailyStats || { date: getTodayLocalISO(), total: 0, ok: 0, err: 0 },
+    currentView: res.currentView || null
   };
 }
 
-async function refreshBaseBadge(enabledOverride) {
-  let enabled = enabledOverride;
-  if (typeof enabled !== "boolean") {
-    const { settings } = await getStore();
-    enabled = Boolean(settings.enabled);
-  }
-  if (enabled) {
-    await chrome.action.setBadgeText({ text: "ON" });
-    await chrome.action.setBadgeBackgroundColor({ color: "#6554CF" });
-  } else {
+async function refreshBaseBadge(enabledOverride, currentViewOverride) {
+  if (Date.now() < flashActiveUntil) return;
+  const store = await getStore();
+  const enabled = typeof enabledOverride === "boolean" ? enabledOverride : Boolean(store.settings.enabled);
+  const view = currentViewOverride !== undefined ? currentViewOverride : store.currentView;
+
+  if (!enabled) {
     await chrome.action.setBadgeText({ text: "" });
+    return;
   }
+
+  if (view && view.match && !view.justAnswered) {
+    if (view.match.lastCorrect && !view.match.lastDoubt) {
+      await chrome.action.setBadgeText({ text: "JÁ✓" });
+      await chrome.action.setBadgeBackgroundColor({ color: "#16A34A" });
+      return;
+    }
+    if (view.match.lastDoubt) {
+      await chrome.action.setBadgeText({ text: "JÁ★" });
+      await chrome.action.setBadgeBackgroundColor({ color: "#D97706" });
+      return;
+    }
+    await chrome.action.setBadgeText({ text: "JÁ!" });
+    await chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
+    return;
+  }
+
+  await chrome.action.setBadgeText({ text: "ON" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#6554CF" });
 }
 
 async function flashBadge(text, color) {
   if (badgeResetTimer) clearTimeout(badgeResetTimer);
+  flashActiveUntil = Date.now() + 2500;
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color });
   badgeResetTimer = setTimeout(() => {
+    flashActiveUntil = 0;
     refreshBaseBadge();
   }, 2600);
 }
 
+/* ==================== SYNC SOLVED INDEX ==================== */
+async function syncSolvedIndexFromCloud(force = false) {
+  const store = await getStore();
+  const lastSync = Number(store.solvedIndexMeta && store.solvedIndexMeta.lastSyncTs) || 0;
+  if (!force && lastSync && Date.now() - lastSync < SYNC_COOLDOWN_MS) {
+    return {
+      ok: true,
+      cached: true,
+      count: store.solvedIndexMeta.count || 0
+    };
+  }
+
+  try {
+    const [primaryMap, fallbackMap] = await Promise.all([
+      fetchFirestoreDocMap(PRIMARY_INBOX_DOC, "items"),
+      fetchFirestoreDocMap(FALLBACK_INBOX_DOC, "extQuestions")
+    ]);
+
+    const mergedRaw = Object.assign({}, fallbackMap, primaryMap);
+    // Inclui itens ainda na fila pendente local
+    for (const p of store.pendingQueue) {
+      if (p && p.id) mergedRaw[p.id] = p;
+    }
+
+    const { index, daily, uniqueCount } = buildIndexAndDailyStats(mergedRaw, store.solvedIndex);
+    const meta = {
+      count: uniqueCount,
+      lastSyncTs: Date.now(),
+      syncError: ""
+    };
+
+    // Reavalia a questão atual e o mapa da página se existir
+    let updatedView = store.currentView;
+    if (updatedView && updatedView.platform) {
+      const match = lookupSolvedMatch(index, updatedView);
+      const justAnswered = Boolean(
+        match && match.lastTs && Date.now() - Number(match.lastTs) < JUST_ANSWERED_WINDOW_MS
+      );
+      const updatedPageSummary =
+        updatedView.pageSummary && Array.isArray(updatedView.pageSummary.items)
+          ? buildPageSummary(index, updatedView.pageSummary.items, updatedView.pageSummary.activeNum)
+          : updatedView.pageSummary || null;
+      updatedView = Object.assign({}, updatedView, { match, justAnswered, pageSummary: updatedPageSummary });
+    }
+
+    await chrome.storage.local.set({
+      solvedIndex: index,
+      solvedIndexMeta: meta,
+      dailyStats: daily,
+      currentView: updatedView
+    });
+
+    await refreshBaseBadge(undefined, updatedView);
+    return { ok: true, cached: false, count: uniqueCount };
+  } catch (err) {
+    const meta = Object.assign({}, store.solvedIndexMeta, {
+      syncError: err ? err.message : "Erro ao sincronizar índice"
+    });
+    await chrome.storage.local.set({ solvedIndexMeta: meta });
+    return { ok: false, error: meta.syncError };
+  }
+}
+
 /* ==================== EVENT BUILDING & SYNC ==================== */
 function buildCloudPayload(fullEvent, includeFull) {
+  const stemHash = fullEvent.stemHash || (fullEvent.q ? computeStemHash(fullEvent.q) : "");
   const base = {
     id: fullEvent.id,
     platform: fullEvent.platform,
     sourceId: fullEvent.sourceId,
+    stemHash,
     url: String(fullEvent.url || "").slice(0, 350),
     date: fullEvent.date,
     ts: fullEvent.ts,
@@ -196,8 +475,10 @@ async function handleQuestionAnswered(raw) {
   const { settings } = store;
 
   const id = sanitizeEventId(raw.platform || "ext", raw.sourceId);
+  const stemHash = raw.stemHash || (raw.q ? computeStemHash(raw.q) : "");
   const fullEvent = Object.assign({}, raw, {
     id,
+    stemHash,
     exam: settings.exam || "SETEC",
     subjOverride: settings.subjOverride || "",
     cargoOverride: settings.cargoOverride || ""
@@ -220,6 +501,7 @@ async function handleQuestionAnswered(raw) {
     id,
     platform: fullEvent.platform,
     sourceId: fullEvent.sourceId,
+    stemHash,
     date: fullEvent.date,
     ts: fullEvent.ts,
     correct: fullEvent.correct,
@@ -237,10 +519,64 @@ async function handleQuestionAnswered(raw) {
 
   const nextHistory = [historyEntry, ...store.history].slice(0, MAX_HISTORY);
 
+  // Atualiza solvedIndex e dailyStats (sem limite de 30!)
+  const nextIndex = Object.assign({}, store.solvedIndex);
+  const today = getTodayLocalISO();
+  let nextDaily =
+    store.dailyStats && store.dailyStats.date === today
+      ? Object.assign({}, store.dailyStats)
+      : { date: today, total: 0, ok: 0, err: 0 };
+  const nextMeta = Object.assign({}, store.solvedIndexMeta);
+  let nextView = store.currentView;
+
+  if (!fullEvent.savedOnly) {
+    const pKey = makePlatformKey(fullEvent.platform, fullEvent.sourceId);
+    const sKey = makeStemKey(stemHash);
+    const wasNew = Boolean(pKey && !nextIndex[pKey]);
+
+    if (pKey) nextIndex[pKey] = mergeIntoIndexEntry(nextIndex[pKey], fullEvent);
+    if (sKey) nextIndex[sKey] = mergeIntoIndexEntry(nextIndex[sKey], fullEvent);
+    if (wasNew) nextMeta.count = (Number(nextMeta.count) || 0) + 1;
+
+    if (fullEvent.date === today) {
+      nextDaily.total = (Number(nextDaily.total) || 0) + 1;
+      if (fullEvent.correct && !fullEvent.doubt) {
+        nextDaily.ok = (Number(nextDaily.ok) || 0) + 1;
+      } else {
+        nextDaily.err = (Number(nextDaily.err) || 0) + 1;
+      }
+    }
+
+    // Atualiza também o mapa da página quando responder uma questão
+    if (nextView && nextView.pageSummary && Array.isArray(nextView.pageSummary.items)) {
+      nextView = Object.assign({}, nextView, {
+        pageSummary: buildPageSummary(nextIndex, nextView.pageSummary.items, nextView.pageSummary.activeNum)
+      });
+    }
+
+    // Marca a questão atual na tela como "acabou de responder" (para não disparar falso alarme de repetida)
+    if (
+      nextView &&
+      ((nextView.platform === fullEvent.platform && String(nextView.sourceId) === String(fullEvent.sourceId)) ||
+        (stemHash && nextView.stemHash === stemHash))
+    ) {
+      nextView = Object.assign({}, nextView, {
+        match: lookupSolvedMatch(nextIndex, nextView),
+        justAnswered: true,
+        lastAnsweredCorrect: Boolean(fullEvent.correct),
+        lastAnsweredDoubt: Boolean(fullEvent.doubt)
+      });
+    }
+  }
+
   await chrome.storage.local.set({
     history: nextHistory,
     pendingQueue: store.pendingQueue,
-    lastFullCapture: fullEvent
+    lastFullCapture: fullEvent,
+    solvedIndex: nextIndex,
+    solvedIndexMeta: nextMeta,
+    dailyStats: nextDaily,
+    currentView: nextView
   });
 
   if (!synced) {
@@ -267,6 +603,7 @@ async function handleMarkLastAsDoubt() {
     return { ok: false, error: "Nenhuma questão recente para marcar." };
   }
 
+  const wasAlreadyDoubt = Boolean(last.doubt);
   last.doubt = true;
   const payload = buildCloudPayload(last, true);
 
@@ -287,39 +624,220 @@ async function handleMarkLastAsDoubt() {
     histItem.synced = synced;
   }
 
+  // Atualiza índice e contador do dia (passa de acerto para dúvida/erro)
+  const nextIndex = Object.assign({}, store.solvedIndex);
+  const pKey = makePlatformKey(last.platform, last.sourceId);
+  const sKey = makeStemKey(last.stemHash);
+  if (pKey && nextIndex[pKey]) nextIndex[pKey] = Object.assign({}, nextIndex[pKey], { lastDoubt: true });
+  if (sKey && nextIndex[sKey]) nextIndex[sKey] = Object.assign({}, nextIndex[sKey], { lastDoubt: true });
+
+  const today = getTodayLocalISO();
+  let nextDaily = store.dailyStats;
+  if (!wasAlreadyDoubt && last.correct && last.date === today && nextDaily && nextDaily.date === today) {
+    nextDaily = Object.assign({}, nextDaily, {
+      ok: Math.max(0, (Number(nextDaily.ok) || 0) - 1),
+      err: (Number(nextDaily.err) || 0) + 1
+    });
+  }
+
+  let nextView = store.currentView;
+  if (nextView && nextView.platform === last.platform && String(nextView.sourceId) === String(last.sourceId)) {
+    nextView = Object.assign({}, nextView, {
+      match: lookupSolvedMatch(nextIndex, nextView),
+      lastAnsweredDoubt: true
+    });
+  }
+
   await chrome.storage.local.set({
     lastFullCapture: last,
     history: store.history,
-    pendingQueue: store.pendingQueue
+    pendingQueue: store.pendingQueue,
+    solvedIndex: nextIndex,
+    dailyStats: nextDaily,
+    currentView: nextView
   });
 
   await flashBadge("!", "#D97706");
   return { ok: true, synced };
 }
 
+function buildPageSummary(solvedIndex, pageQuestions, activeNum) {
+  if (!Array.isArray(pageQuestions) || !pageQuestions.length) return null;
+  const items = pageQuestions.map((q) => {
+    const match = lookupSolvedMatch(solvedIndex, q);
+    const justAnswered = Boolean(
+      match && match.lastTs && Date.now() - Number(match.lastTs) < JUST_ANSWERED_WINDOW_MS
+    );
+    return {
+      num: Number(q.num) || 0,
+      platform: q.platform || "",
+      sourceId: String(q.sourceId || ""),
+      stemHash: String(q.stemHash || ""),
+      status: !match
+        ? "new"
+        : match.lastDoubt
+          ? "doubt"
+          : match.lastCorrect
+            ? "ok"
+            : "err",
+      lastDate: match ? match.lastDate || "" : "",
+      count: match ? Number(match.count) || 1 : 0,
+      justAnswered
+    };
+  });
+  const doneCount = items.filter((i) => i.status !== "new").length;
+  return {
+    total: items.length,
+    doneCount,
+    newCount: items.length - doneCount,
+    activeNum: Number(activeNum) || 0,
+    items
+  };
+}
+
+/* ==================== CURRENT QUESTION VIEW (PASSIVO) ==================== */
+async function handleCurrentQuestionView(msg, sender) {
+  const store = await getStore();
+  if (!store.settings.enabled) {
+    return { ok: true, ignored: true };
+  }
+
+  const view = msg && msg.data ? msg.data : null;
+  const pageQuestions = msg && Array.isArray(msg.pageQuestions) ? msg.pageQuestions : [];
+  const activeNum = msg && msg.activeNum ? Number(msg.activeNum) : 0;
+
+  const tabId = sender && sender.tab ? sender.tab.id : null;
+  if (!view || (!view.sourceId && !view.stemHash)) {
+    if (store.currentView && store.currentView.tabId === tabId) {
+      await chrome.storage.local.set({ currentView: null });
+      await refreshBaseBadge(true, null);
+    }
+    return { ok: true, match: null };
+  }
+
+  const match = lookupSolvedMatch(store.solvedIndex, view);
+  const justAnswered = Boolean(
+    match && match.lastTs && Date.now() - Number(match.lastTs) < JUST_ANSWERED_WINDOW_MS
+  );
+  const pageSummary = buildPageSummary(store.solvedIndex, pageQuestions, activeNum);
+
+  const nextView = {
+    tabId,
+    pageNum: activeNum || Number(view.pageNum) || 0,
+    platform: view.platform || "",
+    sourceId: String(view.sourceId || ""),
+    stemHash: String(view.stemHash || ""),
+    stemPreview: String(view.stemPreview || "").slice(0, 110),
+    rawSubj: String(view.rawSubj || ""),
+    rawTopic: String(view.rawTopic || ""),
+    banca: String(view.banca || ""),
+    ano: Number(view.ano) || 0,
+    ts: Date.now(),
+    match,
+    justAnswered,
+    lastAnsweredCorrect: match ? Boolean(match.lastCorrect) : false,
+    lastAnsweredDoubt: match ? Boolean(match.lastDoubt) : false,
+    pageSummary
+  };
+
+  await chrome.storage.local.set({ currentView: nextView });
+  await refreshBaseBadge(true, nextView);
+  return { ok: true, match, justAnswered, pageSummary };
+}
+
+/* ==================== POPOUT WINDOW ==================== */
+async function openOrFocusPopoutWindow() {
+  const popoutUrl = chrome.runtime.getURL("src/popup/popup.html?mode=popout");
+  if (popoutWindowId != null) {
+    try {
+      const existing = await chrome.windows.get(popoutWindowId);
+      if (existing) {
+        await chrome.windows.update(popoutWindowId, { focused: true });
+        return { ok: true, windowId: popoutWindowId, reused: true };
+      }
+    } catch (_) {
+      popoutWindowId = null;
+    }
+  }
+
+  const win = await chrome.windows.create({
+    url: popoutUrl,
+    type: "popup",
+    width: 390,
+    height: 690,
+    focused: true
+  });
+  popoutWindowId = win && win.id != null ? win.id : null;
+  return { ok: true, windowId: popoutWindowId, reused: false };
+}
+
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId === popoutWindowId) popoutWindowId = null;
+});
+
 /* ==================== LIFECYCLE & MESSAGES ==================== */
 chrome.runtime.onInstalled.addListener(async () => {
   const { settings } = await getStore();
   await chrome.storage.local.set({ settings });
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  }
   await refreshBaseBadge(settings.enabled);
+  syncSolvedIndexFromCloud(true).catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   await refreshBaseBadge();
   flushPendingQueue().catch(() => {});
+  syncSolvedIndexFromCloud(false).catch(() => {});
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.settings && changes.settings.newValue) {
-    refreshBaseBadge(Boolean(changes.settings.newValue.enabled));
+    const isNowEnabled = Boolean(changes.settings.newValue.enabled);
+    refreshBaseBadge(isNowEnabled);
+    if (isNowEnabled) {
+      syncSolvedIndexFromCloud(false).catch(() => {});
+    } else {
+      chrome.storage.local.set({ currentView: null }).catch(() => {});
+    }
   }
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const store = await getStore();
+  if (store.currentView && store.currentView.tabId === tabId) {
+    await chrome.storage.local.set({ currentView: null });
+    await refreshBaseBadge(undefined, null);
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return;
 
   if (msg.type === "QUESTION_ANSWERED" && msg.data) {
     handleQuestionAnswered(msg.data)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "CURRENT_QUESTION_VIEW") {
+    handleCurrentQuestionView(msg, sender)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "SYNC_SOLVED_INDEX") {
+    syncSolvedIndexFromCloud(Boolean(msg.force))
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "OPEN_POPOUT") {
+    openOrFocusPopoutWindow()
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;

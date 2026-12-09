@@ -20,13 +20,182 @@
   let enabled = false;
   let lastSentMap = new Map(); // sourceId -> timestamp (evita duplicatas no mesmo clique)
   const lastClickedLetterByCard = new WeakMap();
+  let cardInfoCache = new WeakMap();
   let lastActiveCard = null;
   let activeWatcher = null;
+  let lastReportedSignature = "";
+  let viewScanTimer = null;
+  let lastScrollCheckTs = 0;
+  let passiveDomObserver = null;
+
+  function detectPageOffset(totalCards) {
+    // 1) Tenta ler ?page=N ou ?pagina=N da URL
+    try {
+      const sp = new URLSearchParams(location.search || "");
+      const p = Number(sp.get("page") || sp.get("pagina") || sp.get("p") || 0);
+      if (p > 1 && totalCards > 0) return (p - 1) * totalCards;
+    } catch (_) {}
+
+    // 2) Fallback: botão/item ativo de paginação no Gran/Tec
+    try {
+      const activePageEl = document.querySelector(
+        ".pagination .active, [class*='pagination'] [aria-current='page'], [class*='pagination'] [class*='active'], nav[aria-label*='pagin'] [aria-current='page']"
+      );
+      if (activePageEl) {
+        const m = C.cleanText(activePageEl).trim().match(/^(\d{1,4})$/);
+        if (m) {
+          const p = Number(m[1]);
+          if (p > 1 && totalCards > 0) return (p - 1) * totalCards;
+        }
+      }
+    } catch (_) {}
+
+    return 0;
+  }
+
+  function inspectCard(card) {
+    if (!card) return null;
+    const cached = cardInfoCache.get(card);
+    if (cached && cached.url === location.href && (cached.sourceId || cached.stemHash)) {
+      return cached.info;
+    }
+    let info = null;
+    if (platform === "gran" && typeof root.inspectGranCard === "function") {
+      info = root.inspectGranCard(card, location.href);
+    } else if (platform === "tec" && typeof root.inspectTecCard === "function") {
+      info = root.inspectTecCard(card, location.href);
+    }
+    if (info && (info.sourceId || info.stemHash)) {
+      cardInfoCache.set(card, { url: location.href, sourceId: info.sourceId, stemHash: info.stemHash, info });
+    }
+    return info;
+  }
+
+  function scanPageQuestions() {
+    const cards = findAllRealQuestionCards();
+    if (!cards.length) return { active: null, activeNum: 0, pageQuestions: [] };
+
+    const vh = window.innerHeight || 800;
+    const pageOffset = detectPageOffset(cards.length);
+    let bestIdx = 0;
+    let bestScore = -1;
+    const pageQuestions = [];
+
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const info = inspectCard(card);
+      const rect = card.getBoundingClientRect ? card.getBoundingClientRect() : null;
+      let score = 0;
+      if (rect) {
+        const visibleTop = Math.max(0, rect.top);
+        const visibleBottom = Math.min(vh, rect.bottom);
+        score = Math.max(0, visibleBottom - visibleTop);
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+      if (info) {
+        const num = info.displayNum > 0 ? info.displayNum : pageOffset + i + 1;
+        pageQuestions.push({
+          num,
+          platform: info.platform,
+          sourceId: info.sourceId,
+          stemHash: info.stemHash
+        });
+      }
+    }
+
+    const activeCard = cards[bestIdx] || cards[0];
+    const activeInfo = inspectCard(activeCard);
+    const activeNum =
+      activeInfo && activeInfo.displayNum > 0 ? activeInfo.displayNum : pageOffset + bestIdx + 1;
+    return {
+      active: activeInfo ? Object.assign({ pageNum: activeNum }, activeInfo) : null,
+      activeNum,
+      pageQuestions
+    };
+  }
+
+  function reportCurrentVisibleQuestion(force) {
+    if (!enabled) return;
+    if (document.visibilityState === "hidden" && !force) return;
+    if (force) cardInfoCache = new WeakMap();
+    const snap = scanPageQuestions();
+    const activeKey = snap.active
+      ? `${snap.activeNum}:${snap.active.platform}:${snap.active.sourceId}:${snap.active.stemHash}`
+      : "";
+    const pageKey = snap.pageQuestions.map((q) => `${q.num}:${q.sourceId}`).join("|");
+    const nextSig = `${activeKey}##${pageKey}`;
+
+    if (!force && nextSig === lastReportedSignature) return;
+    lastReportedSignature = nextSig;
+    try {
+      chrome.runtime.sendMessage({
+        type: "CURRENT_QUESTION_VIEW",
+        data: snap.active,
+        pageQuestions: snap.pageQuestions,
+        activeNum: snap.activeNum
+      });
+    } catch (_) {}
+  }
+
+  function scheduleViewScan(delayMs = 100, force = false) {
+    if (!enabled) return;
+    if (viewScanTimer) clearTimeout(viewScanTimer);
+    viewScanTimer = setTimeout(() => {
+      viewScanTimer = null;
+      reportCurrentVisibleQuestion(force);
+    }, delayMs);
+  }
+
+  function onFastScroll() {
+    if (!enabled) return;
+    const now = Date.now();
+    if (now - lastScrollCheckTs >= 85) {
+      lastScrollCheckTs = now;
+      reportCurrentVisibleQuestion(false);
+    } else {
+      scheduleViewScan(90, false);
+    }
+  }
+
+  function startPassiveViewTracking() {
+    if (!enabled) return;
+    if (!passiveDomObserver && document.body) {
+      try {
+        passiveDomObserver = new MutationObserver(() => {
+          cardInfoCache = new WeakMap();
+          scheduleViewScan(180, false);
+        });
+        passiveDomObserver.observe(document.body, {
+          childList: true,
+          subtree: true
+        });
+      } catch (_) {}
+    }
+    reportCurrentVisibleQuestion(true);
+    scheduleViewScan(250, true);
+  }
+
+  function stopPassiveViewTracking() {
+    if (viewScanTimer) {
+      clearTimeout(viewScanTimer);
+      viewScanTimer = null;
+    }
+    if (passiveDomObserver) {
+      try { passiveDomObserver.disconnect(); } catch (_) {}
+      passiveDomObserver = null;
+    }
+    lastReportedSignature = "";
+  }
 
   function loadEnabled() {
     try {
       chrome.storage.local.get(["settings"], (res) => {
         enabled = Boolean(res && res.settings && res.settings.enabled);
+        if (enabled) startPassiveViewTracking();
+        else stopPassiveViewTracking();
       });
     } catch (_) {}
   }
@@ -37,9 +206,19 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes.settings && changes.settings.newValue) {
         enabled = Boolean(changes.settings.newValue.enabled);
+        if (enabled) startPassiveViewTracking();
+        else stopPassiveViewTracking();
       }
     });
   } catch (_) {}
+
+  window.addEventListener("scroll", onFastScroll, { passive: true });
+  window.addEventListener("hashchange", () => scheduleViewScan(120, true), { passive: true });
+  window.addEventListener("popstate", () => scheduleViewScan(120, true), { passive: true });
+  window.addEventListener("focus", () => reportCurrentVisibleQuestion(true), { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") reportCurrentVisibleQuestion(true);
+  });
 
   function parseCard(card, extraOpts) {
     const remembered = card ? lastClickedLetterByCard.get(card) || "" : "";
@@ -288,6 +467,11 @@
           platform,
           snapshot: C.buildDiagnosticSnapshot(card)
         });
+        return true;
+      }
+      if (msg.type === "PING_CURRENT_VIEW") {
+        reportCurrentVisibleQuestion(true);
+        sendResponse({ ok: true });
         return true;
       }
     });

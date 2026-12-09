@@ -178,11 +178,13 @@
     const marked = markedIdx >= 0 ? C.indexToLetter(markedIdx, opts) : rememberedLetter || "";
 
     const sourceId = extractSourceId(target, url) || "h_" + C.simpleHash(q.slice(0, 140));
+    const stemHash = C.computeStemHash ? C.computeStemHash(q) : "";
     const meta = extractMeta(target);
 
     return {
       platform: "tec",
       sourceId: String(sourceId),
+      stemHash,
       url,
       date: C.getTodayLocalISO(),
       ts: Date.now(),
@@ -205,9 +207,30 @@
     };
   }
 
+  function inspectTecCard(card, urlArg) {
+    const target = card || document.body;
+    const url = urlArg || (typeof location !== "undefined" ? location.href : "");
+    const q = extractStem(target);
+    const sourceId = extractSourceId(target, url) || (q ? "h_" + C.simpleHash(q.slice(0, 140)) : "");
+    const stemHash = C.computeStemHash ? C.computeStemHash(q) : "";
+    if (!sourceId && !stemHash) return null;
+    const meta = extractMeta(target);
+    return {
+      platform: "tec",
+      sourceId: String(sourceId),
+      stemHash,
+      stemPreview: q ? q.replace(/\s+/g, " ").slice(0, 110) : "",
+      rawSubj: meta.rawSubj,
+      rawTopic: meta.rawTopic,
+      banca: meta.banca,
+      ano: meta.ano
+    };
+  }
+
   root.parseTec = parseTec;
+  root.inspectTecCard = inspectTecCard;
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parseTec };
+    module.exports = { parseTec, inspectTecCard };
   }
 })();

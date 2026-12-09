@@ -71,6 +71,16 @@
     return (h >>> 0).toString(36);
   }
 
+  function computeStemHash(stemText) {
+    const cleaned = norm(stemText)
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 180);
+    if (cleaned.length < 25) return "";
+    return "s_" + simpleHash(cleaned);
+  }
+
   function getTodayLocalISO(d = new Date()) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -275,6 +285,7 @@
     cleanText,
     isVisible,
     simpleHash,
+    computeStemHash,
     getTodayLocalISO,
     isCertoErradoOpts,
     letterToIndex,

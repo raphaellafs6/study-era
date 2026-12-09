@@ -446,11 +446,13 @@
     const marked = markedIdx >= 0 ? C.indexToLetter(markedIdx, opts) : rememberedLetter || "";
 
     const sourceId = extractSourceId(target, url) || "h_" + C.simpleHash(q.slice(0, 140));
+    const stemHash = C.computeStemHash ? C.computeStemHash(q) : "";
     const headerInfo = extractHeaderInfo(target);
 
     return {
       platform: "gran",
       sourceId: String(sourceId),
+      stemHash,
       url,
       date: C.getTodayLocalISO(),
       ts: Date.now(),
@@ -474,9 +476,66 @@
     };
   }
 
+  function extractDisplayNumber(card) {
+    const header = getHeaderRoot(card);
+    if (!header) return 0;
+    // 1) Seletores específicos de índice/número da questão na lista
+    const numEl = header.querySelector(
+      "[class*='index'], [class*='order'], [class*='numero'], [class*='number'], [class*='position']"
+    );
+    if (numEl) {
+      const t = C.cleanText(numEl).trim();
+      const m = t.match(/^#?(\d{1,4})[.)º°]?$/);
+      if (m) {
+        const n = Number(m[1]);
+        if (n >= 1 && n <= 9999 && !(n >= 1990 && n <= 2039)) return n;
+      }
+    }
+    // 2) Primeiro span/div/strong curto no cabeçalho contendo apenas o número ordinal (ex: "21" ou "21.")
+    const candidates = header.querySelectorAll("span, strong, b, div, p");
+    for (let i = 0; i < Math.min(candidates.length, 12); i++) {
+      const el = candidates[i];
+      if (el.children && el.children.length > 0) continue;
+      const t = C.cleanText(el).trim();
+      const m = t.match(/^#?(\d{1,4})[.)º°]?$/);
+      if (m) {
+        const n = Number(m[1]);
+        if (n >= 1 && n <= 9999 && !(n >= 1990 && n <= 2039)) return n;
+      }
+    }
+    return 0;
+  }
+
+  function inspectGranCard(card, urlArg) {
+    let target = card || document.body;
+    if (target && target.closest) {
+      const dsRoot = target.closest(".ds-question");
+      if (dsRoot) target = dsRoot;
+    }
+    const url = urlArg || (typeof location !== "undefined" ? location.href : "");
+    const q = extractStem(target, []);
+    const sourceId = extractSourceId(target, url) || (q ? "h_" + C.simpleHash(q.slice(0, 140)) : "");
+    const stemHash = C.computeStemHash ? C.computeStemHash(q) : "";
+    if (!sourceId && !stemHash) return null;
+    const headerInfo = extractHeaderInfo(target);
+    const displayNum = extractDisplayNumber(target);
+    return {
+      platform: "gran",
+      sourceId: String(sourceId),
+      displayNum,
+      stemHash,
+      stemPreview: q ? q.replace(/\s+/g, " ").slice(0, 110) : "",
+      rawSubj: headerInfo.rawSubj,
+      rawTopic: headerInfo.rawTopic,
+      banca: headerInfo.banca,
+      ano: headerInfo.ano
+    };
+  }
+
   root.parseGran = parseGran;
+  root.inspectGranCard = inspectGranCard;
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parseGran };
+    module.exports = { parseGran, inspectGranCard };
   }
 })();

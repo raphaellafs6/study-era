@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StudyEra — Captura de Questões</title>
+  <title>StudyEra — Painel Passivo</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -13,17 +13,27 @@
         <div class="logo">✓</div>
         <div>
           <div class="title">StudyEra</div>
-          <div class="subtitle">Captura 100% passiva</div>
+          <div class="subtitle" id="modeSubtitle">Captura 100% passiva</div>
         </div>
       </div>
       <a class="link-btn" id="openStudyEra" href="#" title="Abrir StudyEra">Abrir site ↗</a>
     </header>
 
-    <section class="card toggle-card">
+    <div class="mode-bar" id="modeBar">
+      <button class="mode-btn" id="btnSidePanel" title="Fixar na lateral do Chrome (sempre visível)">
+        ◫ Painel lateral
+      </button>
+      <button class="mode-btn" id="btnPopout" title="Abrir em janela separada que você pode arrastar para qualquer lugar">
+        ⧉ Janela Popout
+      </button>
+    </div>
+
+    <section class="card toggle-card" id="toggleCard">
       <div class="toggle-info">
         <div class="toggle-status">
           <span class="dot" id="statusDot"></span>
           <strong id="statusTitle">Pausada</strong>
+          <span class="rec-pill hidden" id="recPill">GRAVANDO</span>
         </div>
         <div class="muted" id="statusDesc">Ligue quando for resolver questões no Gran ou Tec.</div>
       </div>
@@ -33,8 +43,17 @@
       </label>
     </section>
 
+    <section class="card live-card hidden" id="liveCard">
+      <div class="live-body hidden" id="liveBody"></div>
+      <div class="page-map hidden" id="pageMap"></div>
+      <div class="live-foot">
+        <span id="indexSummary">Índice: 0 questões</span>
+        <button class="mini-link" id="btnSyncIndex" title="Atualizar lista de questões já feitas do StudyEra (nuvem)">↻ Sincronizar</button>
+      </div>
+    </section>
+
     <div class="safety-note">
-      🔒 Não clica, não navega e não injeta nada na página do Gran/Tec.
+      🔒 100% passivo: não clica, não navega e não injeta nada na página do Gran/Tec.
     </div>
 
     <section class="stats-grid">
@@ -53,13 +72,6 @@
     </section>
 
     <section class="card cfg-card">
-      <div class="cfg-row">
-        <label for="cfgExam">Concurso</label>
-        <select id="cfgExam">
-          <option value="SETEC">SETEC</option>
-          <option value="CETESB">CETESB</option>
-        </select>
-      </div>
       <div class="cfg-row">
         <label for="cfgSubj">Matéria</label>
         <select id="cfgSubj">
