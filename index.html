@@ -630,7 +630,7 @@ textarea { resize: vertical; }
             <select id="headerExamSelect"></select>
           </div>
           <button class="search-trigger" id="openSearchBtn">
-            <i data-lucide="search" style="width:15px;height:15px;"></i><span>Buscar...</span><span class="kbd">⌘K</span>
+            <i data-lucide="search" style="width:15px;height:15px;"></i><span>Buscar...</span>
           </button>
           <button class="icon-btn" id="notifBtn" title="Notificações"><i data-lucide="bell" style="width:17px;height:17px;"></i><span class="notif-dot"></span></button>
           <button class="icon-btn" onclick="goView('temas')" title="Aparência e temas"><i data-lucide="palette" style="width:17px;height:17px;"></i></button>
@@ -655,19 +655,6 @@ textarea { resize: vertical; }
             </div>
           </div>
 
-          <div class="hero-card tint-2 clickable" onclick="goView('sessoes')">
-            <div style="width:100%;">
-              <div class="hero-label"><i data-lucide="clock" style="width:14px;height:14px;"></i>Estudado hoje</div>
-              <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
-              <div class="hero-sub">Meta diária: 6h 00m · conta questões auto</div>
-              <button class="btn btn-soft btn-sm" style="margin-top:6px;padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openSessionForm()">+ Registrar sessão</button>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-                <div class="prog-track"><div class="prog-fill green" id="heroGoalBar" style="width:14%;"></div></div>
-                <span class="tabular" id="heroGoalPct" style="font-size:12px;font-weight:700;">14%</span>
-              </div>
-            </div>
-          </div>
-
           <div class="hero-card tint-3 clickable" onclick="goView('desempenho')">
             <div style="width:100%;">
               <div class="hero-label"><i data-lucide="target" style="width:14px;height:14px;"></i>Aproveitamento</div>
@@ -682,20 +669,39 @@ textarea { resize: vertical; }
             </div>
           </div>
 
+          <div class="hero-card tint-2 clickable" onclick="goView('sessoes')">
+            <div style="width:100%;">
+              <div class="hero-label"><i data-lucide="clock" style="width:14px;height:14px;"></i>Estudado hoje</div>
+              <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
+              <div class="hero-sub">Meta diária: 6h 00m · conta questões auto</div>
+              <div id="heroTodayQ" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px;"></div>
+              <button class="btn btn-soft btn-sm" style="margin-top:6px;padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openAddTimeModal()">+ Adicionar tempo</button>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+                <div class="prog-track"><div class="prog-fill green" id="heroGoalBar" style="width:14%;"></div></div>
+                <span class="tabular" id="heroGoalPct" style="font-size:12px;font-weight:700;">14%</span>
+              </div>
+            </div>
+          </div>
+
           <div class="hero-card tint-4">
             <div style="display:flex;align-items:center;justify-content:space-between;">
               <span class="hero-label" style="margin-bottom:0;"><i data-lucide="timer" style="width:14px;height:14px;color:var(--primary);"></i>Cronômetro</span>
               <button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" onclick="openExpandedTimerModal()"><i data-lucide="arrow-up-right" style="width:12px;height:12px;"></i>Expandir</button>
+              <button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" title="Adicionar tempo de estudo (esqueci de ligar)" onclick="openAddTimeModal()">+ Tempo</button>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;">
-              <span class="tabular font-display" id="homeTimerClock" style="font-size:30px;font-weight:800;line-height:1;">25:00</span>
+              <span class="tabular font-display" id="homeTimerClock" style="font-size:30px;font-weight:800;line-height:1;">00:00</span>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
                 <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
                 <button class="btn btn-outline btn-sm" id="homeFreeModeBtn" style="padding:3px 8px;font-size:11px;" title="Alternar entre Modo Livre (00:00 ↑) e Regressivo" onclick="toggleFreeModeQuick()">Livre ↑</button>
               </div>
             </div>
+            <select class="select-box" id="homeTimerSubj" title="Matéria do cronômetro (pode trocar com ele rodando)" style="padding:4px 8px;font-size:12px;font-weight:600;margin-bottom:6px;" onchange="setTimerSubj(this.value)">
+              <option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option>
+            </select>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-primary btn-sm" id="homeTimerBtn" onclick="toggleTimer()" style="flex:1;"><i data-lucide="play" style="width:13px;height:13px;"></i><span>Iniciar</span></button>
+              <button class="btn btn-danger btn-sm" id="homeStopBtn" onclick="stopTimerAndSave()" title="Parar e registrar a sessão"><i data-lucide="square" style="width:13px;height:13px;"></i><span>Parar</span></button>
               <button class="btn btn-outline btn-sm" onclick="toggleQuestionTimer()" title="Contar tempo da questão fora do app"><i data-lucide="stopwatch" style="width:13px;height:13px;"></i><span id="miniQBtnTxt">Questão</span></button>
             </div>
           </div>
@@ -783,7 +789,7 @@ textarea { resize: vertical; }
             </div>
           </div>
           <div class="card clickable" onclick="goView('desempenho')">
-            <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="trending-up"></i>Evolução do desempenho (Nota prevista)</div><span class="badge success" id="hojeEvoDays">18 dias</span></div>
+            <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="trending-up"></i>Nota prevista (só questões reais)</div><span class="badge success" id="hojeEvoDays">18 dias</span></div>
             <div class="chart-box"><canvas id="chartHomeEvo"></canvas></div>
           </div>
         </div>
@@ -852,15 +858,15 @@ textarea { resize: vertical; }
           <div class="card">
             <div class="card-header">
               <div class="card-title"><i data-lucide="timer"></i>Sessão principal</div>
-              <div class="tab-bar" style="margin-bottom:0;">
-                <button class="tab-btn active" onclick="setTimerMode('pomodoro',this)">Pomodoro</button>
-                <button class="tab-btn" onclick="setTimerMode('countdown',this)">Regressivo</button>
-                <button class="tab-btn" onclick="setTimerMode('stopwatch',this)">Crescente</button>
+              <div class="tab-bar" id="sessModeBar" style="margin-bottom:0;">
+                <button class="tab-btn active" data-tmode="stopwatch" onclick="setTimerMode('stopwatch',this)">Livre ↑</button>
+                <button class="tab-btn" data-tmode="pomodoro" onclick="setTimerMode('pomodoro',this)">Pomodoro</button>
+                <button class="tab-btn" data-tmode="countdown" onclick="setTimerMode('countdown',this)">Regressivo</button>
               </div>
             </div>
             <div style="font-size:52px;font-weight:800;text-align:center;margin:10px 0;" class="font-display tabular" id="sessTimerClock">25:00</div>
             <div class="grid-2" style="gap:10px;margin-bottom:12px;">
-              <div><label style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Matéria</label><select class="select-box" id="sessSubjSelect" style="margin-top:4px;"><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select></div>
+              <div><label style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Matéria</label><select class="select-box" id="sessSubjSelect" style="margin-top:4px;" onchange="setTimerSubj(this.value)"><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select></div>
               <div><label style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Objetivo</label><input class="input" id="sessGoalInput" placeholder="Ex.: Bateria de Português" style="margin-top:4px;" /></div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -890,13 +896,14 @@ textarea { resize: vertical; }
 
         <div class="card" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div><div class="card-title"><i data-lucide="plus-circle"></i>Registrar sessão</div>
-          <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Tempo, questões feitas e acertos (reais ou treino) e texto colado com pontos de atenção e questões erradas.</div></div>
-          <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="plus" style="width:14px;height:14px;"></i>Registrar sessão</button>
+          <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Cole o texto da sessão (matéria, assunto e cargo são identificados sozinhos) ou só informe questões feitas e acertos. O tempo vem do cronômetro.</div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="openAddTimeModal()"><i data-lucide="clock" style="width:14px;height:14px;"></i>Adicionar tempo</button>
+          <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="plus" style="width:14px;height:14px;"></i>Registrar questões</button></div>
         </div>
 
         <div class="card">
           <div class="card-header"><div class="card-title"><i data-lucide="history"></i>Histórico de sessões (inclui tempo automático de questões)</div></div>
-          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
+          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
         </div>
       </section>
 
@@ -934,6 +941,7 @@ textarea { resize: vertical; }
             <select class="select-box" id="errSubjFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
             <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Esquecimento</option><option>Erro de interpretação</option><option>Desatenção</option><option>Não classificado</option></select>
             <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="pend">Pendentes</option><option value="rev">Superados</option></select>
+            <select class="select-box" id="errSortOrder" onchange="renderErrors()" style="width:auto;" title="Ordenar por data"><option value="new">Mais novos primeiro</option><option value="old">Mais antigos primeiro</option></select>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <span class="badge primary" id="errCountBadge">266 erros</span>
@@ -949,6 +957,7 @@ textarea { resize: vertical; }
       <section class="page-view" id="view-desempenho">
         <div class="tab-bar" id="anaTabBar">
           <button class="tab-btn active" onclick="setAnaTab('geral',this)">Visão geral</button>
+          <button class="tab-btn" onclick="setAnaTab('matriz',this)">Matriz</button>
           <button class="tab-btn" onclick="setAnaTab('tempo',this)">Tempo de estudo</button>
           <button class="tab-btn" onclick="setAnaTab('questoes',this)">Questões</button>
           <button class="tab-btn" onclick="setAnaTab('dominio',this)">Domínio</button>
@@ -1010,6 +1019,7 @@ textarea { resize: vertical; }
           </div>
         </div>
         <div class="card" style="margin-bottom:16px;" id="notaCfgCard"></div>
+        <div class="card" style="margin-bottom:16px;" id="extImportCard"></div>
         <div class="card"><div class="card-header"><div class="card-title">Dados preservados em <code>historico_importado</code></div></div><div id="histImpGrid" class="grid-4"></div></div>
       </section>
     </div>
@@ -1125,6 +1135,14 @@ function setCloudUI(ok, text) {
   if (txt) txt.textContent = text;
   if (log) log.textContent = text + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
+const APP_VERSION = 3; // suba a cada publicação que muda o formato dos dados
+let appOutdated = false;
+function handleOutdatedApp(remVer) {
+  appOutdated = true;
+  const k = 'studyera_reload_v' + remVer;
+  if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, '1'); location.reload(); return; }
+  if (!document.getElementById('outdatedBanner')) document.body.insertAdjacentHTML('afterbegin', '<div id="outdatedBanner" style="position:fixed;top:0;left:0;right:0;z-index:9999;background:#DC2626;color:#fff;padding:10px 14px;font-size:13px;font-weight:600;text-align:center;">Este aparelho está com uma versão antiga do site e não vai salvar na nuvem para não apagar dados. Feche e abra o site de novo (ou recarregue a página).</div>');
+}
 const CLIENT_ID = 'dev_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
 let _lastAppliedKey = '';
 let _unsubFirestore = null;
@@ -1149,6 +1167,7 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
   let rem;
   try { rem = JSON.parse(docData.payload); } catch (e) { return; }
   if (!rem || typeof rem !== 'object') return;
+  if (Number(rem.appVer || 0) > APP_VERSION) { handleOutdatedApp(Number(rem.appVer)); return; }
 
   const locRev = Number(state.syncRev || 0);
   const locTs = Number(state.updatedAt || 0);
@@ -1159,10 +1178,13 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
   _lastAppliedKey = key;
   _isApplyingRemote = true;
   try {
+    const _keepExam = state.activeExam || 'SETEC';
     state = Object.assign(state, rem);
+    state.activeExam = _keepExam;
     stripDropped(state);
     ensureAllErrorQuestions();
-    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = [];
+    migrateBankLog();
+    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
     if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
     state.syncRev = Math.max(locRev, remRev);
     state.updatedAt = Math.max(locTs, remTs);
@@ -1193,6 +1215,113 @@ if (!state.timerState) state.timerState = null;
   }
 }
 
+/* ==================== TEMPO VINDO DE OUTRO APP ====================
+   O app externo grava no Firestore, documento studyera_users/rapha_inbox, campo "entries":
+     [{ "id": "opcional", "date": "2026-12-09", "subj": "Português", "min": 95 }]   (aceita também "sec" ou "hours")
+   - Matérias aceitas: Português, Matemática, Específicos (Informática conta em Específicos).
+   - Com "id": cada id vira UMA sessão (se o id voltar com outro tempo, a sessão é atualizada).
+   - Sem "id": vale como TOTAL DO DIA daquela matéria (mandar de novo atualiza, não duplica).
+   O tempo entra como sessão normal (src 'externo'), sempre no concurso SETEC. */
+const EXT_INBOX_DOC = 'rapha_inbox';
+function normExtSubj(s) {
+  const t = normTxt(String(s || ''));
+  if (/portug|lingua/.test(t)) return 'Português';
+  if (/matem|racioc|logic/.test(t)) return 'Matemática';
+  if (/especif|inform|legisl|conhecimentos/.test(t)) return 'Específicos';
+  return null;
+}
+function importExternalTime(entries, source) {
+  if (!Array.isArray(entries)) return { added: 0, updated: 0, skipped: 0, bad: 0 };
+  state.extImported = state.extImported || {};
+  const res = { added: 0, updated: 0, skipped: 0, bad: 0 };
+  entries.forEach(raw => {
+    if (!raw || typeof raw !== 'object') { res.bad++; return; }
+    const subj = normExtSubj(raw.subj || raw.subject || raw.materia), date = String(raw.date || raw.data || '').slice(0, 10);
+    let min = raw.min != null ? Number(raw.min) : (raw.sec != null ? Number(raw.sec) / 60 : (raw.hours != null ? Number(raw.hours) * 60 : NaN));
+    if (!subj || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isFinite(min) || min < 0 || min > 24 * 60) { res.bad++; return; }
+    min = Math.round(min * 10) / 10;
+    const extId = String(raw.id || `dia_${date}_${subj}`).replace(/[^\w\-áéíóúâêôãõç]/gi, '_').slice(0, 80);
+    const sid = 'ext_' + extId;
+    const cur = state.customSessions.find(s => s.id === sid);
+    if (cur) {
+      if ((state.extImported[extId] && state.extImported[extId].edited) || (Math.abs((Number(cur.min) || 0) - min) < 0.05 && cur.date === date && cur.subj === subj)) { res.skipped++; return; }
+      cur.min = min; cur.date = date; cur.subj = subj; res.updated++;
+    } else if (state.extImported[extId] && state.extImported[extId].deleted) { res.skipped++; return; }
+    else {
+      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId });
+      res.added++;
+    }
+    state.extImported[extId] = Object.assign({}, state.extImported[extId], { min, at: Date.now() });
+  });
+  return res;
+}
+/* Pontos de atenção vindos do outro app (o que você está errando bastante lá, ex.: flashcards).
+   "attention": [{ "id": "opcional", "date": "2026-12-09", "subj": "Português", "topic": "Crase", "txt": "texto do ponto" }]
+   "weak":      [{ "id": "opcional", "subj": "Matemática", "topic": "Porcentagem", "wrong": 7, "total": 12 }]  → vira ponto se errar 3+ e 40%+
+   Cada ponto entra uma vez só; se você excluir, não volta. */
+function importExternalAttention(list, weak) {
+  state.extImported = state.extImported || {}; state.attentionPoints = state.attentionPoints || [];
+  let added = 0;
+  const add = (rawId, subjRaw, topic, txt, date) => {
+    const subj = normExtSubj(subjRaw) || '', key = 'pa:' + String(rawId).replace(/[^\w\-áéíóúâêôãõç]/gi, '_').slice(0, 80);
+    if (!txt || state.extImported[key]) return;
+    const tp = topic ? getTopics().find(t => normTxt(t.name) === normTxt(topic) && (!subj || notaGroup(t.subj) === subj)) : null;
+    state.attentionPoints.unshift({ id: 'pax_' + key.slice(3), d: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : getTodayISO(), subj: tp ? tp.subj : subj, topic: tp ? tp.name : (topic || ''), tid: tp ? tp.id : '', txt: String(txt).slice(0, 500) });
+    state.extImported[key] = { at: Date.now() }; added++;
+  };
+  (Array.isArray(list) ? list : []).forEach(p => { if (p && typeof p === 'object') add(p.id || `${p.subj}_${p.topic}_${String(p.txt || '').slice(0, 40)}`, p.subj, p.topic, p.txt || p.text, p.date); });
+  (Array.isArray(weak) ? weak : []).forEach(w => {
+    if (!w || typeof w !== 'object') return;
+    const wr = Number(w.wrong) || 0, tot = Number(w.total) || 0;
+    if (wr < 3 || !tot || wr / tot < 0.4) return;
+    add(w.id || `fraco_${w.subj}_${w.topic}`, w.subj, w.topic, w.txt || `Errou ${wr} de ${tot} (${Math.round(wr / tot * 100)}%) — revisar esse assunto.`, w.date);
+  });
+  return added;
+}
+let _unsubInbox = null;
+function listenExternalInbox() {
+  if (!db || _unsubInbox) return;
+  try {
+    _unsubInbox = db.collection('studyera_users').doc(EXT_INBOX_DOC).onSnapshot(snap => {
+      if (appOutdated || !snap.exists) return;
+      const d = snap.data() || {};
+      const r = importExternalTime(d.entries || [], d.source || 'externo');
+      const pa = importExternalAttention(d.attention, d.weak);
+      if (r.added || r.updated || pa) {
+        saveState();
+        if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
+        logCloud(`Integração: +${r.added} / ~${r.updated} sessões de tempo, +${pa} ponto(s) de atenção`);
+      }
+    }, err => { logCloud('Caixa do app externo indisponível: ' + (err && err.code ? err.code : err)); });
+  } catch (e) { logCloud('Erro ao ouvir caixa do app externo: ' + e.message); }
+}
+function renderExtImportCard() {
+  const box = document.getElementById('extImportCard'); if (!box) return;
+  const ss = (state.customSessions || []).filter(s => s.src === 'externo');
+  const tot = ss.reduce((a, s) => a + (Number(s.min) || 0), 0);
+  box.innerHTML = `
+    <div class="card-header"><div><div class="card-title"><i data-lucide="plug"></i>Integração com o app de estudo</div>
+      <div style="font-size:11.5px;color:var(--text-muted);">Pronto para receber. O app grava em <code>studyera_users/${EXT_INBOX_DOC}</code>: o tempo entra nas sessões (SETEC) por matéria e o que você errar bastante lá vira ponto de atenção.</div></div>
+      <span class="badge ${ss.length ? 'success' : 'neutral'}">${ss.length ? ss.length + ' sessões · ' + fmtHM(Math.round(tot)) : 'aguardando conexão'}</span></div>
+    <details style="font-size:12.5px;">
+      <summary style="cursor:pointer;font-weight:600;">Importar manualmente (colar JSON)</summary>
+      <div style="font-size:11.5px;color:var(--text-muted);margin:6px 0;">Formato: <code>[{"date":"2026-12-09","subj":"Português","min":95}]</code> · aceita "sec" ou "hours" no lugar de "min"</div>
+      <textarea class="input" id="extImportTxt" rows="4" style="font-family:monospace;font-size:12px;" placeholder='[{"date":"2026-12-09","subj":"Matemática","min":120}]'></textarea>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px;"><button class="btn btn-primary btn-sm" onclick="importExternalFromText()">Importar tempo</button></div>
+    </details>`;
+  if (window.lucide) lucide.createIcons();
+}
+function importExternalFromText() {
+  const el = document.getElementById('extImportTxt'); let data;
+  try { data = JSON.parse(el.value); } catch (e) { showToast('JSON inválido — confira o formato.'); return; }
+  let att = null, weak = null;
+  if (!Array.isArray(data)) { att = data.attention; weak = data.weak; data = Array.isArray(data.entries) ? data.entries : (data.date ? [data] : []); }
+  const r = importExternalTime(data, 'manual'), pa = importExternalAttention(att, weak);
+  if (r.added || r.updated || pa) { saveState(); el.value = ''; renderAttentionPoints(); }
+  renderExtImportCard();
+  showToast(`${r.added} sessão(ões) adicionada(s), ${r.updated} atualizada(s)${pa ? `, ${pa} ponto(s) de atenção` : ''}${r.skipped ? `, ${r.skipped} já existia(m)` : ''}${r.bad ? `, ${r.bad} com erro` : ''}`);
+}
+
 function initFirebase() {
   try {
     if (typeof firebase !== 'undefined' && firebase.initializeApp) {
@@ -1216,6 +1345,7 @@ function initFirebase() {
         setCloudUI(false, 'Erro Firestore: ' + (err && err.code ? err.code : 'regras'));
         logCloud('Erro onSnapshot: ' + (err && err.message ? err.message : String(err)));
       });
+      listenExternalInbox();
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') pullFromFirestore(false);
       });
@@ -1291,7 +1421,7 @@ function stripDropped(o) { if (o) DROPPED_KEYS.forEach(k => { delete o[k]; }); r
 
 try { const s = localStorage.getItem(STORAGE_KEY); if (s) state = Object.assign(state, JSON.parse(s)); } catch(e) {}
 stripDropped(state);
-if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = [];
+if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
 if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
 if (!state.planOverrides) state.planOverrides = {};
 if (!state.topicOverrides) state.topicOverrides = {};
@@ -1323,7 +1453,9 @@ function getAllReviews() {
     const x = ov ? Object.assign({}, r, ov) : Object.assign({}, r);
     // Status calculado pela data de hoje (antes ficava congelado na data do backup)
     if (x.status !== 'done' && x.due) x.status = x.due < today ? 'overdue' : (x.due === today ? 'today' : 'upcoming');
-    if (!x.nivel && x.tid) { const t = getTopicById(x.tid); if (t) x.nivel = t.nivel; }
+    const ovT = x.tid && state.topicOverrides[x.tid];
+    if (ovT && 'nivel' in ovT) x.nivel = ovT.nivel; else if (!x.nivel && x.tid) { const t = getTopicById(x.tid); if (t) x.nivel = t.nivel; }
+    if (state.reviewNivel && r.id in state.reviewNivel) x.nivel = state.reviewNivel[r.id];
     return x;
   }).sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')));
 }
@@ -1359,12 +1491,14 @@ let syncTimer = null;
 function saveState() {
   if (_isApplyingRemote) return;
   stripDropped(state);
+  if (!(Number(state.appVer || 0) > APP_VERSION)) state.appVer = APP_VERSION;
   state.updatedAt = Date.now();
   state.syncRev = (Number(state.syncRev || 0)) + 1;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
   if (cloudConnected && db) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncToFirestore(false), 350); }
 }
 async function syncToFirestore(manual) {
+  if (appOutdated) { if (manual) showToast('Versão antiga: recarregue a página antes de salvar na nuvem.'); return; }
   if (!db) { if (manual) showToast('Salvo localmente (offline).'); return; }
   try {
     setCloudUI(true, 'Firestore: Salvando...');
@@ -1410,6 +1544,7 @@ function fmtHM(mins) { const m = Math.round(mins||0), h = Math.floor(m/60), r = 
 function fmtDateBR(ymd) { if(!ymd) return '—'; const p=ymd.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:ymd; }
 function fmtClock(sec) { sec=Math.max(0,Math.floor(sec||0)); const h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60; return h>0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function showToast(msg) { const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(()=>t.classList.remove('show'),2800); }
+function showToastAction(msg, label, fn) { const t=document.getElementById('toast'); t.textContent=msg+' '; const b=document.createElement('button'); b.textContent=label; b.style.cssText='margin-left:8px;background:none;border:0;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;pointer-events:auto;'; b.onclick=()=>{ t.classList.remove('show'); fn(); }; t.appendChild(b); t.style.pointerEvents='auto'; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(()=>{ t.classList.remove('show'); t.style.pointerEvents=''; },6000); }
 function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function closeModal() { document.getElementById('modalBackdrop').classList.remove('show'); }
 function openModal(html) { document.getElementById('modalBox').innerHTML=html; document.getElementById('modalBackdrop').classList.add('show'); if(window.lucide) lucide.createIcons(); }
@@ -1608,13 +1743,28 @@ function renderExamSelectors() {
 function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); goView(currentView); }
 
 /* ==================== TIMERS (MAIN + QUESTION LAP + AUTO STUDY TIME) ==================== */
-let timer = { mode:'pomodoro', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português' };
+let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0 };
+function timerElapsedSec() { return timer.mode === 'stopwatch' ? timer.elapsedSec : Math.max(0, timer.totalSec - timer.leftSec); }
+function clearTimerSegments() { timer.subjSec = {}; timer.segMark = 0; }
+/* Troca a matéria sem parar o cronômetro: o tempo até aqui fica na matéria anterior */
+function setTimerSubj(s) {
+  if (!s || s === timer.subj) return;
+  const cur = timerElapsedSec(); timer.subjSec = timer.subjSec || {};
+  const seg = Math.max(0, cur - (timer.segMark || 0));
+  if (seg > 0) timer.subjSec[timer.subj] = (timer.subjSec[timer.subj] || 0) + seg;
+  timer.segMark = cur; timer.subj = s;
+  persistTimerState(); syncTimerUI();
+  showToast('Cronômetro agora em ' + s + (timer.running ? ' (continua rodando)' : ''));
+}
+function timerSubjBreakdown() { const b = Object.assign({}, timer.subjSec || {}); const seg = Math.max(0, timerElapsedSec() - (timer.segMark || 0)); if (seg > 0) b[timer.subj] = (b[timer.subj] || 0) + seg; return b; }
 let qTimer = { running:false, sec:0, interval:null };
 
 function syncTimerUI() {
   const txt = fmtClock(timer.mode==='stopwatch'?timer.elapsedSec:timer.leftSec);
   ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock','headerLiveClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
   ['floatSubj','headerLiveSubj'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=timer.subj; });
+  ['homeTimerSubj','sessSubjSelect'].forEach(id=>{ const el=document.getElementById(id); if(el && el.value!==timer.subj) el.value=timer.subj; });
+  document.querySelectorAll('#sessModeBar .tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tmode===timer.mode));
   const hlt = document.getElementById('headerLiveTimer'); if (hlt) hlt.classList.toggle('show', !!(timer.running || qTimer.running));
   const qTxt = fmtClock(qTimer.sec);
   ['qLapClock','focusQClock','expQClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=qTxt; });
@@ -1643,34 +1793,48 @@ function persistTimerState() {
     elapsedSec: timer.elapsedSec,
     running: timer.running,
     startedAt: timer.running ? Date.now() : null,
-    subj: timer.subj
+    subj: timer.subj,
+    subjSec: timer.subjSec || {},
+    segMark: timer.segMark || 0
   };
   saveState();
 }
 
+/* O relógio é calculado pela hora real (não por ticks): se o iPhone/iPad congelar a página em segundo plano, ao voltar ele mostra o tempo certo */
 function startTimerIntervalOnly() {
   clearInterval(timer.interval);
-  timer.interval = setInterval(() => {
-    if (timer.mode === 'stopwatch') timer.elapsedSec++;
-    else if (timer.leftSec > 0) timer.leftSec--;
-    else {
+  timer._t0 = Date.now();
+  timer._base = timer.mode === 'stopwatch' ? timer.elapsedSec : timer.leftSec;
+  timer.interval = setInterval(timerTick, 1000);
+}
+function timerTick() {
+  if (!timer.running) return;
+  const d = Math.max(0, Math.floor((Date.now() - (timer._t0 || Date.now())) / 1000));
+  if (timer.mode === 'stopwatch') timer.elapsedSec = timer._base + d;
+  else {
+    timer.leftSec = Math.max(0, timer._base - d);
+    if (timer.leftSec <= 0) {
       clearInterval(timer.interval);
       timer.running = false;
       persistTimerState();
       showToast('Sessão concluída!');
-      openPostSessionModal();
+      stopTimerAndSave();
     }
-    syncTimerUI();
-  }, 1000);
+  }
+  syncTimerUI();
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && timer.running) timerTick(); });
+window.addEventListener('pageshow', () => { if (timer.running) timerTick(); });
 
 function restoreTimerFromState() {
   const ts = state.timerState;
   if (!ts) return;
   clearInterval(timer.interval);
-  timer.mode = ts.mode || 'pomodoro';
+  timer.mode = ts.mode || 'stopwatch';
   timer.totalSec = Number(ts.totalSec || 1500);
   timer.subj = ts.subj || 'Português';
+  timer.subjSec = ts.subjSec || {};
+  timer.segMark = Number(ts.segMark) || 0;
   const deltaSec = (ts.running && ts.startedAt) ? Math.max(0, Math.floor((Date.now() - ts.startedAt) / 1000)) : 0;
   if (timer.mode === 'stopwatch') {
     timer.elapsedSec = (Number(ts.elapsedSec) || 0) + deltaSec;
@@ -1686,6 +1850,7 @@ function restoreTimerFromState() {
 
 function toggleTimer() {
   if (timer.running) {
+    timerTick();
     clearInterval(timer.interval);
     timer.running = false;
   } else {
@@ -1731,6 +1896,7 @@ function setTimerFreeMode() {
   timer.running = false;
   timer.mode = 'stopwatch';
   timer.elapsedSec = 0;
+  clearTimerSegments();
   persistTimerState();
   syncTimerUI();
   if (document.getElementById('expTimerClock')) openExpandedTimerModal();
@@ -1750,7 +1916,7 @@ function openExpandedTimerModal() {
     <div style="text-align:center;padding:16px;border-radius:16px;background:var(--surface-2);margin-bottom:14px;">
       <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
         <span style="font-size:12px;color:var(--text-muted);font-weight:600;">Matéria:</span>
-        <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="timer.subj=this.value;persistTimerState();syncTimerUI();">
+        <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="setTimerSubj(this.value)">
           ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${timer.subj===s?'selected':''}>${s}</option>`).join('')}
         </select>
         <span class="badge ${isFree?'success':'primary'}">${isFree?'Livre · Progressivo ↑':'Regressivo ↓'}</span>
@@ -1765,7 +1931,8 @@ function openExpandedTimerModal() {
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
         <button class="btn btn-primary" id="expTimerBtn" onclick="toggleTimer()">${timer.running?'Pausar':'Iniciar'}</button>
         <button class="btn btn-outline" onclick="if(timer.mode==='stopwatch'){setTimerFreeMode();}else{setTimerPreset(Math.round(timer.totalSec/60)||25);openExpandedTimerModal();}">Zerar</button>
-        <button class="btn btn-soft" onclick="closeModal();openPostSessionModal();">Finalizar e salvar</button>
+        <button class="btn btn-danger" onclick="closeModal();stopTimerAndSave();">Parar e salvar</button>
+        <button class="btn btn-outline" onclick="openAddTimeModal()">+ Adicionar tempo</button>
       </div>
     </div>
     <div style="padding:14px;border-radius:16px;background:var(--tint-4);border:1px solid var(--border);">
@@ -1780,13 +1947,56 @@ function openExpandedTimerModal() {
       </div>
     </div>`);
 }
-function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; persistTimerState(); syncTimerUI(); }
-function setTimerMode(mode, btn) { clearInterval(timer.interval); timer.running=false; timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); syncTimerUI(); }
-function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; syncTimerUI(); }
+function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; persistTimerState(); syncTimerUI(); }
+function setTimerMode(mode, btn) { if (mode===timer.mode) return; if (timerElapsedSec() >= 60 && !confirm('Trocar o tipo de cronômetro zera o tempo atual. Finalize a sessão antes se quiser salvar. Trocar mesmo assim?')) return; clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; persistTimerState(); syncTimerUI(); }
+function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; clearTimerSegments(); persistTimerState(); syncTimerUI(); }
 function startActivityTimer(subj, topic, mins) { timer.subj=subj; timer.mode='countdown'; timer.totalSec=(mins||50)*60; timer.leftSec=timer.totalSec; document.getElementById('focusGoalText').textContent=topic; if(!timer.running) toggleTimer(); else syncTimerUI(); showToast(`Sessão iniciada: ${subj}`); }
 function openFocusMode() { document.getElementById('focusOverlay').classList.add('show'); syncTimerUI(); }
 function closeFocusMode() { document.getElementById('focusOverlay').classList.remove('show'); }
-function openPostSessionModal() { openSessionForm({ fromTimer: true }); 
+/* Parar: salva só o tempo (uma sessão por matéria, se trocou de matéria no meio). Questões são registradas à parte. */
+function stopTimerAndSave() {
+  if (timer.running) { timerTick(); if (!timer.running) return; clearInterval(timer.interval); timer.running = false; }
+  const total = timerElapsedSec();
+  if (total < 60) { resetTimer(); showToast(total ? 'Menos de 1 minuto: nada foi salvo.' : 'O cronômetro ainda não começou.'); return; }
+  let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
+  if (!ent.length) ent = [[timer.subj, total]];
+  const date = getTodayISO(), exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + Date.now();
+  ent.forEach(([s, sec], k) => state.customSessions.unshift({ id: base + '_' + k, date, subj: s, topic: s, tid: '', min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer' }));
+  resetTimer(); saveState();
+  renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
+  showToast('Tempo salvo: ' + ent.map(([s, sec]) => s + ' ' + fmtHM(Math.max(1, Math.round(sec / 60)))).join(' · '));
+}
+/* Adicionar tempo de estudo à mão (esqueci de ligar o cronômetro) */
+function openAddTimeModal(defaultSubj) {
+  const subj = defaultSubj || (SUBJS.includes(timer.subj) ? timer.subj : 'Português');
+  openModal(`
+    <h3 style="font-size:18px;margin-bottom:4px;">Adicionar tempo de estudo</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Para quando você esqueceu de ligar o cronômetro.</p>
+    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="atSubj" style="margin-top:3px;">${SUBJS.map(s => `<option ${s === subj ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div><label style="font-size:12px;font-weight:600;">Data</label><input class="input" type="date" id="atDate" value="${getTodayISO()}" style="margin-top:3px;" /></div>
+    </div>
+    <label style="font-size:12px;font-weight:600;">Quanto tempo</label>
+    <div style="display:flex;gap:6px;margin:3px 0 8px;align-items:center;flex-wrap:wrap;">
+      <input class="input" type="number" min="0" max="16" id="atH" placeholder="0" style="width:70px;" /><span style="font-size:12px;">h</span>
+      <input class="input" type="number" min="0" max="59" id="atM" placeholder="0" style="width:70px;" /><span style="font-size:12px;">min</span>
+      ${[20, 25, 30, 50, 60].map(m => `<button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" onclick="document.getElementById('atH').value=${Math.floor(m / 60)};document.getElementById('atM').value=${m % 60};">${m} min</button>`).join('')}
+    </div>
+    <div style="margin-bottom:12px;"><label style="font-size:12px;font-weight:600;">O que estudou <span style="font-weight:400;color:var(--text-muted);">(opcional)</span></label><input class="input" id="atTopic" placeholder="Ex.: Crase, revisão de porcentagem..." style="margin-top:3px;" /></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveAddTime()">Adicionar</button></div>`);
+}
+function saveAddTime() {
+  const min = Math.max(0, Number(document.getElementById('atH').value) || 0) * 60 + Math.max(0, Number(document.getElementById('atM').value) || 0);
+  if (!min) { showToast('Informe o tempo.'); return; }
+  const subj = document.getElementById('atSubj').value, date = document.getElementById('atDate').value || getTodayISO();
+  const tIn = (document.getElementById('atTopic').value || '').trim();
+  const tp = tIn ? getTopics().find(t => t.subj === subj && normTxt(t.name) === normTxt(tIn)) : null;
+  state.customSessions.unshift({ id: 'mt' + Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', n: 0, a: 0, src: 'manual' });
+  saveState(); closeModal();
+  renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
+  showToast('Tempo adicionado: ' + subj + ' ' + fmtHM(min));
+}
+function openPostSessionModal() { stopTimerAndSave(); 
 }
 
 /* ==================== FEATURE 1: INTERACTIVE QUESTION SOLVER (SCISSORS + SKIP + AUTO STUDY TIME + REDO WRONG) ==================== */
@@ -2419,70 +2629,136 @@ function syncExternalLinks() {
 /* ==================== RENDER HOJE, CHARTS, ANALYTICS & OTHER VIEWS ==================== */
 /* ==================== REGISTRO ÚNICO DE SESSÃO (tempo + questões + texto colado) ==================== */
 const SUBJS = ['Português','Matemática','Específicos','Informática'];
-const Q_TYPES = [['real','Reais (provas anteriores / da banca)'],['treino','Treino (IA, apostila, outras)'],['simulado','Simulado']];
 let sessParsed = null;
-let sessFromTimer = false;
+let sessOpts = {}, sessMeta = null;
 
 function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
 
 function openSessionForm(opts) {
-  opts = opts || {};
-  sessFromTimer = !!opts.fromTimer; sessParsed = null;
-  let mins = 0;
-  if (sessFromTimer) {
-    if (timer.running) toggleTimer();
-    mins = Math.max(1, Math.round((timer.mode === 'stopwatch' ? timer.elapsedSec : (timer.totalSec - timer.leftSec)) / 60) || 0);
-  }
-  const subj = opts.subj || (SUBJS.includes(timer.subj) ? timer.subj : 'Português');
-  const qType = state.lastQType || 'real';
+  sessOpts = opts || {}; sessParsed = null;
   const lbl = 'font-size:12px;font-weight:600;';
   openModal(`
-    <h3 style="font-size:18px;margin-bottom:4px;">Registrar sessão de estudo</h3>
-    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Tudo num lugar só: tempo, questões feitas e acertos, e (opcional) o texto da sessão com pontos de atenção e as questões que você errou.</p>
-    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-      <div><label style="${lbl}">Data</label><input class="input" type="date" id="sfDate" value="${getTodayISO()}" style="margin-top:3px;" /></div>
-      <div><label style="${lbl}">Matéria</label><select class="select-box" id="sfSubj" style="margin-top:3px;" onchange="sessUpdateTopics()">${SUBJS.map(s => `<option ${s === subj ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div id="sfStep1">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:4px;">
+      <h3 style="font-size:18px;">Registrar questões da sessão</h3>
+      <label style="font-size:11.5px;color:var(--text-muted);display:flex;align-items:center;gap:5px;white-space:nowrap;">Data <input class="input" type="date" id="sfDate" value="${getTodayISO()}" style="padding:4px 6px;font-size:12px;width:auto;" /></label>
     </div>
-    <div style="margin-bottom:8px;"><label style="${lbl}">Assunto</label><input class="input" id="sfTopic" list="sfTopicList" placeholder="Ex.: Crase, Porcentagem, Lei 14.133..." style="margin-top:3px;" /><datalist id="sfTopicList"></datalist></div>
-    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-      <div><label style="${lbl}">Tempo</label><div style="display:flex;gap:6px;margin-top:3px;align-items:center;"><input class="input" type="number" min="0" max="16" id="sfH" value="${Math.floor(mins / 60)}" style="width:70px;" /><span style="font-size:12px;">h</span><input class="input" type="number" min="0" max="59" id="sfM" value="${mins % 60}" style="width:70px;" /><span style="font-size:12px;">min</span></div></div>
-      <div><label style="${lbl}">Tipo das questões</label><select class="select-box" id="sfType" style="margin-top:3px;">${Q_TYPES.map(([v, l]) => `<option value="${v}" ${v === qType ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-    </div>
-    <div class="grid-2" style="gap:8px;margin-bottom:10px;">
-      <div><label style="${lbl}">Questões feitas</label><input class="input" type="number" min="0" id="sfN" placeholder="0" style="margin-top:3px;" /></div>
-      <div><label style="${lbl}">Acertos</label><input class="input" type="number" min="0" id="sfA" placeholder="0" style="margin-top:3px;" /></div>
-    </div>
-    <div style="font-size:11.5px;color:var(--text-muted);margin:-4px 0 10px;">Só questões do tipo <strong>Reais</strong> entram na <strong>nota prevista</strong>.</div>
-    <div style="margin-bottom:8px;">
-      <label style="${lbl}">Colar texto da sessão (opcional)</label>
-      <textarea class="textarea" id="sfPaste" rows="6" style="margin-top:3px;font-size:12.5px;" placeholder="Cole aqui o resumo da sessão. Exemplo:
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Cole o texto da sessão: o site identifica a matéria, o assunto e o cargo. Ou só preencha quantas questões fez e acertou. O tempo de estudo fica no cronômetro.</p>
+    <textarea class="textarea" id="sfPaste" rows="8" style="font-size:12.5px;" placeholder="Cole aqui o resumo da sessão. Exemplo:
 
-Fiz 30 questões de Português, acertei 24.
+Sessão de Português – Crase. Fiz 30 questões, acertei 24.
 
 Pontos de atenção:
 - Crase antes de pronome demonstrativo
-- Regência do verbo assistir
 
 Questão 1
 Assinale a alternativa correta quanto à crase:
 A) Vou à Campinas.
 B) Entreguei à diretora o relatório.
 Marquei: A
-Gabarito: B
-Explicação: ..."></textarea>
-      <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button class="btn btn-soft btn-sm" onclick="sessParseNow()"><i data-lucide="wand-2" style="width:13px;height:13px;"></i>Ler texto colado</button></div>
+Gabarito: B"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin:6px 0 4px;"><button class="btn btn-soft btn-sm" onclick="sessPreview()"><i data-lucide="wand-2" style="width:13px;height:13px;"></i>Ler texto colado</button></div>
+    <div id="sfPreview" style="margin-bottom:10px;"></div>
+    <div class="grid-2" style="gap:8px;margin-bottom:12px;">
+      <div><label style="${lbl}">Questões feitas</label><input class="input" type="number" min="0" id="sfN" placeholder="vem do texto" style="margin-top:3px;" /></div>
+      <div><label style="${lbl}">Acertos</label><input class="input" type="number" min="0" id="sfA" placeholder="vem do texto" style="margin-top:3px;" /></div>
     </div>
-    <div id="sfPreview" style="margin-bottom:12px;"></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveSessionForm()">Salvar sessão</button></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="sessAskSave()">Salvar</button></div>
+    </div>
+    <div id="sfStep2" style="display:none;"></div>
   `);
-  sessUpdateTopics();
 }
 
-function sessUpdateTopics() {
-  const s = document.getElementById('sfSubj')?.value;
-  const dl = document.getElementById('sfTopicList'); if (!dl) return;
-  dl.innerHTML = getTopics().filter(t => t.subj === s).map(t => `<option value="${escHtml(t.name)}"></option>`).join('');
+/* ---- Identifica matéria / assunto / cargo pelo texto ---- */
+function normTxt(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+const SUBJ_KW = {
+  'Português': ['portugues', 'crase', 'concordancia', 'regencia', 'pontuacao', 'virgula', 'interpretacao de texto', 'ortografia', 'acentuacao', 'sintaxe', 'pronome', 'colocacao pronominal', 'oracao', 'oracoes', 'semantica', 'morfologia', 'sinonimo', 'antonimo', 'conjuncao', 'substantivo', 'adjetivo', 'tempo verbal'],
+  'Matemática': ['matematica', 'porcentagem', 'juros', 'razao', 'proporcao', 'regra de tres', 'equacao', 'fracao', 'fracoes', 'probabilidade', 'mmc', 'mdc', 'raciocinio logico', 'sequencia', 'media aritmetica', 'geometria', 'perimetro', 'conjuntos', 'numeros decimais', 'desconto', 'calcule'],
+  'Informática': ['informatica', 'windows', 'excel', 'word', 'linux', 'navegador', 'internet', 'e-mail', 'hardware', 'software', 'planilha eletronica', 'backup', 'virus', 'malware', 'powerpoint', 'libreoffice', 'atalho', 'sistema operacional'],
+  'Específicos': ['especificos', 'administracao publica', 'licitac', '14.133', 'lgpd', 'arquivo', 'protocolo', 'atendimento ao publico', 'etica', 'servidor publico', 'redacao oficial', 'oficio', 'memorando', 'almoxarifado', 'patrimonio', 'orcament', 'manutencao', 'epi', 'seguranca do trabalho', 'logistica', 'estoque', 'fiscalizacao', 'croqui', 'agenda', 'contratos']
+};
+const TOPIC_STOP = new Set(['texto', 'sobre', 'geral', 'nocoes', 'basico', 'basicos', 'conceitos', 'questoes', 'entre', 'outros', 'para', 'como', 'publica', 'publico', 'administracao', 'controle', 'tecnicos', 'tecnica', 'servicos']);
+function topicScore(name, t) {
+  const nm = normTxt(name).replace(/\s+/g, ' ').trim(); let s = 0;
+  if (nm.length >= 4 && t.includes(nm)) s += 10;
+  nm.split(/[;,()]/).map(x => x.trim()).filter(x => x.length >= 5).forEach(part => { if (part !== nm && t.includes(part)) s += 6; });
+  const words = nm.split(/[^a-z0-9.]+/).filter(w => w.length >= 5 && !TOPIC_STOP.has(w));
+  const hit = words.filter(w => t.includes(w)).length;
+  if (words.length) s += hit + (hit / words.length) * 3;
+  return s;
 }
+function detectSessionMeta(raw) {
+  const t = normTxt(raw);
+  const sc = {}; Object.entries(SUBJ_KW).forEach(([s, kws]) => { sc[s] = kws.reduce((n, k) => n + (t.split(k).length - 1), 0); });
+  const kwTop = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
+  let best = null, bs = 0;
+  getTopics().filter(x => x.exam !== 'CETESB').forEach(tp => { const s = topicScore(tp.name, t) + (sc[tp.subj] ? 0.5 : 0); if (s > bs) { bs = s; best = tp; } });
+  const topic = best && bs >= 4 ? best : null;
+  let subj = topic ? topic.subj : (kwTop && kwTop[1] > 0 ? kwTop[0] : null);
+  let cargo = topic ? normCargo(topic.cargo) : (subj === 'Português' || subj === 'Matemática' || subj === 'Informática' ? 'ambos' : null);
+  if (!topic && subj === 'Específicos' && typeof MAPA_EDITAL !== 'undefined') {
+    let bb = null, bbs = 0;
+    MAPA_EDITAL.filter(b => b.subj === 'Específicos').forEach(b => { const s = Math.max(topicScore(b.title, t), ...b.cai.map(c => topicScore(c, t) * 0.7)); if (s > bbs) { bbs = s; bb = b; } });
+    if (bb && bbs >= 4) cargo = normCargo(bb.cargo);
+  }
+  return { subj, topic, cargo };
+}
+function sessReadInputs() {
+  const raw = document.getElementById('sfPaste')?.value || '';
+  if (raw.trim() && !sessParsed) sessParsed = parseSessionText(raw);
+  if (!raw.trim()) sessParsed = null;
+  const parsed = sessParsed || { points: [], questions: [] };
+  let n = document.getElementById('sfN').value, a = document.getElementById('sfA').value;
+  n = n === '' ? (parsed.n != null ? parsed.n : (parsed.questions.length || 0)) : Math.max(0, Math.round(Number(n) || 0));
+  a = a === '' ? (parsed.a != null ? parsed.a : (parsed.questions.length && parsed.n == null ? parsed.questions.filter(q => !q.wrong).length : 0)) : Math.max(0, Math.round(Number(a) || 0));
+  return { raw, parsed, n, a, date: document.getElementById('sfDate').value || getTodayISO() };
+}
+function sessPreview() {
+  sessParsed = null;
+  sessParseNow();
+  const raw = document.getElementById('sfPaste')?.value || ''; if (!raw.trim()) return;
+  const m = detectSessionMeta(raw), box = document.getElementById('sfPreview');
+  const cl = { ambos: 'Ambos os cargos', adm: 'Só Agente Administrativo', sup: 'Só Agente de Suporte Técnico' };
+  if (box) box.insertAdjacentHTML('afterbegin', `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">
+    <span class="badge ${m.subj ? 'primary' : 'warn'}">Matéria: ${m.subj || 'não identifiquei'}</span>
+    <span class="badge ${m.topic ? 'primary' : 'neutral'}">Assunto: ${m.topic ? escHtml(m.topic.name) : 'não identifiquei'}</span>
+    <span class="badge ${m.cargo ? 'primary' : 'warn'}">Cargo: ${m.cargo ? cl[m.cargo] : 'não identifiquei'}</span></div>`);
+}
+/* Passo 2: confirma "são questões reais?" e o que não foi identificado */
+function sessAskSave() {
+  const v = sessReadInputs();
+  if (v.a > v.n) { showToast('Acertos não podem ser maiores que questões feitas.'); return; }
+  if (!v.n && !v.parsed.points.length && !v.parsed.questions.length) { showToast('Cole o texto ou preencha as questões feitas.'); return; }
+  const m = detectSessionMeta(v.raw);
+  if (!m.subj && sessOpts.subj) { m.subj = sessOpts.subj; if (m.subj !== 'Específicos') m.cargo = 'ambos'; }
+  sessMeta = m;
+  const hasQ = v.n > 0 || v.parsed.questions.length > 0;
+  const sel = 'padding:6px 10px;font-size:12.5px;';
+  const subjSel = `<select class="select-box" id="sfSubj2" style="${sel}" onchange="sessMetaSubj(this.value)"><option value="">— escolha —</option>${SUBJS.map(s => `<option ${s === m.subj ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+  const cargoSel = `<select class="select-box" id="sfCargo2" style="${sel}"><option value="">— escolha —</option><option value="ambos" ${m.cargo === 'ambos' ? 'selected' : ''}>Ambos os cargos</option><option value="adm" ${m.cargo === 'adm' ? 'selected' : ''}>Só Agente Administrativo</option><option value="sup" ${m.cargo === 'sup' ? 'selected' : ''}>Só Agente de Suporte Técnico</option></select>`;
+  const warn = [];
+  if (!m.subj) warn.push('Não identifiquei a <strong>matéria</strong> pelo texto. Escolha abaixo.');
+  if (!m.cargo) warn.push('Não identifiquei se é conteúdo de <strong>ambos os cargos</strong> ou de um cargo só. Escolha abaixo.');
+  const s2 = document.getElementById('sfStep2');
+  s2.innerHTML = `
+    <h3 style="font-size:18px;margin-bottom:10px;">${hasQ ? 'São questões reais?' : 'Salvar'}</h3>
+    ${hasQ ? `<p style="font-size:13px;margin-bottom:12px;"><strong>${v.a}/${v.n}</strong> questões${v.parsed.questions.length ? ` · ${v.parsed.questions.length} no texto (${v.parsed.questions.filter(q => q.wrong).length} erradas)` : ''}. <span style="color:var(--text-muted);">Reais = de provas anteriores / da banca. Só elas contam na <strong>nota prevista</strong>; se não forem, tudo é salvo do mesmo jeito, só fica fora da nota.</span></p>` : ''}
+    ${warn.length ? `<div style="padding:9px 12px;border-radius:10px;background:var(--warning-bg, #FEF3C7);color:#92400E;font-size:12.5px;margin-bottom:10px;">⚠ ${warn.join('<br>⚠ ')}</div>` : ''}
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;font-size:12.5px;margin-bottom:14px;">
+      <span style="font-weight:600;">Matéria</span><div>${subjSel}</div>
+      <span style="font-weight:600;">Assunto</span><div>${m.topic ? escHtml(m.topic.name) : '<span style="color:var(--text-muted);">não identificado (fica só a matéria)</span>'}</div>
+      <span style="font-weight:600;">Cargo</span><div>${cargoSel}</div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="document.getElementById('sfStep2').style.display='none';document.getElementById('sfStep1').style.display='';">Voltar</button>
+      ${hasQ ? `<button class="btn btn-soft" onclick="saveSessionForm(false)">Não, salvar fora da nota</button><button class="btn btn-primary" onclick="saveSessionForm(true)">Sim, são reais</button>`
+             : `<button class="btn btn-primary" onclick="saveSessionForm(false)">Salvar</button>`}
+    </div>`;
+  document.getElementById('sfStep1').style.display = 'none'; s2.style.display = '';
+}
+function sessMetaSubj(s) { const c = document.getElementById('sfCargo2'); if (c && (s === 'Português' || s === 'Matemática')) c.value = 'ambos'; if (sessMeta && sessMeta.topic && sessMeta.topic.subj !== s) sessMeta.topic = null; }
+
+
 
 /* Lê o texto colado: contagem de questões/acertos, pontos de atenção e questões (com alternativas, gabarito, o que marquei) */
 function parseSessionText(raw) {
@@ -2495,6 +2771,7 @@ function parseSessionText(raw) {
   else {
     if ((m = t.match(/(\d+)\s*quest(?:õ|o)es/))) res.n = +m[1];
     else if ((m = t.match(/quest(?:õ|o)es\s*(?:feitas|resolvidas)?\s*:\s*(\d+)/))) res.n = +m[1];
+    else if ((m = t.match(/\b(?:fiz|resolvi|feitas?)\s*:?\s*(\d+)/))) res.n = +m[1];
     if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*acertos?/))) res.a = +m[1];
     else if (res.n != null && ((m = t.match(/err(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*erros?\b/)))) res.a = Math.max(0, res.n - (+m[1]));
   }
@@ -2600,29 +2877,20 @@ function sessParseNow() {
   if (window.lucide) lucide.createIcons();
 }
 
-function saveSessionForm() {
-  const date = document.getElementById('sfDate').value || getTodayISO();
-  const subj = document.getElementById('sfSubj').value || 'Português';
-  const topicIn = (document.getElementById('sfTopic').value || '').trim();
-  const topicObj = getTopics().find(t => t.subj === subj && t.name.toLowerCase() === topicIn.toLowerCase());
-  const tid = topicObj ? topicObj.id : '';
-  const topic = topicObj ? topicObj.name : (topicIn || subj);
-  const min = Math.max(0, Number(document.getElementById('sfH').value) || 0) * 60 + Math.max(0, Number(document.getElementById('sfM').value) || 0);
-  const n = Math.max(0, Math.round(Number(document.getElementById('sfN').value) || 0));
-  const a = Math.max(0, Math.round(Number(document.getElementById('sfA').value) || 0));
-  const type = document.getElementById('sfType').value || 'real';
-  const raw = document.getElementById('sfPaste').value || '';
-  if (raw.trim() && !sessParsed) sessParsed = parseSessionText(raw);
-  const parsed = sessParsed || { points: [], questions: [] };
-  if (a > n) { showToast('Acertos não podem ser maiores que questões feitas.'); return; }
-  if (!min && !n && !parsed.points.length && !parsed.questions.length) { showToast('Preencha o tempo, as questões ou cole um texto.'); return; }
-
+function saveSessionForm(isReal) {
+  const v = sessReadInputs(), parsed = v.parsed, date = v.date, n = v.n, a = v.a;
+  const subj = document.getElementById('sfSubj2').value, cargo = document.getElementById('sfCargo2').value;
+  if (!subj) { showToast('Escolha a matéria.'); return; }
+  if (!cargo) { showToast('Escolha se é de ambos os cargos ou de um só.'); return; }
+  const topicObj = sessMeta && sessMeta.topic && sessMeta.topic.subj === subj ? sessMeta.topic : null;
+  const tid = topicObj ? topicObj.id : '', topic = topicObj ? topicObj.name : subj;
+  const type = isReal ? 'real' : 'treino';
   const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
   const sid = 'ss' + Date.now();
-  if (min > 0 || n > 0) state.customSessions.unshift({ id: sid, date, subj, topic, tid, min, exam, n, a, qType: type });
-  if (n > 0) state.qLog.push({ id: sid, d: date, subj, n, a, real: type === 'real', type, src: 'sessao' });
-  if (type === 'simulado' && n > 0) state.customSims.unshift({ id: 'sim_' + sid, name: topicIn || ('Simulado de ' + subj), banca: 'Registrado na sessão', exam, cargo: 'Ambos', date, n, ac: a, min: min || null, by: { [subj]: [a, n] }, type: 'Simulado' });
-
+  if (n > 0) {
+    state.customSessions.unshift({ id: sid, date, subj, topic, tid, min: 0, exam, n, a, qType: type, cargo });
+    state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid, cargo, n, a, real: !!isReal, type, src: 'sessao', exam });
+  }
   parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, d: date, subj, topic, tid, txt: p }));
 
   let wrongN = 0;
@@ -2633,7 +2901,7 @@ function saveSessionForm() {
     const expFull = [gabTxt, pq.exp].filter(Boolean).join(' · ') || 'Resposta não informada no texto colado.';
     state.customQuestions.unshift({ id: qid, subj, topic, tid, banca: 'Sessão ' + fmtDateBR(date), ano: Number(date.slice(0, 4)), lv: 'M',
       q: pq.q, opts: selfCheck ? (pq.opts.length >= 2 ? pq.opts.map((o, k) => String.fromCharCode(65 + k) + ') ' + o) : []) : pq.opts,
-      ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: type === 'real' });
+      ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: !!isReal });
     if (selfCheck && pq.opts.length >= 2) { const cq = state.customQuestions[0]; cq.q = cq.q + '\n\n' + cq.opts.join('\n'); cq.opts = []; }
     if (pq.wrong) {
       wrongN++;
@@ -2644,13 +2912,11 @@ function saveSessionForm() {
   });
   if (wrongN) scheduleErrorReviews(subj, topic, tid);
 
-  if (sessFromTimer) resetTimer();
-  state.lastQType = type;
-  sessParsed = null;
+  sessParsed = null; sessMeta = null;
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
-  const bits = [];
-  if (min) bits.push(fmtHM(min)); if (n) bits.push(`${a}/${n} questões${type === 'real' ? ' reais' : ''}`);
+  const bits = [subj + (topicObj ? ' · ' + topic : '')];
+  if (n) bits.push(`${a}/${n} questões${isReal ? ' reais' : ' (fora da nota)'}`);
   if (parsed.points.length) bits.push(parsed.points.length + ' pontos de atenção');
   if (parsed.questions.length) bits.push(`${parsed.questions.length} questões no banco (${wrongN} no caderno de erros)`);
   showToast('Sessão salva: ' + bits.join(' · '));
@@ -2690,11 +2956,25 @@ function renderSelfCheckBlock(q) {
   return `<div style="padding:13px 15px;border-radius:12px;background:var(--surface-2);font-size:13px;margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp || '—'}</div>
     <div style="display:flex;gap:8px;"><button class="btn btn-success" onclick="submitSolverAnswer(0)">Acertei</button><button class="btn btn-danger" onclick="submitSolverAnswer(1)">Errei</button></div>`;
 }
+let _lastDeletedPA = null;
+function deleteAttentionPoint(id) {
+  const mine = (state.attentionPoints || []).find(x => x.id === id);
+  if (mine) { const idx = state.attentionPoints.indexOf(mine); state.attentionPoints.splice(idx, 1); _lastDeletedPA = { kind: 'mine', item: mine, idx }; }
+  else { state.hiddenPA = state.hiddenPA || {}; state.hiddenPA[id] = 1; _lastDeletedPA = { kind: 'old', id }; }
+  saveState(); renderAttentionPoints();
+  showToastAction('Ponto de atenção excluído.', 'Desfazer', undoDeleteAttentionPoint);
+}
+function undoDeleteAttentionPoint() {
+  const u = _lastDeletedPA; if (!u) return; _lastDeletedPA = null;
+  if (u.kind === 'mine') state.attentionPoints.splice(Math.min(u.idx, state.attentionPoints.length), 0, u.item); else delete state.hiddenPA[u.id];
+  saveState(); renderAttentionPoints(); showToast('Ponto de atenção restaurado.');
+}
 function renderAttentionPoints() {
   const box = document.getElementById('attnBox'); if (!box) return;
   const mine = state.attentionPoints || [];
   const old = (REAL.paSamples || []).map(p => ({ id: p.id, d: p.d, subj: (getTopicById(p.tid) || {}).subj || '', topic: (getTopicById(p.tid) || {}).name || '', txt: p.txt, old: true }));
-  const all = [...mine, ...old];
+  const hid = state.hiddenPA || {};
+  const all = [...mine, ...old].filter(p => !hid[p.id]);
   if (!all.length) { box.innerHTML = ''; return; }
   const showAll = !!window._attnAll;
   box.innerHTML = `<div class="card" style="padding:15px;">
@@ -2705,76 +2985,168 @@ function renderAttentionPoints() {
         <span class="tabular" style="color:var(--text-soft);white-space:nowrap;">${fmtDateBR(p.d)}</span>
         ${p.subj ? `<span class="badge primary">${escHtml(p.subj)}</span>` : ''}
         <span style="flex:1;">${p.topic ? `<strong>${escHtml(p.topic)}:</strong> ` : ''}${escHtml(p.txt)}</span>
-        ${p.old ? '' : `<button class="btn btn-outline btn-sm" style="padding:1px 7px;" title="Apagar" onclick="state.attentionPoints=state.attentionPoints.filter(x=>x.id!=='${p.id}');saveState();renderAttentionPoints();">✕</button>`}
+        <button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;white-space:nowrap;" title="Já estudei — excluir este ponto" onclick="deleteAttentionPoint('${p.id}')">✓ Estudei · excluir</button>
       </div>`).join('')}</div></div>`;
   if (window.lucide) lucide.createIcons();
 }
 
-/* ==================== NOTA PREVISTA (calculada só com questões reais) ==================== */
-const NOTA_DEFAULT = { windowDays: 14, bancoReal: true, w: {
-  a: { 'Português': 10, 'Matemática': 10, 'Específicos': 15, 'Informática': 5 },
-  s: { 'Português': 10, 'Matemática': 10, 'Específicos': 15, 'Informática': 5 } } };
+/* ==================== NOTA PREVISTA (edital SETEC: 40 questões, 100 pontos) ====================
+   Conta só questões REAIS registradas a partir do início (sinceTs). Informática entra em Específicos.
+   Grupo sem nenhuma questão real ainda = 25% (chute). */
+const NOTA_GROUPS = ['Português', 'Matemática', 'Específicos'];
+const NOTA_START_TS = new Date(2026, 11, 9, 0, 0, 0).getTime(); // 09/12/2026 00:00 (horário local)
+const NOTA_DEFAULT = { v: 2, windowDays: 14, bancoReal: true, chute: 0.25, sinceTs: NOTA_START_TS, w: { 'Português': 10, 'Matemática': 10, 'Específicos': 20 } };
+function notaGroup(subj) { return subj === 'Informática' ? 'Específicos' : subj; }
+/* Cargos: Português/Matemática e específicos "Ambos" contam nas duas notas; específicos "Só ADM"/"Só Suporte" só na do cargo */
+const NOTA_CARGOS = [['adm', 'Agente Administrativo', 'Adm'], ['sup', 'Agente de Suporte Técnico', 'Suporte']];
+function normCargo(c) { const s = String(c || '').toLowerCase(); if (/adm/.test(s)) return 'adm'; if (/sup/.test(s)) return 'sup'; return 'ambos'; }
+function topicCargo(tid) { if (!tid) return 'ambos'; const t = getTopics().find(x => x.id === tid); return t ? normCargo(t.cargo) : 'ambos'; }
+function entryFitsCargo(e, cargo) { const c = e.cargo || 'ambos'; return c === 'ambos' || c === cargo; }
 function getNotaCfg() {
   const c = state.notaCfg;
-  if (!c || !c.w || !c.w.a || !c.w.s) return JSON.parse(JSON.stringify(NOTA_DEFAULT));
+  if (!c || c.v !== 2 || !c.w) return JSON.parse(JSON.stringify(NOTA_DEFAULT));
   return c;
 }
+function entryTs(e) { return Number(e.ts) || new Date((e.d || '1970-01-01') + 'T12:00:00').getTime(); }
 function isBankReal(q) { const id = String(q.id); return !!getNotaCfg().bancoReal && !q.selfCheck && !/^(errq_|sq_|auto_)/.test(id) && !(state.customQuestions || []).some(x => x.id === id) && !getErrorsForQid(id).length; }
 function logBankAnswer(q, ok) {
   state.qLog = state.qLog || [];
-  const d = getTodayISO(), real = isBankReal(q);
-  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real);
-  if (!e) { e = { id: 'qb_' + d + '_' + q.subj + '_' + (real ? 'r' : 't'), d, subj: q.subj, n: 0, a: 0, real, src: 'banco' }; state.qLog.push(e); }
+  const d = getTodayISO(), real = isBankReal(q), since = getNotaCfg().sinceTs || 0, cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid);
+  const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.exam || 'SETEC') === exam && entryTs(x) >= since);
+  if (!e) { e = { id: 'qb_' + Date.now(), d, ts: Date.now(), subj: q.subj, tid: '', cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
 }
-function getRealQLog() { return (state.qLog || []).filter(e => e.real && e.n > 0); }
-function fallbackSubjAcc(s) { const v = (REAL.subjQ || {})[s]; return v && v[1] ? v[0] / v[1] : 0.7; }
-function computeNota(dayISO) {
+/* Recupera as questões do banco respondidas em 09/12/2026 num aparelho com versão antiga (que não registrava o dia). Fora da nota. */
+function migrateBankLog() {
+  state.qLog = state.qLog || [];
+  if (state.migBankLog1 || state.qLog.some(e => e.src === 'banco')) { state.migBankLog1 = true; return false; }
+  if (!Object.keys(state.solvedQIds || {}).length) return false;
+  const qm = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
+  const agg = {};
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
+    const q = qm[id]; if (!q || /^(errq_|sq_)/.test(id)) return;
+    const cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid), k = q.subj + '|' + cargo;
+    const e = agg[k] || (agg[k] = { id: 'qb_bf1209_' + q.subj + '_' + cargo, d: '2026-12-09', ts: NOTA_START_TS - 1, subj: q.subj, tid: '', cargo, n: 0, a: 0, real: false, src: 'banco', backfill: true });
+    e.n++; if (v === 'ok') e.a++;
+  });
+  Object.values(agg).forEach(e => { if (!state.qLog.some(x => x.id === e.id)) state.qLog.push(e); });
+  state.migBankLog1 = true;
+  return Object.keys(agg).length > 0;
+}
+function getRealQLog() { const since = getNotaCfg().sinceTs || 0; return (state.qLog || []).filter(e => e.real && e.n > 0 && entryTs(e) >= since && isSetecEntry(e)); }
+function computeNota(dayISO, cargo) {
   const cfg = getNotaCfg();
-  const log = getRealQLog().filter(e => e.d <= dayISO);
-  if (!log.length) return null;
+  const all = getRealQLog().filter(e => e.d <= dayISO);
+  if (!all.length) return null;
+  const log = cargo ? all.filter(e => entryFitsCargo(e, cargo)) : all;
   const from = new Date(dayISO + 'T12:00:00'); from.setDate(from.getDate() - ((Number(cfg.windowDays) || 14) - 1));
   const fromISO = getTodayISO(from);
-  const acc = {};
-  SUBJS.forEach(s => {
-    const sum = arr => arr.reduce((o, e) => ({ n: o.n + e.n, a: o.a + e.a }), { n: 0, a: 0 });
-    let r = sum(log.filter(e => e.subj === s && e.d >= fromISO));
-    if (r.n < 5) r = sum(log.filter(e => e.subj === s));
-    acc[s] = r.n ? r.a / r.n : null;
+  const sum = arr => arr.reduce((o, e) => ({ n: o.n + e.n, a: o.a + e.a }), { n: 0, a: 0 });
+  const groups = {}; let W = 0, S = 0;
+  NOTA_GROUPS.forEach(g => {
+    let r = sum(log.filter(e => notaGroup(e.subj) === g && e.d >= fromISO));
+    if (r.n < 5) r = sum(log.filter(e => notaGroup(e.subj) === g));
+    const p = r.n ? r.a / r.n : (Number(cfg.chute) || 0.25);
+    const w = Number(cfg.w[g]) || 0;
+    groups[g] = { p, n: r.n, w, chute: !r.n };
+    W += w; S += w * p;
   });
-  const out = { nReal: log.filter(e => e.d >= fromISO).reduce((x, e) => x + e.n, 0), ok: 1, calc: true };
-  ['a', 's'].forEach(k => {
-    let W = 0, S = 0;
-    SUBJS.forEach(s => { const w = Number(cfg.w[k][s]) || 0; if (!w) return; W += w; S += w * (acc[s] != null ? acc[s] : fallbackSubjAcc(s)); });
-    out[k] = W ? +(S / W * 100).toFixed(1) : null;
-  });
-  return out;
+  const nota = W ? +(S / W * 100).toFixed(1) : null;
+  const acertosPrev = +(S).toFixed(1);
+  return { nota, acertos: acertosPrev, total: W, groups, nReal: log.filter(e => e.d >= fromISO).reduce((x, e) => x + e.n, 0) };
 }
+function computeNotas(dayISO) { const adm = computeNota(dayISO, 'adm'), sup = computeNota(dayISO, 'sup'); return (adm || sup) ? { adm, sup } : null; }
 function getNotaHistory() {
-  const h = Object.assign({}, REAL.nh || {});
-  [...new Set(getRealQLog().map(e => e.d))].forEach(d => { const v = computeNota(d); if (v) h[d] = v; });
-  return Object.fromEntries(Object.entries(h).sort());
+  const h = {};
+  [...new Set(getRealQLog().map(e => e.d))].sort().forEach(d => { const v = computeNotas(d); if (v) h[d] = v; });
+  return h;
 }
+function fmtNota(v) { return v == null ? '—' : String(v).replace('.', ','); }
 function renderNotaCfg() {
   const box = document.getElementById('notaCfgCard'); if (!box) return;
   const c = getNotaCfg();
-  const inp = (k, s) => `<input class="input tabular" type="number" min="0" max="80" value="${c.w[k][s]}" style="width:64px;padding:5px 8px;" onchange="setNotaWeight('${k}','${s}',this.value)" />`;
+  const tn = computeNotas(getTodayISO()) || {}; const today = tn.adm || tn.sup;
   const realN = getRealQLog().reduce((x, e) => x + e.n, 0);
-  const today = computeNota(getTodayISO());
-  box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista (só questões reais)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais registradas</span></div>
-    <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">A nota de cada cargo = seu % de acerto em <strong>questões reais</strong> de cada matéria (últimos ${c.windowDays} dias), pesado pelo nº de questões da matéria na prova. Matéria sem questões reais ainda usa seu % geral do histórico. <strong>Confira os pesos no edital.</strong></p>
-    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Matéria</th><th>Agente Administrativo</th><th>Agente de Suporte Técnico</th></tr></thead>
-      <tbody>${SUBJS.map(s => `<tr><td><strong>${s}</strong></td><td>${inp('a', s)}</td><td>${inp('s', s)}</td></tr>`).join('')}
-      <tr><td>Total de questões</td><td class="tabular">${SUBJS.reduce((x, s) => x + (Number(c.w.a[s]) || 0), 0)}</td><td class="tabular">${SUBJS.reduce((x, s) => x + (Number(c.w.s[s]) || 0), 0)}</td></tr></tbody></table></div>
+  const total = NOTA_GROUPS.reduce((x, g) => x + (Number(c.w[g]) || 0), 0);
+  const sinceTxt = new Date(c.sinceTs || NOTA_START_TS).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista (só questões reais)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais desde ${sinceTxt}</span></div>
+    <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Prova de ${total} questões valendo 100 pontos (${(100 / (total || 1)).toFixed(1).replace('.', ',')} pts cada). Uma nota para cada cargo. Nota = seu % de acerto em <strong>questões reais</strong> de cada grupo (últimos ${c.windowDays} dias), pesado pelo nº de questões do grupo. Português, Matemática e os específicos de <em>ambos</em> contam nas duas; específicos <em>só ADM</em> ou <em>só Suporte</em> contam só na nota daquele cargo. <strong>Informática conta dentro de Específicos.</strong> Grupo ainda sem questões reais entra como <strong>25% (chute)</strong>.</p>
+    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Grupo</th><th>Questões na prova</th>${NOTA_CARGOS.map(([k, , s]) => `<th>Acerto ${s}</th>`).join('')}</tr></thead>
+      <tbody>${NOTA_GROUPS.map(g => `<tr><td><strong>${g}</strong></td>
+        <td><input class="input tabular" type="number" min="0" max="80" value="${c.w[g]}" style="width:64px;padding:5px 8px;" onchange="setNotaWeight('${g}',this.value)" /></td>
+        ${NOTA_CARGOS.map(([k]) => { const r = tn[k] && tn[k].groups[g]; return `<td class="tabular">${!r || r.chute ? '<span class="badge warn">25% (chute)</span>' : `${Math.round(r.p * 100)}% <span style="color:var(--text-muted);font-size:11px;">(${r.n} q)</span>`}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">${NOTA_CARGOS.map(([k, l]) => `<span class="badge primary" style="font-size:13px;">${l}: ${tn[k] ? fmtNota(tn[k].nota) + ' / 100' : '—'}</span>`).join('')}</div>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12.5px;">
       <label style="display:flex;align-items:center;gap:6px;">Janela: <input class="input tabular" type="number" min="3" max="90" value="${c.windowDays}" style="width:64px;padding:5px 8px;" onchange="setNotaOpt('windowDays',Math.max(3,Number(this.value)||14))" /> dias</label>
       <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" ${c.bancoReal ? 'checked' : ''} onchange="setNotaOpt('bancoReal',this.checked)" />Questões do banco do app contam como reais</label>
-      ${today ? `<span class="badge primary">Hoje: Adm ${String(today.a).replace('.', ',')} · Suporte ${String(today.s).replace('.', ',')}</span>` : ''}
+      <button class="btn btn-outline btn-sm" onclick="if(confirm('Zerar a nota prevista e contar só as questões reais registradas a partir de agora?')){setNotaOpt('sinceTs',Date.now());showToast('Nota prevista zerada: conta a partir de agora.');}">Zerar (contar a partir de agora)</button>
     </div>`;
   if (window.lucide) lucide.createIcons();
 }
-function setNotaWeight(k, s, v) { const c = getNotaCfg(); c.w[k][s] = Math.max(0, Number(v) || 0); state.notaCfg = c; saveState(); renderNotaCfg(); }
+function setNotaWeight(g, v) { const c = getNotaCfg(); c.w[g] = Math.max(0, Number(v) || 0); state.notaCfg = c; saveState(); renderNotaCfg(); }
 function setNotaOpt(k, v) { const c = getNotaCfg(); c[k] = v; state.notaCfg = c; saveState(); renderNotaCfg(); }
+/* Gráfico de nota (linha única 0–100, meta 90, corte 50) */
+function buildNotaChart(canvasId, chartKey, lastN) {
+  const el = document.getElementById(canvasId); if (!el) return;
+  destroyChart(chartKey);
+  const txt = getCss('--text-muted'), grid = getCss('--border'), c1 = getCss('--chart-1');
+  let nh = Object.entries(getNotaHistory()); if (lastN) nh = nh.slice(-lastN);
+  const box = el.parentElement;
+  let empty = box.querySelector('.nota-empty');
+  if (!nh.length) {
+    el.style.display = 'none';
+    if (!empty) { empty = document.createElement('div'); empty.className = 'nota-empty'; empty.style.cssText = 'height:100%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12.5px;color:var(--text-muted);padding:10px;'; box.appendChild(empty); }
+    empty.innerHTML = '<div>Ainda sem questões reais desde 09/12.<br>Resolva questões no banco ou registre uma sessão e responda <strong>“Sim, são reais”</strong> para a nota começar.</div>';
+    return;
+  }
+  el.style.display = ''; if (empty) empty.remove();
+  const lbls = nh.map(([d]) => d.slice(5).split('-').reverse().join('/'));
+  charts[chartKey] = new Chart(el, { type: 'line',
+    data: { labels: lbls, datasets: [
+      { label: 'Adm', data: nh.map(([, v]) => v.adm ? v.adm.nota : null), borderColor: '#E25C7A', backgroundColor: '#E25C7A', tension: 0.3, pointRadius: 3, borderWidth: 2.5, spanGaps: true, lastOnly: true, labelFmt: v => fmtNota(v) },
+      { label: 'Suporte', data: nh.map(([, v]) => v.sup ? v.sup.nota : null), borderColor: '#3B82F6', backgroundColor: '#3B82F6', tension: 0.3, pointRadius: 3, borderWidth: 2.5, spanGaps: true, lastOnly: true, labelFmt: v => fmtNota(v) },
+      { label: 'Meta 90', data: lbls.map(() => 90), borderColor: '#16A34A', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, noLabels: true },
+      { label: 'Corte 50', data: lbls.map(() => 50), borderColor: '#DC2626', borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5, noLabels: true } ] },
+    plugins: [VALUE_LABELS],
+    options: { responsive: true, maintainAspectRatio: false, layout: { padding: { top: 16, right: 14 } }, plugins: { legend: { position: 'bottom', labels: { color: txt, boxWidth: 12 } }, valueLabels: { color: txt },
+      tooltip: { callbacks: { afterLabel: ctx => { const v = nh[ctx.dataIndex][1][ctx.datasetIndex === 0 ? 'adm' : 'sup']; return ctx.datasetIndex < 2 && v ? `${v.nReal} questões reais na janela` : ''; } } } },
+      scales: { x: { grid: { display: false }, ticks: { color: txt, maxRotation: 0, autoSkip: true } }, y: { min: 0, max: 100, grid: { color: grid }, ticks: { color: txt, stepSize: 25 } } } } });
+}
+/* Questões novas (sessões + banco) por dia e por matéria, para os gráficos */
+function getNewQByDay() { const m = {}; (state.qLog || []).filter(isSetecEntry).forEach(e => { const v = m[e.d] || (m[e.d] = [0, 0]); v[0] += e.a; v[1] += e.n; }); return m; }
+function renderTodayQ() {
+  const el = document.getElementById('heroTodayQ'); if (!el) return;
+  const v = getCombinedDayQ()[getTodayISO()] || [0, 0], a = v[0], n = v[1];
+  if (!n) { el.innerHTML = '<span style="color:var(--text-muted);">Questões hoje: 0</span>'; return; }
+  const pa = Math.round(a / n * 100);
+  el.innerHTML = '<strong class="tabular">' + n + ' questões hoje</strong>'
+    + '<span style="color:var(--success);font-weight:600;" class="tabular">' + a + ' certas</span>'
+    + '<span style="color:var(--danger);font-weight:600;" class="tabular">' + (n - a) + ' erradas</span>'
+    + '<span class="badge ' + (pa >= 80 ? 'success' : (pa >= 60 ? 'warn' : 'danger')) + ' tabular">' + pa + '% de acerto</span>';
+}
+function getCombinedDayQ() {
+  const m = {}; Object.entries(REAL.dayQ || {}).forEach(([d, v]) => { m[d] = [v[0], v[1]]; });
+  Object.entries(getNewQByDay()).forEach(([d, v]) => { const x = m[d] || (m[d] = [0, 0]); x[0] += v[0]; x[1] += v[1]; });
+  return m;
+}
+function getCombinedSubjQ() {
+  const m = {}; Object.entries(REAL.subjQ || {}).forEach(([s, v]) => { m[s] = [v[0], v[1]]; });
+  (state.qLog || []).forEach(e => { const x = m[e.subj] || (m[e.subj] = [0, 0]); x[0] += e.a; x[1] += e.n; });
+  return m;
+}
+/* Mapa de constância: cores fixas (independem do tema) */
+const HM_LEVELS = [[0, '#E5484D', 'Não estudou'], [1, '#F97316', 'até 2h'], [120, '#FACC15', '2–4h'], [240, '#86EFAC', '4–6h'], [360, '#16A34A', '6h+ (meta)']];
+function hmColor(min) { let c = HM_LEVELS[0][1]; HM_LEVELS.forEach(([t, col]) => { if (min >= t) c = col; }); return c; }
+
+function getTopicsWithNewStats() {
+  const add = {}; const g = id => add[id] || (add[id] = { min: 0, qF: 0, qA: 0 });
+  (state.customSessions || []).forEach(s => { if (s.tid) g(s.tid).min += Number(s.min) || 0; });
+  (state.qLog || []).forEach(e => { if (e.tid && e.src === 'sessao') { g(e.tid).qF += e.n; g(e.tid).qA += e.a; } });
+  const qmap = {}; getAllQuestions().forEach(q => { qmap[q.id] = q; });
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => { const q = qmap[id]; if (q && q.tid) { g(q.tid).qF++; if (v === 'ok') g(q.tid).qA++; } });
+  return getTopics().map(t => { const x = add[t.id]; return x ? Object.assign({}, t, { min: (t.min || 0) + x.min, qF: (t.qF || 0) + x.qF, qA: (t.qA || 0) + x.qA }) : t; });
+}
 
 /* ==================== NÚMEROS AO VIVO (calculados a partir dos dados) ==================== */
 function fmtPct(v) { return (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + '%'; }
@@ -2794,7 +3166,7 @@ function getStudyStreak() {
 }
 function getExamDate(id) { const e = (state.exams || []).find(x => x.id === id); return (e && e.date) || (id === 'CETESB' ? '2027-04-18' : '2027-01-17'); }
 function fmtShortDateBR(ymd) { const p = (ymd || '').split('-'); if (p.length !== 3) return ymd || ''; return `${Number(p[2])} ${PT_MONTHS[Number(p[1]) - 1].slice(0, 3)} ${p[0]}`; }
-function getWeekStartISO() { const d = new Date(); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return getTodayISO(d); }
+function getWeekStartISO(dt) { const d = dt ? new Date(dt) : new Date(); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return getTodayISO(d); }
 function renderWeeklyGoal() {
   const box = document.getElementById('hojeWeekGoal'); if (!box) return;
   const dayMap = getCombinedDayMin(), start = getWeekStartISO();
@@ -2833,7 +3205,7 @@ function renderHomeLiveNumbers(isC) {
   const avg = valid.length ? valid.reduce((a, s) => a + s.ac / s.n * 100, 0) / valid.length : 0;
   set('hojeSimTot', fmtInt(sims.length)); set('hojeSimAvg', valid.length ? fmtPct(avg) : '—');
   const sb = document.getElementById('hojeSimBar'); if (sb) sb.style.width = avg.toFixed(1) + '%';
-  { const nhAll = getNotaHistory(), last = Object.values(nhAll).pop(); set('hojeEvoDays', last && last.calc ? `Adm ${String(last.a).replace('.', ',')} · Sup ${String(last.s).replace('.', ',')}` : Object.keys(nhAll).length + ' dias'); }
+  { const tn = computeNotas(getTodayISO()); set('hojeEvoDays', tn ? 'Adm ' + fmtNota(tn.adm && tn.adm.nota) + ' · Sup ' + fmtNota(tn.sup && tn.sup.nota) : 'sem questões reais ainda'); }
   const streak = getStudyStreak();
   const sbd = document.getElementById('heroStreakBadge');
   if (sbd) sbd.innerHTML = '<i data-lucide="flame" style="width:11px;height:11px;"></i>' + streak + 'd';
@@ -2863,6 +3235,7 @@ function renderHome() {
   document.getElementById('heroPlanPct').textContent = pp+'%';
   document.getElementById('heroDonutArc').setAttribute('stroke-dashoffset', String(194.8*(1-pp/100)));
   document.getElementById('heroTodayHours').textContent = fmtHM(todayMin);
+  renderTodayQ();
   document.getElementById('heroGoalBar').style.width = goalPct+'%';
   document.getElementById('heroGoalPct').textContent = goalPct+'%';
   const qs = renderHomeLiveNumbers(isC);
@@ -2907,19 +3280,175 @@ function buildHomeCharts() {
   document.getElementById('hojeWeekTotal').textContent = fmtHM(rawMinTotal);
   destroyChart('homeWeek');
   const cw=document.getElementById('chartHomeWeek');
-  if(cw) charts.homeWeek=new Chart(cw,{type:'bar',data:{labels:days.map(getWeekdayShortBR),datasets:[{data:vals,backgroundColor:days.map((_,i)=>i===6?c1:c2),borderRadius:8,barPercentage:0.6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'h'},beginAtZero:true}}}});
-  const nh=Object.entries(getNotaHistory()).slice(-10); destroyChart('homeEvo');
-  const ce=document.getElementById('chartHomeEvo');
-  if(ce) charts.homeEvo=new Chart(ce,{type:'line',data:{labels:nh.map(([d])=>d.slice(5).split('-').reverse().join('/')),datasets:[{label:'Adm',data:nh.map(([,v])=>v.a),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.35},{label:'Suporte',data:nh.map(([,v])=>v.s),borderColor:c3,tension:0.35}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:txt,boxWidth:10,font:{size:11}}}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'%'},min:40,max:100}}}});
+  if(cw) charts.homeWeek=new Chart(cw,{type:'bar',data:{labels:days.map(getWeekdayShortBR),datasets:[{data:vals,backgroundColor:days.map(d=>(dayMap[d]||0)>=360?'#16A34A':c1),borderRadius:8,barPercentage:0.6,labelFmt:v=>fmtHShort(Math.round(v*60))},{type:'line',data:days.map(()=>6),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:16}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?'Meta: 6h':fmtHM(Math.round(ctx.raw*60))}}},scales:{x:{grid:{display:false},ticks:{color:txt,font:{size:11}}},y:{beginAtZero:true,grid:{color:grid},ticks:{color:txt,font:{size:11},callback:v=>v+'h'}}}}});
+  buildNotaChart('chartHomeEvo', 'homeEvo', 10);
 }
 
 let anaTab = 'geral';
 function setAnaTab(t, btn) { anaTab=t; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderAnalytics(); }
 let tempoPeriod = 'dia'; // dia | semana | mes
+function accColor(p) { return p >= 80 ? '#16A34A' : (p >= 60 ? '#F59E0B' : '#DC2626'); }
+/* Acerto por assunto SÓ em questões reais: respostas no banco (questões de prova) + sessões registradas como reais */
+function getRealTopicRows() {
+  const acc = {}; const g = tid => acc[tid] || (acc[tid] = { n: 0, a: 0 });
+  const qm = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
+  const custom = new Set((state.customQuestions || []).map(q => q.id));
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
+    const q = qm[id]; if (!q || !q.tid || q.selfCheck || custom.has(id) || /^(errq_|sq_|auto_)/.test(id)) return;
+    const x = g(q.tid); x.n++; if (v === 'ok') x.a++;
+  });
+  (state.qLog || []).forEach(e => { if (e.real && e.src === 'sessao' && e.tid && isSetecEntry(e)) { const x = g(e.tid); x.n += e.n; x.a += e.a; } });
+  return getTopicsWithNewStats().filter(t => acc[t.id] && acc[t.id].n > 0)
+    .map(t => ({ t, n: acc[t.id].n, a: acc[t.id].a, p: Math.round(acc[t.id].a / acc[t.id].n * 100), min: t.min || 0 }));
+}
+function redoErrorsOfTopic(i) {
+  const x = (window._errTop || [])[i]; if (!x) return;
+  if (ensureAllErrorQuestions()) saveState();
+  const idSet = new Set(getAllQuestions().map(q => q.id));
+  const qids = getAllErrors().filter(e => !e.rev && (e.topic || e.subj || 'Geral') === x.topic).map(e => errorQuestionId(e, idSet));
+  if (!qids.length) { showToast('Nenhum erro pendente nesse assunto.'); return; }
+  goView('questoes');
+  solverFilter = { subj:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds: qids, workoutLabel: `Refazendo erros: ${x.topic.slice(0, 30)} (${qids.length})` };
+  solverIdx = 0; solverCut = {}; solverAnswered = null;
+  if (typeof setQSubtab === 'function') { const b = document.querySelector('#qSubtabBar .tab-btn[data-qtab="resolver"]'); setQSubtab('resolver', b); } else renderQSubtab();
+  showToast(`Refazendo ${qids.length} erro(s) de ${x.topic.slice(0, 40)}`);
+}
 
+let subjHoursPeriod = 'tudo'; // hoje | semana | tudo
+const SUBJ3 = [['Português', '#E25C7A'], ['Matemática', '#3B82F6'], ['Específicos', '#F59E0B']];
+function fmtHShort(min) { min = Math.round(min || 0); const h = Math.floor(min / 60), m = min % 60; return h ? (m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`) : `${m}min`; }
+/* Escreve o valor em cima de cada barra/ponto (dataset.labelFmt formata; noLabels desliga) */
+const VALUE_LABELS = { id: 'valueLabels', afterDatasetsDraw(chart, args, opts) {
+  const ctx = chart.ctx; ctx.save(); ctx.font = '600 10.5px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  chart.data.datasets.forEach((ds, i) => {
+    if (ds.noLabels) return; const meta = chart.getDatasetMeta(i); if (meta.hidden) return;
+    ctx.fillStyle = opts.color || '#666';
+    let lastJ = -1; if (ds.lastOnly) ds.data.forEach((v, j) => { if (v != null) lastJ = j; });
+    meta.data.forEach((el, j) => { const v = ds.data[j]; if (v == null || (v === 0 && !ds.lastOnly) || (ds.lastOnly && j !== lastJ)) return; ctx.fillText(ds.labelFmt ? ds.labelFmt(v) : String(v), el.x, el.y - 4); });
+  });
+  ctx.restore(); } };
+function getSubjMinFor(period) {
+  let map;
+  if (period === 'tudo') map = getCombinedSubjMin();
+  else {
+    const from = period === 'hoje' ? getTodayISO() : getWeekStartISO();
+    map = {}; [...getEffRealSessions(), ...(state.customSessions || []).filter(isSetecEntry)].forEach(s => { if ((s.date || '') >= from) map[s.subj || 'Geral'] = (map[s.subj || 'Geral'] || 0) + (Number(s.min) || 0); });
+  }
+  const out = { 'Português': 0, 'Matemática': 0, 'Específicos': 0, outros: 0 };
+  Object.entries(map).forEach(([k, v]) => { const g = k === 'Informática' ? 'Específicos' : k; if (g in out && g !== 'outros') out[g] += v; else out.outros += v; });
+  return out;
+}
+function renderSubjHoursRows() {
+  const m = getSubjMinFor(subjHoursPeriod), total = SUBJ3.reduce((x, [s]) => x + m[s], 0) + m.outros, max = Math.max(1, ...SUBJ3.map(([s]) => m[s]));
+  if (!total) return '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:12.5px;">Nenhum tempo registrado neste período.</div>';
+  return SUBJ3.map(([s, col]) => `<div style="margin:10px 0 14px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;">
+        <span style="font-weight:700;font-size:13.5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-right:6px;"></span>${s}</span>
+        <span class="tabular"><strong style="font-size:17px;">${fmtHM(Math.round(m[s]))}</strong> <span style="color:var(--text-muted);font-size:12px;">· ${Math.round(m[s] / total * 100)}%</span></span>
+      </div>
+      <div style="height:12px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${(m[s] / max * 100).toFixed(1)}%;background:${col};border-radius:99px;"></div></div>
+    </div>`).join('')
+    + `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;"><span>Total${m.outros ? ` (inclui ${fmtHM(Math.round(m.outros))} sem matéria)` : ''} · Informática conta em Específicos</span><strong class="tabular" style="color:var(--text);white-space:nowrap;">${fmtHM(Math.round(total))}</strong></div>`;
+}
+function renderSubjAccRows() {
+  const sq = getCombinedSubjQ(), g = { 'Português': [0, 0], 'Matemática': [0, 0], 'Específicos': [0, 0] };
+  Object.entries(sq).forEach(([k, v]) => { const s = k === 'Informática' ? 'Específicos' : k; if (g[s]) { g[s][0] += v[0]; g[s][1] += v[1]; } });
+  const from = getLastNDaysISO(7)[0], rec = { 'Português': [0, 0], 'Matemática': [0, 0], 'Específicos': [0, 0] };
+  (state.qLog || []).filter(isSetecEntry).forEach(e => { const s = e.subj === 'Informática' ? 'Específicos' : e.subj; if (rec[s] && e.d >= from) { rec[s][0] += e.a; rec[s][1] += e.n; } });
+  const colr = p => p >= 80 ? '#16A34A' : (p >= 60 ? '#F59E0B' : '#DC2626');
+  return SUBJ3.map(([s, col]) => { const [a, n] = g[s], p = n ? Math.round(a / n * 100) : 0, [ra, rn] = rec[s], rp = rn ? Math.round(ra / rn * 100) : null;
+    return `<div style="margin:10px 0 14px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;gap:8px;">
+        <span style="font-weight:700;font-size:13.5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-right:6px;"></span>${s}</span>
+        <strong class="tabular" style="font-size:17px;color:${colr(p)};">${n ? p + '%' : '—'}</strong>
+      </div>
+      <div style="position:relative;height:12px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${p}%;background:${colr(p)};border-radius:99px;"></div><div title="Meta 90%" style="position:absolute;top:0;bottom:0;left:90%;width:2px;background:var(--text);opacity:.35;"></div></div>
+      <div class="tabular" style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-muted);margin-top:4px;"><span>${n.toLocaleString('pt-BR')} questões · ${a.toLocaleString('pt-BR')} certas · ${(n - a).toLocaleString('pt-BR')} erradas</span><span>${rp == null ? '' : `últimos 7 dias: <strong style="color:${colr(rp)};">${rp}%</strong> (${rn} q)`}</span></div>
+    </div>`; }).join('')
+    + '<div style="font-size:11.5px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;">Tracinho = meta de 90% · Informática conta em Específicos</div>';
+}
+
+
+/* ==================== EDITAR / EXCLUIR SESSÕES ====================
+   Sessões novas (state.customSessions) são alteradas direto.
+   Sessões do histórico (REAL.sessions) ganham um ajuste em state.sessionOverrides, e os totais por dia/matéria são corrigidos pela diferença. */
+function getEffRealSessions() {
+  const ov = state.sessionOverrides || {};
+  return (REAL.sessions || []).map(s => ov[s.id] ? Object.assign({}, s, ov[s.id], { _orig: s }) : s).filter(s => !s.deleted);
+}
+function applySessionOverrideDeltas(map, keyOf) {
+  const ov = state.sessionOverrides || {};
+  (REAL.sessions || []).forEach(s => {
+    const o = ov[s.id]; if (!o) return;
+    const k0 = keyOf(s); map[k0] = Math.max(0, (map[k0] || 0) - (Number(s.min) || 0));
+    if (!o.deleted) { const n = Object.assign({}, s, o), k1 = keyOf(n); map[k1] = (map[k1] || 0) + (Number(n.min) || 0); }
+  });
+  return map;
+}
+function getAllSessionsEff() {
+  return [...(state.customSessions || []), ...getEffRealSessions()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+function findSessionAny(id) {
+  const c = (state.customSessions || []).find(s => s.id === id); if (c) return { s: c, real: false };
+  const r = getEffRealSessions().find(s => s.id === id); return r ? { s: r, real: true } : null;
+}
+function openEditSessionModal(id) {
+  const f = findSessionAny(id); if (!f) { showToast('Sessão não encontrada.'); return; }
+  const s = f.s, min = Math.round(Number(s.min) || 0), subjOpts = SUBJS.includes(s.subj) ? SUBJS : [s.subj, ...SUBJS];
+  openModal(`
+    <h3 style="font-size:18px;margin-bottom:4px;">Editar sessão</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Ajuste o tempo líquido que você realmente estudou.</p>
+    <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="esSubj" style="margin-top:3px;">${subjOpts.map(x => `<option ${x === s.subj ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label style="font-size:12px;font-weight:600;">Data</label><input class="input" type="date" id="esDate" value="${s.date || getTodayISO()}" style="margin-top:3px;" /></div>
+    </div>
+    <label style="font-size:12px;font-weight:600;">Tempo estudado</label>
+    <div style="display:flex;gap:6px;margin:3px 0 6px;align-items:center;flex-wrap:wrap;">
+      <input class="input" type="number" min="0" max="16" id="esH" value="${Math.floor(min / 60)}" style="width:70px;" /><span style="font-size:12px;">h</span>
+      <input class="input" type="number" min="0" max="59" id="esM" value="${min % 60}" style="width:70px;" /><span style="font-size:12px;">min</span>
+      ${[-30, -15, -5, 5, 15, 30].map(d => `<button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" onclick="bumpEditSession(${d})">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
+    </div>
+    <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">Antes: <strong>${fmtHM(min)}</strong></div>
+    <div style="margin-bottom:12px;"><label style="font-size:12px;font-weight:600;">O que estudou</label><input class="input" id="esTopic" value="${escHtml(s.topic || '')}" style="margin-top:3px;" /></div>
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-outline" style="color:var(--danger);" onclick="if(confirm('Excluir esta sessão?')){deleteAnySession('${s.id}');closeModal();}">Excluir sessão</button>
+      <div style="display:flex;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveEditSession('${s.id}')">Salvar</button></div>
+    </div>`);
+}
+function bumpEditSession(d) {
+  const h = document.getElementById('esH'), m = document.getElementById('esM');
+  const t = Math.max(0, (Number(h.value) || 0) * 60 + (Number(m.value) || 0) + d);
+  h.value = Math.floor(t / 60); m.value = t % 60;
+}
+function refreshAfterSessionChange() {
+  renderHome(); if (currentView === 'hoje') buildHomeCharts();
+  if (currentView === 'sessoes') renderSessions();
+  if (currentView === 'desempenho') renderAnalytics();
+}
+function saveEditSession(id) {
+  const f = findSessionAny(id); if (!f) return;
+  const min = Math.max(0, (Number(document.getElementById('esH').value) || 0) * 60 + (Number(document.getElementById('esM').value) || 0));
+  if (min > 24 * 60) { showToast('Tempo maior que 24h — confira.'); return; }
+  const upd = { min, date: document.getElementById('esDate').value || f.s.date, subj: document.getElementById('esSubj').value, topic: (document.getElementById('esTopic').value || '').trim() || document.getElementById('esSubj').value };
+  if (f.real) { state.sessionOverrides = state.sessionOverrides || {}; state.sessionOverrides[id] = upd; }
+  else {
+    Object.assign(f.s, upd);
+    if (f.s.extId) { state.extImported = state.extImported || {}; state.extImported[f.s.extId] = Object.assign({}, state.extImported[f.s.extId], { edited: true }); }
+  }
+  saveState(); closeModal(); refreshAfterSessionChange();
+  showToast(`Sessão atualizada: ${fmtHM(min)}`);
+}
+function deleteAnySession(id) {
+  const f = findSessionAny(id); if (!f) return;
+  if (f.real) { state.sessionOverrides = state.sessionOverrides || {}; state.sessionOverrides[id] = { deleted: true }; saveState(); refreshAfterSessionChange(); showToast('Sessão excluída.'); }
+  else deleteCustomSession(id);
+}
+
+/* Tudo que for do CETESB fica fora dos números do SETEC (o padrão) */
+function isSetecEntry(x) { return ((x && x.exam) || 'SETEC') !== 'CETESB'; }
 function getCombinedDayMin() {
-  const map = Object.assign({}, REAL.dayMin || {});
-  (state.customSessions || []).forEach(s => {
+  const map = applySessionOverrideDeltas(Object.assign({}, REAL.dayMin || {}), s => s.date);
+  (state.customSessions || []).filter(isSetecEntry).forEach(s => {
     const d = s.date || getTodayISO();
     map[d] = (map[d] || 0) + (Number(s.min) || 0);
   });
@@ -2927,20 +3456,21 @@ function getCombinedDayMin() {
 }
 
 function getCombinedSubjMin() {
-  const map = Object.assign({}, REAL.subjMin || {});
-  (state.customSessions || []).forEach(s => {
+  const map = applySessionOverrideDeltas(Object.assign({}, REAL.subjMin || {}), s => s.subj || 'Específicos');
+  (state.customSessions || []).filter(isSetecEntry).forEach(s => {
     const k = s.subj || 'Específicos';
     map[k] = (map[k] || 0) + (Number(s.min) || 0);
   });
   return map;
 }
 
-function openLogHoursModal(defaultSubj) { openSessionForm({ subj: defaultSubj }); }
+function openLogHoursModal(defaultSubj) { openAddTimeModal(defaultSubj); }
 
 
 function deleteCustomSession(id) {
   const idx = (state.customSessions || []).findIndex(s => s.id === id);
   if (idx === -1) return;
+  const _s = state.customSessions[idx]; if (_s.extId) { state.extImported = state.extImported || {}; state.extImported[_s.extId] = { deleted: true, at: Date.now() }; }
   state.customSessions.splice(idx, 1);
   saveState();
   renderHome();
@@ -2955,265 +3485,355 @@ function renderAnalytics() {
   ['ana1','ana2'].forEach(destroyChart);
 
   if (anaTab==='geral') {
+    const dayMapG = getCombinedDayMin(), totG = Object.values(getCombinedSubjMin()).reduce((a, b) => a + b, 0);
+    const wkG = Object.values(getSubjMinFor('semana')).reduce((a, b) => a + b, 0), tdG = dayMapG[getTodayISO()] || 0;
+    const notas = computeNotas(getTodayISO()) || {};
+    const sqG = getCombinedSubjQ(); let aG = 0, nG = 0; Object.values(sqG).forEach(v => { aG += v[0]; nG += v[1]; });
+    const pG = nG ? Math.round(aG / nG * 100) : 0;
+    const rq = getRealQLog(); const aR = rq.reduce((x, e) => x + e.a, 0), nR = rq.reduce((x, e) => x + e.n, 0), pR = nR ? Math.round(aR / nR * 100) : null;
+    const lbl = t => `<div style="font-size:11.5px;color:var(--text-muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em;">${t}</div>`;
+    const notaBox = (k, nome) => { const v = notas[k]; const n = v ? v.nota : null; const col = n == null ? 'var(--text-muted)' : (n >= 90 ? '#16A34A' : (n >= 50 ? '#F59E0B' : '#DC2626'));
+      return `<div style="flex:1;min-width:150px;">
+        <div style="font-size:12.5px;font-weight:700;">${nome}</div>
+        <div class="font-display tabular" style="font-size:34px;font-weight:800;line-height:1.15;color:${col};">${fmtNota(n)}<span style="font-size:14px;color:var(--text-muted);font-weight:600;"> / 100</span></div>
+        <div style="position:relative;height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;margin:4px 0 3px;"><div style="height:100%;width:${n || 0}%;background:${col};border-radius:99px;"></div><div style="position:absolute;top:0;bottom:0;left:90%;width:2px;background:var(--text);opacity:.4;"></div><div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:#DC2626;opacity:.5;"></div></div>
+        <div style="font-size:11px;color:var(--text-muted);">${n == null ? 'sem questões reais ainda' : (n >= 90 ? 'meta 90 batida 🎉' : `faltam ${fmtNota(Math.round((90 - n) * 10) / 10)} pts para a meta 90`)}</div></div>`; };
     box.innerHTML = `
-      <div class="grid-2">
+      <div class="card" style="padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;gap:22px;flex-wrap:wrap;">
+        <div>${lbl('Tempo de estudo acumulado')}<div class="font-display tabular" style="font-size:38px;font-weight:800;line-height:1.1;">${fmtHM(Math.round(totG))}</div></div>
+        <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Esta semana</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${fmtHM(Math.round(wkG))}</div></div>
+        <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Hoje <span style="font-weight:500;">(meta 6h)</span></div><div class="font-display tabular" style="font-size:22px;font-weight:800;color:${tdG >= 360 ? '#16A34A' : 'var(--text)'};">${fmtHM(Math.round(tdG))}</div></div>
+        <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Sequência</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${getStudyStreak()} dias</div></div>
+      </div>
+      <div class="grid-2" style="margin-bottom:14px;">
         <div class="card">
-          <div class="card-header">
-            <div><div class="card-title">Matriz Esforço × Retorno (por assunto)</div><div style="font-size:11px;color:var(--text-muted);">Eixo X: horas investidas · Eixo Y: % acerto · Verde ≥80% · Amarelo 60–79% · Vermelho &lt;60%</div></div>
-          </div>
-          <div class="chart-box tall"><canvas id="chartAna1"></canvas></div>
+          <div class="card-header"><div><div class="card-title">Nota prevista · só questões reais</div><div style="font-size:11px;color:var(--text-muted);">Prova de 100 pts · meta 90 · tracinho vermelho = corte 50</div></div></div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">${notaBox('adm', 'Agente Administrativo')}${notaBox('sup', 'Agente de Suporte Técnico')}</div>
+          <div class="chart-box" style="height:220px;"><canvas id="chartAna2"></canvas></div>
         </div>
         <div class="card">
-          <div class="card-header">
-            <div><div class="card-title">Curva Reta Final · Nota Prevista vs. Meta 90%</div><div style="font-size:11px;color:var(--text-muted);">Linha verde = Meta 36/40 (90%) · Linha vermelha = Corte mínimo (50%)</div></div>
+          <div class="card-header"><div class="card-title">Horas por matéria</div><span class="badge neutral">desde o início</span></div>
+          ${(() => { const s = subjHoursPeriod; subjHoursPeriod = 'tudo'; const r = renderSubjHoursRows(); subjHoursPeriod = s; return r; })()}
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:10px;"><div class="card-title">Acertos</div></div>
+        <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start;">
+          <div style="min-width:170px;">
+            ${lbl('Acerto geral')}<div class="font-display tabular" style="font-size:40px;font-weight:800;line-height:1.1;color:${accColor(pG)};">${pG}%</div>
+            <div class="tabular" style="font-size:12px;color:var(--text-muted);">${aG.toLocaleString('pt-BR')} certas de ${nG.toLocaleString('pt-BR')} questões</div>
+            <div style="margin-top:12px;">${lbl('Só questões reais')}<div class="font-display tabular" style="font-size:26px;font-weight:800;color:${pR == null ? 'var(--text-muted)' : accColor(pR)};">${pR == null ? '—' : pR + '%'}</div>
+            <div class="tabular" style="font-size:12px;color:var(--text-muted);">${nR ? `${aR} certas de ${nR} reais` : 'nenhuma questão real ainda'}</div></div>
           </div>
-          <div class="chart-box tall"><canvas id="chartAna2"></canvas></div>
+          <div style="flex:1;min-width:260px;">${renderSubjAccRows()}</div>
         </div>
       </div>`;
-    setTimeout(()=>{
-      const topics = getTopics().filter(t => t.qF > 0 && t.min > 0);
-      const pts = topics.map(t => ({
-        x: +(t.min / 60).toFixed(1),
-        y: Math.round(t.qA / t.qF * 100),
-        r: Math.min(14, Math.max(5, Math.round(Math.sqrt(t.qF) * 1.4))),
-        label: `${t.name} (${t.subj})`
-      }));
-      charts.ana1 = new Chart(document.getElementById('chartAna1'), {
-        type: 'bubble',
-        data: {
-          datasets: [
-            { label: 'Zona de Ouro (≥80%)', data: pts.filter(p=>p.y>=80), backgroundColor: 'rgba(22,163,74,0.65)', borderColor: '#16A34A' },
-            { label: 'Atenção (60–79%)', data: pts.filter(p=>p.y>=60&&p.y<80), backgroundColor: 'rgba(245,158,11,0.65)', borderColor: '#D97706' },
-            { label: 'Gargalo (<60%)', data: pts.filter(p=>p.y<60), backgroundColor: 'rgba(220,38,38,0.68)', borderColor: '#DC2626' }
-          ]
-        },
-        options: {
-          responsive:true, maintainAspectRatio:false,
-          plugins:{ legend:{ position:'bottom', labels:{ color:txt } }, tooltip:{ callbacks:{ label: ctx => `${ctx.raw.label}: ${ctx.raw.x}h · ${ctx.raw.y}% acerto` } } },
-          scales:{ x:{ grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'h' }, title:{ display:true, text:'Horas estudadas', color:txt } }, y:{ min:0, max:100, grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'%' } } }
-        }
-      });
+    setTimeout(()=>{ buildNotaChart('chartAna2', 'ana2'); },30);
 
-      const nh=Object.entries(getNotaHistory());
-      const lbls = nh.map(([d])=>d.slice(5).split('-').reverse().join('/'));
-      charts.ana2=new Chart(document.getElementById('chartAna2'),{
-        type:'line',
-        data:{
-          labels:lbls,
-          datasets:[
-            {label:'Nota Suporte',data:nh.map(([,v])=>v.s),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.3},
-            {label:'Nota Adm',data:nh.map(([,v])=>v.a),borderColor:c3,tension:0.3},
-            {label:'Meta 90% (36/40)',data:lbls.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:2},
-            {label:'Corte 50% (20/40)',data:lbls.map(()=>50),borderColor:'#DC2626',borderDash:[4,4],pointRadius:0,borderWidth:1.5}
-          ]
-        },
-        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:txt}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:40,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}}}}
-      });
+  } else if (anaTab==='matriz') {
+    const withData = getRealTopicRows();
+    const QZ = [['Rende bem', 'pouco tempo, acerto alto', 'rgba(22,163,74,0.16)'], ['Dominado', 'muito tempo, acerto alto', 'rgba(59,130,246,0.16)'], ['Estudar mais', 'pouco tempo, acerto baixo', 'rgba(245,158,11,0.18)'], ['Gargalo', 'muito tempo, acerto baixo', 'rgba(220,38,38,0.16)']];
+    box.innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-header" style="flex-wrap:wrap;gap:6px;">
+          <div><div class="card-title">Matriz esforço × retorno · só questões reais</div>
+          <div style="font-size:11.5px;color:var(--text-muted);">Cada bolinha é um assunto · → horas estudadas · ↑ % de acerto em questões reais (banco + sessões reais) · bolinha maior = mais questões</div></div>
+          <span class="badge ${withData.length ? 'primary' : 'warn'}">${withData.length} assunto(s)</span>
+        </div>
+        ${withData.length ? `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">${QZ.map(([t, d, c]) => `<span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:${c};font-size:11.5px;"><strong>${t}</strong><span style="color:var(--text-muted);">${d}</span></span>`).join('')}</div>
+          <div class="chart-box" style="height:460px;"><canvas id="chartAna1"></canvas></div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted);margin-top:8px;">${SUBJ3.map(([s, c]) => `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:50%;background:${c};display:inline-block;"></span>${s}</span>`).join('')}<span>· passe o mouse/toque na bolinha para ver os detalhes</span></div>` :
+          `<div style="padding:26px 12px;text-align:center;color:var(--text-muted);font-size:13px;">Ainda não há questões reais por assunto.<br>Resolva questões no banco ou registre sessões como <strong>reais</strong> e a matriz vai se montando.</div>`}
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-title">Prioridades · pior acerto real primeiro</div></div>
+        ${withData.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 18px;">${withData.slice().sort((a, b) => a.p - b.p || b.n - a.n).slice(0, 12).map(r => `
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
+            <span class="badge tabular" style="min-width:46px;justify-content:center;background:${accColor(r.p)};color:#fff;">${r.p}%</span>
+            <div style="flex:1;min-width:0;"><div style="font-weight:600;">${escHtml(r.t.name)}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${r.t.subj} · ${r.a}/${r.n} reais · ${fmtHM(Math.round(r.min))} estudadas</div></div>
+            <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="goToTopicQuestions('${r.t.id}')">Praticar →</button>
+          </div>`).join('')}</div>` : '<div style="padding:14px;color:var(--text-muted);font-size:12.5px;">Aparece aqui quando houver questões reais por assunto.</div>'}
+      </div>`;
+    setTimeout(()=>{
+      const el = document.getElementById('chartAna1'); if (!el) return;
+      const xs = withData.map(r => r.min / 60).sort((a, b) => a - b), midX = xs.length ? +xs[Math.floor(xs.length / 2)].toFixed(1) : 1;
+      const pts = withData.map(r => ({ x: +(r.min / 60).toFixed(1), y: r.p, r: Math.min(18, Math.max(6, Math.round(Math.sqrt(r.n) * 3))), label: r.t.name, subj: r.t.subj, n: r.n, a: r.a }));
+      const subjCol = s => (SUBJ3.find(([k]) => k === (s === 'Informática' ? 'Específicos' : s)) || [0, '#888'])[1];
+      const maxX = Math.max(1, Math.ceil(Math.max(...pts.map(p => p.x)) * 1.15));
+      const QUAD = { id: 'quadrants', beforeDatasetsDraw(chart) {
+        const { ctx, chartArea: ca, scales: { x, y } } = chart; const vx = x.getPixelForValue(midX), hy = y.getPixelForValue(80);
+        ctx.save(); [[ca.left, ca.top, vx, hy, QZ[0][2]], [vx, ca.top, ca.right, hy, QZ[1][2]], [ca.left, hy, vx, ca.bottom, QZ[2][2]], [vx, hy, ca.right, ca.bottom, QZ[3][2]]].forEach(([x0, y0, x1, y1, c]) => { ctx.globalAlpha = 0.55; ctx.fillStyle = c; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); });
+        ctx.globalAlpha = 1; ctx.strokeStyle = 'rgba(120,120,120,0.5)'; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(vx, ca.top); ctx.lineTo(vx, ca.bottom); ctx.moveTo(ca.left, hy); ctx.lineTo(ca.right, hy); ctx.stroke(); ctx.restore(); } };
+      const NAMES = { id: 'bubbleNames', afterDatasetsDraw(chart) {
+        const { ctx } = chart; ctx.save(); ctx.font = '600 10.5px Inter, system-ui, sans-serif'; ctx.fillStyle = txt; ctx.textBaseline = 'middle';
+        const els = chart.getDatasetMeta(0).data, boxes = els.map((el, i) => ({ x0: el.x - pts[i].r, x1: el.x + pts[i].r, y0: el.y - pts[i].r, y1: el.y + pts[i].r }));
+        const hit = b => boxes.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+        els.map((el, i) => i).sort((a, b) => pts[b].n - pts[a].n).forEach(i => { const el = els[i], p = pts[i]; const nm = p.label.length > 26 ? p.label.slice(0, 25) + '…' : p.label; const w = ctx.measureText(nm).width;
+          const cands = [[el.x + p.r + 4, el.y], [el.x - p.r - 4 - w, el.y], [el.x - w / 2, el.y - p.r - 8], [el.x - w / 2, el.y + p.r + 8]];
+          for (const [x, y] of cands) { if (x < chart.chartArea.left || x + w > chart.chartArea.right || y < chart.chartArea.top + 4 || y > chart.chartArea.bottom - 4) continue;
+            const b = { x0: x - 2, x1: x + w + 2, y0: y - 7, y1: y + 7 }; if (hit(b)) continue; boxes.push(b); ctx.fillText(nm, x, y); break; } });
+        ctx.restore(); } };
+      charts.ana1 = new Chart(el, { type: 'bubble',
+        data: { datasets: [{ data: pts, backgroundColor: pts.map(p => subjCol(p.subj) + 'B3'), borderColor: pts.map(p => subjCol(p.subj)), borderWidth: 1.5, clip: false }] },
+        plugins: [QUAD, NAMES],
+        options: { responsive:true, maintainAspectRatio:false, layout:{ padding:{ top: 16, right: 16, bottom: 4, left: 4 } },
+          plugins:{ legend:{ display:false }, tooltip:{ callbacks:{ title: items => items[0].raw.label, label: ctx => [`${ctx.raw.subj}`, `${ctx.raw.y}% de acerto (${ctx.raw.a}/${ctx.raw.n} reais)`, `${fmtHM(Math.round(ctx.raw.x * 60))} estudadas`] } } },
+          scales:{ x:{ min:0, max:maxX, grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'h' }, title:{ display:true, text:'Horas estudadas no assunto', color:txt } },
+            y:{ min:-10, max:110, grid:{ color:grid }, afterBuildTicks: ax => { ax.ticks = [0,20,40,60,80,100].map(v => ({ value: v })); }, ticks:{ color:txt, callback:v=>v+'%' }, title:{ display:true, text:'% acerto em questões reais', color:txt } } } } });
     },30);
 
   } else if (anaTab==='tempo') {
     const dayMap = getCombinedDayMin();
-    const subjMap = getCombinedSubjMin();
-    const totalMinAll = Object.values(subjMap).reduce((a,b)=>a+b, 0);
     const customList = (state.customSessions || []).slice(0, 8);
+    const _tot = Object.values(getCombinedSubjMin()).reduce((a,b)=>a+b,0), _wk = Object.values(getSubjMinFor('semana')).reduce((a,b)=>a+b,0), _td = dayMap[getTodayISO()] || 0;
     box.innerHTML = `
-      <div class="card" style="padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <span style="font-size:12px;font-weight:700;color:var(--text-muted);margin-right:4px;">Ver horas:</span>
-          <button class="btn ${tempoPeriod==='dia'?'btn-primary':'btn-outline'} btn-sm" onclick="tempoPeriod='dia';renderAnalytics();">Por Dia</button>
-          <button class="btn ${tempoPeriod==='semana'?'btn-primary':'btn-outline'} btn-sm" onclick="tempoPeriod='semana';renderAnalytics();">Por Semana</button>
-          <button class="btn ${tempoPeriod==='mes'?'btn-primary':'btn-outline'} btn-sm" onclick="tempoPeriod='mes';renderAnalytics();">Por Mês</button>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <span class="badge primary">Total acumulado: ${fmtHM(totalMinAll)}</span>
-          <button class="btn btn-primary btn-sm" onclick="openLogHoursModal()">+ Registrar horas estudadas</button>
-        </div>
+      <div class="card" style="padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;gap:22px;flex-wrap:wrap;">
+        <div><div style="font-size:12px;color:var(--text-muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em;">Tempo acumulado</div>
+          <div class="font-display tabular" style="font-size:38px;font-weight:800;line-height:1.1;">${fmtHM(Math.round(_tot))}</div></div>
+        <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Esta semana</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${fmtHM(Math.round(_wk))}</div></div>
+        <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Hoje</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${fmtHM(Math.round(_td))}</div></div>
+        <button class="btn btn-primary btn-sm" style="margin-left:auto;" onclick="openAddTimeModal()">+ Adicionar tempo</button>
       </div>
       <div class="grid-2" style="margin-bottom:14px;">
         <div class="card">
-          <div class="card-header"><div class="card-title">Horas estudadas · ${tempoPeriod==='dia'?'Por Dia (últimos 14 dias)':(tempoPeriod==='semana'?'Por Semana':'Por Mês')}</div></div>
-          <div class="chart-box tall"><canvas id="chartAna1"></canvas></div>
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <div class="card-title">Horas por matéria</div>
+            <div style="display:flex;gap:4px;">
+              ${[['hoje','Hoje'],['semana','Esta semana'],['tudo','Tudo']].map(([k,l])=>`<button class="btn ${subjHoursPeriod===k?'btn-primary':'btn-outline'} btn-sm" style="padding:3px 9px;font-size:11.5px;" onclick="subjHoursPeriod='${k}';renderAnalytics();">${l}</button>`).join('')}
+            </div>
+          </div>
+          <div id="subjHoursBox">${renderSubjHoursRows()}</div>
         </div>
         <div class="card">
-          <div class="card-header"><div class="card-title">Horas gastas por matéria (${fmtHM(totalMinAll)})</div></div>
-          <div class="chart-box tall"><canvas id="chartAna2"></canvas></div>
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <div class="card-title">Horas por ${tempoPeriod==='dia'?'dia (últimos 14 dias)':(tempoPeriod==='semana'?'semana':'mês')}</div>
+            <div style="display:flex;gap:4px;">
+              ${[['dia','Dia'],['semana','Semana'],['mes','Mês']].map(([k,l])=>`<button class="btn ${tempoPeriod===k?'btn-primary':'btn-outline'} btn-sm" style="padding:3px 9px;font-size:11.5px;" onclick="tempoPeriod='${k}';renderAnalytics();">${l}</button>`).join('')}
+            </div>
+          </div>
+          <div class="chart-box tall"><canvas id="chartAna1"></canvas></div>
         </div>
       </div>
       ${customList.length ? `
         <div class="card">
-          <div class="card-header"><div class="card-title">Últimos registros manuais de horas</div><span class="badge neutral">${state.customSessions.length} registro(s)</span></div>
+          <div class="card-header"><div class="card-title">Últimos registros de sessão</div><span class="badge neutral">${state.customSessions.length} registro(s)</span></div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             ${customList.map(s=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">
-              <div><strong>${fmtDateBR(s.date)}</strong> · <span class="badge primary">${s.subj}</span> · ${s.topic}</div>
-              <div style="display:flex;align-items:center;gap:8px;"><strong class="tabular">${fmtHM(s.min)}</strong><button class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11px;" onclick="deleteCustomSession('${s.id}')">✕</button></div>
+              <div><strong>${fmtDateBR(s.date)}</strong> · <span class="badge primary">${s.subj}</span> · ${s.topic}${s.n ? ` · ${s.a}/${s.n} q` : ''}</div>
+              <div style="display:flex;align-items:center;gap:8px;"><strong class="tabular">${s.min ? fmtHM(s.min) : '—'}</strong><button class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;" title="Editar" onclick="openEditSessionModal('${s.id}')">✎</button><button class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11px;" onclick="deleteCustomSession('${s.id}')">✕</button></div>
             </div>`).join('')}
           </div>
         </div>` : ''}`;
     setTimeout(()=>{
       const sortedDates = Object.keys(dayMap).sort();
-      let labels = [], values = [];
+      let labels = [], mins = [];
       if (tempoPeriod === 'dia') {
-        const last14 = sortedDates.slice(-14);
+        const last14 = getLastNDaysISO(14);
         labels = last14.map(d => d.slice(5).split('-').reverse().join('/'));
-        values = last14.map(d => +(dayMap[d] / 60).toFixed(1));
+        mins = last14.map(d => dayMap[d] || 0);
       } else if (tempoPeriod === 'semana') {
         const wk = {};
-        sortedDates.forEach(d => {
-          const dt = new Date(d + 'T12:00:00');
-          const day = dt.getDay();
-          const mon = new Date(dt); mon.setDate(dt.getDate() - (day === 0 ? 6 : day - 1));
-          const key = mon.toISOString().slice(0, 10);
-          wk[key] = (wk[key] || 0) + dayMap[d];
-        });
-        const wks = Object.keys(wk).sort();
+        sortedDates.forEach(d => { const k = getWeekStartISO(new Date(d + 'T12:00:00')); wk[k] = (wk[k] || 0) + dayMap[d]; });
+        const wks = Object.keys(wk).sort().slice(-12);
         labels = wks.map(k => 'Sem ' + k.slice(5).split('-').reverse().join('/'));
-        values = wks.map(k => +(wk[k] / 60).toFixed(1));
+        mins = wks.map(k => wk[k]);
       } else {
-        const mo = {};
-        const mn = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-        sortedDates.forEach(d => {
-          const key = d.slice(0, 7);
-          mo[key] = (mo[key] || 0) + dayMap[d];
-        });
+        const mo = {}, mn = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+        sortedDates.forEach(d => { const k = d.slice(0, 7); mo[k] = (mo[k] || 0) + dayMap[d]; });
         const mos = Object.keys(mo).sort();
         labels = mos.map(k => mn[Number(k.slice(5)) - 1] + '/' + k.slice(2, 4));
-        values = mos.map(k => +(mo[k] / 60).toFixed(1));
+        mins = mos.map(k => mo[k]);
       }
+      const goal = tempoPeriod === 'dia' ? 6 : null;
+      const ds = [{ label: 'Horas', data: mins.map(m => +(m / 60).toFixed(2)), backgroundColor: mins.map(m => goal && m >= goal * 60 ? '#16A34A' : c1), borderRadius: 8, labelFmt: v => fmtHShort(Math.round(v * 60)) }];
+      if (goal) ds.push({ type: 'line', label: 'Meta 6h', data: labels.map(() => goal), borderColor: '#16A34A', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, noLabels: true });
       charts.ana1 = new Chart(document.getElementById('chartAna1'), {
-        type: 'bar',
-        data: { labels, datasets: [{ label: 'Horas', data: values, backgroundColor: c1, borderRadius: 8 }] },
-        options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } }, scales:{ x:{ grid:{ display:false }, ticks:{ color:txt } }, y:{ grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'h' } } } }
-      });
-
-      const sk = ['Específicos','Matemática','Português','Informática'];
-      const sVals = sk.map(k => +((subjMap[k] || 0) / 60).toFixed(1));
-      charts.ana2 = new Chart(document.getElementById('chartAna2'), {
-        type: 'bar',
-        data: { labels: sk.map((k,i)=>`${k} (${totalMinAll?Math.round((subjMap[k]||0)/totalMinAll*100):0}%)`), datasets: [{ label:'Horas', data: sVals, backgroundColor: [c1, c2, c3, c4], borderRadius: 8 }] },
-        options: { indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } }, scales:{ x:{ grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'h' } }, y:{ grid:{ display:false }, ticks:{ color:txt } } } }
+        type: 'bar', data: { labels, datasets: ds }, plugins: [VALUE_LABELS],
+        options: { responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:18 } },
+          plugins:{ legend:{ display:false }, valueLabels:{ color: txt }, tooltip:{ callbacks:{ label: ctx => ctx.dataset.noLabels ? 'Meta: 6h' : fmtHM(Math.round(ctx.raw * 60)) } } },
+          scales:{ x:{ grid:{ display:false }, ticks:{ color:txt } }, y:{ beginAtZero:true, grid:{ color:grid }, ticks:{ color:txt, callback:v=>v+'h' } } } }
       });
     },30);
 
   } else if (anaTab==='questoes') {
-    box.innerHTML = `<div class="grid-2"><div class="card"><div class="card-header"><div class="card-title">% Acertos por matéria (Meta 90%)</div></div><div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div><div class="card"><div class="card-header"><div class="card-title">Volume diário (Acertos em Verde × Erros em Vermelho)</div></div><div class="chart-box tall"><canvas id="chartAna2"></canvas></div></div></div>`;
+    box.innerHTML = `<div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card"><div class="card-header"><div class="card-title">Acerto por matéria</div><span class="badge neutral">todas as questões</span></div><div>${renderSubjAccRows()}</div></div>
+      <div class="card"><div class="card-header"><div class="card-title">Questões por dia · últimos 14 dias</div></div>
+        <div style="font-size:11px;color:var(--text-muted);margin:-6px 0 6px;">Barras = quantas questões fez · Linha = % de acerto do dia</div>
+        <div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div>
+    </div>`;
     setTimeout(()=>{
-      const ks=['Português','Matemática','Específicos','Informática'];
-      const vals = ks.map(k=>{const[a,f]=REAL.subjQ[k]||[0,1];return Math.round(a/f*100);});
-      charts.ana1=new Chart(document.getElementById('chartAna1'),{
-        type:'bar',
-        data:{labels:ks,datasets:[{label:'Acerto %',data:vals,backgroundColor:vals.map(v=>v>=80?'#16A34A':(v>=65?'#F59E0B':'#DC2626')),borderRadius:8}]},
-        options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}},y:{grid:{display:false},ticks:{color:txt}}}}
-      });
-      const qd=Object.entries(REAL.dayQ).slice(-14);
-      charts.ana2=new Chart(document.getElementById('chartAna2'),{
-        type:'bar',
-        data:{labels:qd.map(([d])=>d.slice(5).split('-').reverse().join('/')),datasets:[{label:'Acertos',data:qd.map(([,v])=>v[0]),backgroundColor:'#16A34A',borderRadius:4},{label:'Erros',data:qd.map(([,v])=>v[1]-v[0]),backgroundColor:'#DC2626',borderRadius:4}]},
-        options:{responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false},ticks:{color:txt}},y:{stacked:true,grid:{color:grid},ticks:{color:txt}}}}
+      const dq = getCombinedDayQ(), days = getLastNDaysISO(14);
+      const n = days.map(d => (dq[d] || [0, 0])[1]), a = days.map(d => (dq[d] || [0, 0])[0]);
+      const pct = days.map((d, i) => n[i] ? Math.round(a[i] / n[i] * 100) : null);
+      charts.ana1 = new Chart(document.getElementById('chartAna1'), {
+        data: { labels: days.map((d, i) => [d.slice(5).split('-').reverse().join('/'), n[i] ? n[i] + ' q' : '—']), datasets: [
+          { type: 'line', label: '% de acerto', data: pct, yAxisID: 'y1', borderColor: '#16A34A', backgroundColor: '#16A34A', pointRadius: 4, tension: 0.25, spanGaps: true, labelFmt: v => v + '%', order: 0 },
+          { type: 'bar', label: 'Questões feitas', data: n, yAxisID: 'y', backgroundColor: c1 + '55', borderColor: c1, borderWidth: 1, borderRadius: 6, noLabels: true, order: 1 } ] },
+        plugins: [VALUE_LABELS],
+        options: { responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:18 } },
+          plugins:{ legend:{ position:'bottom', labels:{ color:txt, boxWidth:12 } }, valueLabels:{ color: '#15803D' },
+            tooltip:{ callbacks:{ label: ctx => ctx.dataset.type === 'line' ? (ctx.raw == null ? 'sem questões' : `${ctx.raw}% de acerto (${a[ctx.dataIndex]}/${n[ctx.dataIndex]})`) : `${ctx.raw} questões` } } },
+          scales:{ x:{ grid:{ display:false }, ticks:{ color:txt, font:{ size:10.5 }, maxRotation:0, autoSkip:false } },
+            y:{ beginAtZero:true, position:'left', grid:{ color:grid }, ticks:{ color:txt }, title:{ display:true, text:'questões', color:txt } },
+            y1:{ min:0, max:100, position:'right', grid:{ display:false }, ticks:{ color:txt, callback:v=>v+'%' } } } }
       });
     },30);
 
   } else if (anaTab==='dominio') {
-    // Calculate ROI priority blocks from MAPA_EDITAL + errors
-    const errByTopic = {};
-    getAllErrors().forEach(e => { if (!e.rev && e.topic) errByTopic[e.topic.toLowerCase()] = (errByTopic[e.topic.toLowerCase()]||0)+1; });
     const roiList = MAPA_EDITAL.map(b => {
       const done = b.cai.filter((_,i)=>state.mapaChecks[`${b.code}_${i}`]).length;
       const gaps = b.cai.length - done;
-      const score = b.stars * 10 + gaps * 3;
-      return { b, gaps, score };
+      return { b, gaps, score: b.stars * 10 + gaps * 3 };
     }).filter(x => x.gaps > 0).sort((a,b)=>b.score-a.score).slice(0, 7);
-
+    const topics = getTopics(), sq = getCombinedSubjQ();
+    const g3 = s => s === 'Informática' ? 'Específicos' : s;
+    const rows = SUBJ3.map(([s, col]) => { const ts = topics.filter(t => g3(t.subj) === s); let a = 0, n = 0; Object.entries(sq).forEach(([k, v]) => { if (g3(k) === s) { a += v[0]; n += v[1]; } });
+      return { s, col, nT: ts.length, est: ts.length ? Math.round(ts.filter(t => t.studied).length / ts.length * 100) : 0, dom: ts.length ? Math.round(ts.filter(t => t.nivel === 'Domino' || t.nivel === 'Bom').length / ts.length * 100) : 0, acc: n ? Math.round(a / n * 100) : 0 }; });
+    const bar = (lbl, v, c) => `<div style="display:grid;grid-template-columns:120px 1fr 42px;align-items:center;gap:8px;font-size:12px;margin:5px 0;"><span style="color:var(--text-muted);">${lbl}</span><div style="height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${v}%;background:${c};border-radius:99px;"></div></div><strong class="tabular" style="text-align:right;">${v}%</strong></div>`;
     box.innerHTML = `
       <div class="grid-2">
         <div class="card">
-          <div class="card-header"><div class="card-title">Radar de Equilíbrio por Matéria</div></div>
-          <div class="chart-box tall"><canvas id="chartAna1"></canvas></div>
+          <div class="card-header"><div class="card-title">Equilíbrio por matéria</div></div>
+          ${rows.map(r => `<div style="margin:6px 0 16px;">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${r.col};margin-right:6px;"></span>${r.s} <span style="font-weight:500;color:var(--text-muted);font-size:11.5px;">· ${r.nT} assuntos</span></div>
+            ${bar('Assuntos estudados', r.est, '#F59E0B')}${bar('Dominado ou bom', r.dom, r.col)}${bar('Acerto em questões', r.acc, accColor(r.acc))}</div>`).join('')}
+          <div style="font-size:11.5px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;">Informática conta em Específicos</div>
         </div>
         <div class="card">
-          <div class="card-header"><div class="card-title">🎯 Onde estão os próximos pontos (ROI do Edital)</div></div>
+          <div class="card-header"><div class="card-title">Onde estão os próximos pontos (edital)</div></div>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
             ${roiList.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12px;">
-              <div><strong>${x.b.code}. ${x.b.title}</strong><div style="font-size:11px;color:var(--text-muted);">${'★'.repeat(x.b.stars)} · ${x.b.cargo} · ${x.gaps} lacuna(s) no Mapa</div></div>
+              <div><strong>${x.b.code}. ${x.b.title}</strong><div style="font-size:11px;color:var(--text-muted);"><span style="color:#F59E0B;">${'★'.repeat(x.b.stars)}</span> · ${x.b.cargo} · ${x.gaps} lacuna(s) no Mapa</div></div>
               <button class="btn btn-soft btn-sm" style="padding:4px 8px;font-size:11px;white-space:nowrap;" onclick="mapaGoQuestions('${x.b.code}')">Praticar →</button>
             </div>`).join('')}
           </div>
         </div>
       </div>`;
-    setTimeout(()=>{
-      const ss=['Português','Matemática','Específicos','Informática'];
-      const topics = getTopics();
-      const accArr = ss.map(s=>{const[a,f]=REAL.subjQ[s]||[0,1];return Math.round(a/f*100);});
-      const domArr = ss.map(s=>{const a=topics.filter(t=>t.subj===s);return a.length?Math.round(a.filter(t=>t.nivel==='Domino'||t.nivel==='Bom').length/a.length*100):0;});
-      const estArr = ss.map(s=>{const a=topics.filter(t=>t.subj===s);return a.length?Math.round(a.filter(t=>t.studied).length/a.length*100):0;});
-      charts.ana1 = new Chart(document.getElementById('chartAna1'), {
-        type: 'radar',
-        data: {
-          labels: ss,
-          datasets: [
-            { label: '% Acertos', data: accArr, borderColor: '#16A34A', backgroundColor: 'rgba(22,163,74,0.18)', borderWidth: 2 },
-            { label: '% Dominado/Bom', data: domArr, borderColor: c1, backgroundColor: c1 + '28', borderWidth: 2 },
-            { label: '% Estudado', data: estArr, borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.12)', borderWidth: 1.5 }
-          ]
-        },
-        options: { responsive:true, maintainAspectRatio:false, scales:{ r:{ min:0, max:100, ticks:{ stepSize:25, color:txt, backdropColor:'transparent' }, grid:{ color:grid }, pointLabels:{ color:txt, font:{ size:12, weight:'600' } } } }, plugins:{ legend:{ position:'bottom', labels:{ color:txt } } } }
-      });
-    },30);
 
   } else if (anaTab==='simulados') {
-    box.innerHTML = `<div class="card"><div class="card-header"><div class="card-title">Evolução nos simulados · Corte (50%) vs. Meta (90%)</div></div><div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div>`;
+    const v=[...state.customSims,...REAL.sims].filter(s=>s.n&&s.ac!=null).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+    const last = v[v.length-1], pcts = v.map(s=>Math.round(s.ac/s.n*100)), best = pcts.length ? Math.max(...pcts) : null, avg = pcts.length ? Math.round(pcts.reduce((a,b)=>a+b,0)/pcts.length) : null;
+    const kpi = (lbl, val, sub, col) => `<div class="card" style="padding:12px 14px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">${lbl}</div><div class="font-display tabular" style="font-size:26px;font-weight:800;line-height:1.2;color:${col||'var(--text)'};">${val}</div><div style="font-size:11px;color:var(--text-muted);">${sub}</div></div>`;
+    box.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+        ${kpi('Simulados feitos', v.length, 'com nota registrada')}
+        ${kpi('Último', last ? pcts[pcts.length-1]+'%' : '—', last ? fmtDateBR(last.date) + ' · ' + last.ac + '/' + last.n : 'nenhum ainda', last ? accColor(pcts[pcts.length-1]) : '')}
+        ${kpi('Melhor', best != null ? best+'%' : '—', 'maior aproveitamento', best != null ? accColor(best) : '')}
+        ${kpi('Média', avg != null ? avg+'%' : '—', 'de todos os simulados', avg != null ? accColor(avg) : '')}
+      </div>
+      <div class="card"><div class="card-header"><div><div class="card-title">Evolução nos simulados</div><div style="font-size:11px;color:var(--text-muted);">Verde tracejado = meta 90% · vermelho = corte 50%</div></div></div>
+        ${v.length ? '<div class="chart-box tall"><canvas id="chartAna1"></canvas></div>' : '<div style="padding:26px;text-align:center;color:var(--text-muted);font-size:13px;">Nenhum simulado com nota ainda.</div>'}</div>`;
     setTimeout(()=>{
-      const v=[...state.customSims,...REAL.sims].filter(s=>s.n&&s.ac!=null).reverse();
+      const el = document.getElementById('chartAna1'); if (!el) return;
       const lbls = v.map(s=>fmtDateBR(s.date).slice(0,5));
-      charts.ana1=new Chart(document.getElementById('chartAna1'),{
+      charts.ana1=new Chart(el,{
         type:'line',
         data:{labels:lbls,datasets:[
-          {label:'Nota %',data:v.map(s=>Math.round(s.ac/s.n*100)),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.25},
-          {label:'Meta 90%',data:lbls.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0},
-          {label:'Corte 50%',data:lbls.map(()=>50),borderColor:'#DC2626',borderDash:[4,4],pointRadius:0}
+          {label:'Aproveitamento',data:pcts,borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.25,pointRadius:4,pointBackgroundColor:pcts.map(accColor),labelFmt:x=>x+'%'},
+          {label:'Meta 90%',data:lbls.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true},
+          {label:'Corte 50%',data:lbls.map(()=>50),borderColor:'#DC2626',borderDash:[4,4],pointRadius:0,borderWidth:1.5,noLabels:true}
         ]},
-        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:txt}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}}}}
+        plugins:[VALUE_LABELS],
+        options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18,left:14,right:18}},plugins:{legend:{position:'bottom',labels:{color:txt,boxWidth:12}},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?ctx.dataset.label:`${ctx.raw}% (${v[ctx.dataIndex].ac}/${v[ctx.dataIndex].n}) · ${v[ctx.dataIndex].name||''}`}}},scales:{x:{grid:{display:false},ticks:{color:txt,maxRotation:0,autoSkip:true}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}
       });
     },30);
 
   } else if (anaTab==='erros') {
-    const ae=getAllErrors();
-    const cured = ae.filter(e=>e.rev).length;
-    const curePct = ae.length ? Math.round(cured/ae.length*100) : 0;
-    box.innerHTML = `<div class="grid-2"><div class="card"><div class="card-header"><div class="card-title">Taxa de cura por matéria (Superados × Pendentes)</div><span class="badge ${curePct>=50?'success':'warn'}">${curePct}% superados</span></div><div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div><div class="card"><div class="card-header"><div class="card-title">Raio-X dos erros por motivo</div></div><div class="chart-box tall"><canvas id="chartAna2"></canvas></div></div></div>`;
+    const ae = getAllErrors(), pend = ae.filter(e => !e.rev), cured = ae.length - pend.length;
+    const curePct = ae.length ? Math.round(cured / ae.length * 100) : 0;
+    const from7 = getLastNDaysISO(7)[0], new7 = ae.filter(e => (e.date || '') >= from7).length;
+    const bySubj = SUBJ3.map(([s, col]) => { const l = ae.filter(e => (e.subj === 'Informática' ? 'Específicos' : e.subj) === s); const p = l.filter(e => !e.rev).length; return { s, col, n: l.length, p, pct: l.length ? Math.round((l.length - p) / l.length * 100) : 0 }; });
+    const mc = {}; ae.forEach(e => { const k = e.mot || 'Não classificado'; mc[k] = (mc[k] || 0) + 1; });
+    const mots = Object.entries(mc).sort((a, b) => b[1] - a[1]), motMax = Math.max(1, ...mots.map(m => m[1]));
+    const MOT_COL = { 'Falta de conhecimento': '#DC2626', 'Esquecimento': '#F59E0B', 'Erro de interpretação': '#8B5CF6', 'Desatenção': '#EC4899' };
+    const tp = {}; pend.forEach(e => { const k = (e.topic || e.subj || 'Geral'); const x = tp[k] || (tp[k] = { topic: k, subj: e.subj, n: 0, last: '' }); x.n++; if ((e.date || '') > x.last) x.last = e.date || ''; });
+    window._errTop = Object.values(tp).sort((a, b) => b.n - a.n || b.last.localeCompare(a.last)).slice(0, 8);
+    const kpi = (lbl, val, sub, col) => `<div class="card" style="padding:12px 14px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">${lbl}</div><div class="font-display tabular" style="font-size:26px;font-weight:800;color:${col || 'var(--text)'};line-height:1.2;">${val}</div><div style="font-size:11px;color:var(--text-muted);">${sub}</div></div>`;
+    box.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+        ${kpi('Erros no caderno', ae.length.toLocaleString('pt-BR'), 'total registrado')}
+        ${kpi('Pendentes', pend.length.toLocaleString('pt-BR'), 'ainda não refeitos certo', '#DC2626')}
+        ${kpi('Superados', curePct + '%', cured.toLocaleString('pt-BR') + ' refeitos certo', '#16A34A')}
+        ${kpi('Novos (7 dias)', new7, 'erros desta semana', '#F59E0B')}
+      </div>
+      <div class="grid-2" style="margin-bottom:14px;">
+        <div class="card"><div class="card-header"><div class="card-title">Por matéria · quanto já superou</div></div>
+          ${bySubj.map(x => `<div style="margin:8px 0 14px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;">
+              <span style="font-weight:700;font-size:13.5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.col};margin-right:6px;"></span>${x.s}</span>
+              <span class="tabular" style="font-size:12px;color:var(--text-muted);"><strong style="color:#DC2626;font-size:15px;">${x.p}</strong> pendentes de ${x.n}</span></div>
+            <div style="height:12px;border-radius:99px;background:rgba(220,38,38,0.22);overflow:hidden;"><div style="height:100%;width:${x.pct}%;background:#16A34A;border-radius:99px;"></div></div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${x.pct}% superados</div></div>`).join('')}
+        </div>
+        <div class="card"><div class="card-header"><div class="card-title">Por que errei</div></div>
+          ${mots.map(([m, n]) => `<div style="margin:8px 0 12px;">
+            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><span style="font-weight:600;">${escHtml(m)}</span><span class="tabular"><strong>${n}</strong> <span style="color:var(--text-muted);">· ${Math.round(n / Math.max(1, ae.length) * 100)}%</span></span></div>
+            <div style="height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${(n / motMax * 100).toFixed(1)}%;background:${MOT_COL[m] || '#64748B'};border-radius:99px;"></div></div></div>`).join('')}
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card"><div class="card-header"><div class="card-title">Assuntos com mais erros pendentes</div></div>
+          ${window._errTop.length ? window._errTop.map((x, i) => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
+            <span class="badge danger tabular" style="min-width:30px;justify-content:center;">${x.n}</span>
+            <div style="flex:1;min-width:0;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(x.topic)}</div><div style="font-size:11px;color:var(--text-muted);">${x.subj || ''}${x.last ? ' · último erro ' + fmtDateBR(x.last) : ''}</div></div>
+            <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="redoErrorsOfTopic(${i})">Refazer →</button></div>`).join('') : '<div style="padding:14px;color:var(--text-muted);">Nenhum erro pendente. 🎉</div>'}
+        </div>
+        <div class="card"><div class="card-header"><div class="card-title">Novos erros por dia · 14 dias</div></div><div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div>
+      </div>`;
     setTimeout(()=>{
-      const ss=['Português','Matemática','Específicos','Informática'];
-      const revArr = ss.map(s=>ae.filter(e=>e.subj===s&&e.rev).length);
-      const penArr = ss.map(s=>ae.filter(e=>e.subj===s&&!e.rev).length);
-      charts.ana1=new Chart(document.getElementById('chartAna1'),{
-        type:'bar',
-        data:{labels:ss,datasets:[{label:'Superados',data:revArr,backgroundColor:'#16A34A',borderRadius:4},{label:'Pendentes',data:penArr,backgroundColor:'#DC2626',borderRadius:4}]},
-        options:{responsive:true,maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false},ticks:{color:txt}},y:{stacked:true,grid:{color:grid},ticks:{color:txt}}}}
-      });
-      const mc={}; ae.forEach(e=>{ mc[e.mot||'Outro']=(mc[e.mot||'Outro']||0)+1; });
-      charts.ana2=new Chart(document.getElementById('chartAna2'),{
-        type:'doughnut',
-        data:{labels:Object.keys(mc),datasets:[{data:Object.values(mc),backgroundColor:['#DC2626','#F59E0B','#F97316','#EC4899','#8B5CF6']}]},
-        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:txt}}}}
-      });
+      const days = getLastNDaysISO(14), cnt = days.map(d => ae.filter(e => e.date === d).length);
+      charts.ana1 = new Chart(document.getElementById('chartAna1'), { type: 'bar',
+        data: { labels: days.map(d => d.slice(5).split('-').reverse().join('/')), datasets: [{ label: 'Erros', data: cnt, backgroundColor: '#DC2626CC', borderRadius: 6 }] },
+        plugins: [VALUE_LABELS],
+        options: { responsive:true, maintainAspectRatio:false, layout:{ padding:{ top:16 } }, plugins:{ legend:{ display:false }, valueLabels:{ color: txt } },
+          scales:{ x:{ grid:{ display:false }, ticks:{ color:txt, maxRotation:0, autoSkip:true } }, y:{ beginAtZero:true, grid:{ color:grid }, ticks:{ color:txt, precision:0 } } } } });
     },30);
 
   } else {
-    const dayMap = getCombinedDayMin();
+    const dayMap = getCombinedDayMin(), today = getTodayISO();
+    const last28 = getLastNDaysISO(28), studied = last28.filter(d => (dayMap[d] || 0) > 0);
+    const avg = studied.length ? studied.reduce((x, d) => x + dayMap[d], 0) / studied.length : 0;
+    const best = last28.reduce((b, d) => (dayMap[d] || 0) > (dayMap[b] || 0) ? d : b, last28[0]);
+    const metaDays = last28.filter(d => (dayMap[d] || 0) >= 360).length;
+    // calendário: 6 semanas, de segunda a domingo
+    const start = new Date(getWeekStartISO() + 'T12:00:00'); start.setDate(start.getDate() - 35);
+    const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); cells.push(getTodayISO(d)); }
+    const firstStudy = Object.keys(dayMap).filter(d => dayMap[d] > 0).sort()[0] || today;
+    const MES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+    const txtOn = c => ['#FACC15', '#86EFAC'].includes(c) ? '#1F2937' : '#fff';
+    const kpi = (lbl, val, sub) => `<div class="card" style="padding:12px 14px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">${lbl}</div><div class="font-display tabular" style="font-size:24px;font-weight:800;line-height:1.2;">${val}</div><div style="font-size:11px;color:var(--text-muted);">${sub}</div></div>`;
     box.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
+        ${kpi('Sequência atual', getStudyStreak() + ' dias', 'seguidos estudando')}
+        ${kpi('Dias estudados', studied.length + ' / 28', 'nos últimos 28 dias')}
+        ${kpi('Dias com meta (6h)', metaDays, 'nos últimos 28 dias')}
+        ${kpi('Média por dia estudado', fmtHM(Math.round(avg)), 'melhor: ' + fmtDateBR(best).slice(0, 5) + ' · ' + fmtHM(dayMap[best] || 0))}
+      </div>
       <div class="grid-2">
         <div class="card">
-          <div class="card-header"><div class="card-title">Mapa de constância (28 dias)</div><span class="badge success">${getStudyStreak()} dias seguidos</span></div>
-          <div class="heatmap-grid" style="margin-bottom:14px;">${getLastNDaysISO(28).map(y=>{const m=dayMap[y]||0;return `<div class="hm-cell ${m===0?'':(m<120?'hm-1':(m<300?'hm-2':(m<480?'hm-3':'hm-4')))}" title="${fmtDateBR(y)}: ${fmtHM(m)}"></div>`;}).join('')}</div>
+          <div class="card-header"><div class="card-title">Mapa de constância · 6 semanas</div></div>
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;">
+            ${['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].map(w => `<div style="text-align:center;font-size:10.5px;font-weight:700;color:var(--text-muted);">${w}</div>`).join('')}
+            ${cells.map((d, ci) => { const pre = d < firstStudy, fut = d > today || pre, m = dayMap[d] || 0, c = fut ? 'transparent' : hmColor(m), dn = Number(d.slice(8)), lbl = (dn === 1 || ci === 0) ? `${dn} ${MES[Number(d.slice(5, 7)) - 1]}` : dn;
+              return `<div title="${fmtDateBR(d)}: ${pre ? 'antes de começar' : (fut ? 'futuro' : fmtHM(m))}" style="aspect-ratio:1;min-height:34px;border-radius:8px;background:${c};${fut ? 'border:1px dashed var(--border);' : ''}${d === today ? 'outline:2.5px solid var(--text);outline-offset:1px;' : ''}display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;color:${fut ? 'var(--text-muted)' : txtOn(c)};">
+                <span style="font-size:11.5px;font-weight:700;">${lbl}</span>${!fut && m ? `<span class="tabular" style="font-size:9.5px;opacity:.9;">${fmtHShort(m)}</span>` : ''}</div>`; }).join('')}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);margin-top:10px;">${HM_LEVELS.map(([,c,l])=>`<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:11px;height:11px;border-radius:3px;background:${c};display:inline-block;"></span>${l}</span>`).join('')}<span>· contorno = hoje</span></div>
         </div>
         <div class="card">
-          <div class="card-header"><div class="card-title">Média de horas por dia da semana</div></div>
+          <div class="card-header"><div class="card-title">Média de horas por dia da semana</div><span class="badge neutral">conta os dias sem estudo</span></div>
           <div class="chart-box tall"><canvas id="chartAna1"></canvas></div>
         </div>
       </div>`;
     setTimeout(()=>{
       const sums=[0,0,0,0,0,0,0], cnts=[0,0,0,0,0,0,0];
-      Object.entries(dayMap).forEach(([d,m])=>{ const w=new Date(d+'T12:00:00').getDay(); sums[w]+=m/60; cnts[w]++; });
-      charts.ana1=new Chart(document.getElementById('chartAna1'),{type:'bar',data:{labels:['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'],datasets:[{data:sums.map((s,i)=>cnts[i]?+(s/cnts[i]).toFixed(1):0),backgroundColor:c1,borderRadius:8}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{grid:{color:grid},ticks:{color:txt,callback:v=>v+'h'}}}}});
+      const firstD = Object.keys(dayMap).filter(d=>dayMap[d]>0).sort()[0];
+      if (firstD) { const d0=new Date(firstD+'T12:00:00'); for (let d=new Date(d0); getTodayISO(d)<=today; d.setDate(d.getDate()+1)) { const k=getTodayISO(d), w=(d.getDay()+6)%7; sums[w]+=(dayMap[k]||0); cnts[w]++; } }
+      const avgMin = sums.map((s,i)=>cnts[i]?s/cnts[i]:0);
+      charts.ana1=new Chart(document.getElementById('chartAna1'),{type:'bar',data:{labels:['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],datasets:[{data:avgMin.map(m=>+(m/60).toFixed(2)),backgroundColor:avgMin.map(m=>hmColor(m)),borderRadius:8,labelFmt:v=>fmtHShort(Math.round(v*60))}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:16}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>'Média: '+fmtHM(Math.round(ctx.raw*60))}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{beginAtZero:true,grid:{color:grid},ticks:{color:txt,callback:v=>v+'h'}}}}});
     },30);
   }
 }
@@ -3488,6 +4108,20 @@ function openAddActivityModal(){ openModal(`<h3 style="font-size:17px;margin-bot
 
 let masteryFilter='todos';
 function filterMastery(f,btn){ masteryFilter=f; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderMastery(); }
+const NIVEL_OPTS = [['', 'Sem nível'], ['Fraco', 'Fraco'], ['Médio', 'Médio'], ['Bom', 'Bom'], ['Domino', 'Dominado']];
+const NIVEL_COL = { Fraco: '#DC2626', 'Médio': '#F59E0B', Bom: '#3B82F6', Domino: '#16A34A' };
+function reviewNivelSelect(r) {
+  const nv = r.nivel || '', col = NIVEL_COL[nv] || 'var(--text-muted)';
+  return `<select class="select-box" title="Mudar o nível de domínio" style="width:auto;padding:3px 6px;font-size:12px;font-weight:700;color:${col};border-color:${col};" onchange="setReviewNivel('${r.id}', this.value)">${NIVEL_OPTS.map(([v, l]) => `<option value="${v}" ${v === nv ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+}
+function setReviewNivel(rid, v) {
+  const r = getAllReviews().find(x => x.id === rid); if (!r) return;
+  const nv = v === '' ? null : v;
+  if (r.tid) { state.topicOverrides[r.tid] = Object.assign({}, state.topicOverrides[r.tid] || {}, { nivel: nv }); if (state.reviewNivel) delete state.reviewNivel[rid]; }
+  else { state.reviewNivel = state.reviewNivel || {}; state.reviewNivel[rid] = nv; }
+  saveState(); renderReviews(); if (currentView === 'hoje') renderHome();
+  showToast(`Domínio de "${r.topic}" atualizado para: ${(NIVEL_OPTS.find(o => o[0] === v) || [, 'Sem nível'])[1]}`);
+}
 function nivelBadge(nv){ if(nv==='Domino') return '<span class="badge success">Dominado</span>'; if(nv==='Bom') return '<span class="badge primary">Bom</span>'; if(nv==='Médio') return '<span class="badge warn">Médio</span>'; if(nv==='Fraco') return '<span class="badge danger">Fraco</span>'; return '<span class="badge neutral">Sem nível</span>'; }
 
 function setTopicMastery(tid, nivelVal) {
@@ -3873,27 +4507,30 @@ function completeReviewItem(id) {
 function renderReviews(){
   updateReviewBadges();
   const sf=document.getElementById('revSubjFilter').value, list=getAllReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
-  document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${nivelBadge(r.nivel)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="completeReviewItem('${r.id}')">Concluir</button>`:`<span class="badge success">${fmtDateBR(r.doneDate)}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
+  document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Ação</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td>${r.status!=='done'?`<button class="btn btn-soft btn-sm" onclick="completeReviewItem('${r.id}')">Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
 }
 
 
-function renderSessions(){ document.getElementById('sessionsTableBody').innerHTML=[...state.customSessions,...REAL.sessions].slice(0,30).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td></tr>`).join(''); renderQuestionLaps(); }
+let sessShowN = 40;
+function renderSessions(){ const _all = getAllSessionsEff(); document.getElementById('sessionsTableBody').innerHTML=_all.slice(0,sessShowN).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (_all.length > sessShowN ? `<tr><td colspan="7" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${_all.length - sessShowN})</button></td></tr>` : ''); renderQuestionLaps(); }
 
 function renderSimulados(){ document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join(''); }
 function buildSimCharts(){
   const c1=getCss('--chart-1'), c2=getCss('--chart-2'), c3=getCss('--chart-3'), c4=getCss('--chart-4'), txt=getCss('--text-muted'), grid=getCss('--border');
   destroyChart('simEvo'); destroyChart('simSubj');
-  const v=[...state.customSims,...REAL.sims].filter(s=>s.n&&s.ac!=null).reverse();
-  const x1=document.getElementById('chartSimEvo'); if(x1) charts.simEvo=new Chart(x1,{type:'line',data:{labels:v.map(s=>fmtDateBR(s.date).slice(0,5)),datasets:[{data:v.map(s=>Math.round(s.ac/s.n*100)),borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}}}}});
-  const x2=document.getElementById('chartSimSubj'), ks=['Português','Matemática','Específicos','Informática'];
-  if(x2) charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:ks.map(k=>{const[a,f]=REAL.subjQ[k]||[0,1];return Math.round(a/f*100);}),backgroundColor:[c1,c2,c3,c4],borderRadius:8}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:v=>v+'%'}}}}});
+  const v=[...state.customSims,...REAL.sims].filter(s=>s.n&&s.ac!=null).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+  const x1=document.getElementById('chartSimEvo'); if(x1){ const p=v.map(s=>Math.round(s.ac/s.n*100)), lb=v.map(s=>fmtDateBR(s.date).slice(0,5)); charts.simEvo=new Chart(x1,{type:'line',data:{labels:lb,datasets:[{label:'Aproveitamento',data:p,borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.3,pointRadius:4,pointBackgroundColor:p.map(accColor),labelFmt:x=>x+'%'},{label:'Meta 90%',data:lb.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true},{label:'Corte 50%',data:lb.map(()=>50),borderColor:'#DC2626',borderDash:[4,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18,left:14,right:18}},plugins:{legend:{position:'bottom',labels:{color:txt,boxWidth:12}},valueLabels:{color:txt}},scales:{x:{grid:{display:false},ticks:{color:txt,maxRotation:0,autoSkip:true}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
+  const x2=document.getElementById('chartSimSubj'), ks=SUBJ3.map(([k])=>k);
+  if(x2){ const sq=getCombinedSubjQ(), g={}; Object.entries(sq).forEach(([k,[a,f]])=>{const s=k==='Informática'?'Específicos':k; const x=g[s]||(g[s]=[0,0]); x[0]+=a; x[1]+=f;}); const pv=ks.map(k=>{const[a,f]=g[k]||[0,0];return f?Math.round(a/f*100):0;}); charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:pv,backgroundColor:SUBJ3.map(([,c])=>c),borderRadius:8,barPercentage:0.55,labelFmt:x=>x+'%'},{type:'line',data:ks.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?'Meta 90%':ctx.raw+'% de acerto'}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
 }
-function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="${getTodayISO()}" /><input class="input" type="number" id="nsN" value="50" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||50,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
+function openAddSimModal(){ openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado</h3><input class="input" id="nsName" placeholder="Nome" style="margin-bottom:8px;" /><div class="grid-3" style="gap:8px;margin-bottom:14px;"><input class="input" type="date" id="nsDate" value="${getTodayISO()}" /><input class="input" type="number" id="nsN" value="40" /><input class="input" type="number" id="nsA" value="41" /></div><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="state.customSims.unshift({id:'cs'+Date.now(),name:document.getElementById('nsName').value||'Simulado',date:document.getElementById('nsDate').value,n:Number(document.getElementById('nsN').value)||40,ac:Number(document.getElementById('nsA').value)||0,banca:'Externo',type:'Externo'});saveState();closeModal();renderSimulados();buildSimCharts();showToast('Simulado salvo!');">Salvar</button></div>`); }
 
 function renderErrors(){
   renderAttentionPoints();
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
-  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
+  const so=document.getElementById('errSortOrder')?.value||'new';
+  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
+    .map((e,i)=>[e,i]).sort((x,y)=>{ const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
   document.getElementById('errorsList').innerHTML=list.slice(0,25).map(e=>`
     <div class="card" style="padding:15px;">
@@ -3938,7 +4575,7 @@ function showDayDetail(y){
   document.getElementById('dayDetailBox').innerHTML=`<div class="grid-2" style="gap:10px;"><div style="padding:12px;border-radius:12px;background:var(--tint-2);"><div style="font-size:11.5px;color:var(--text-muted);">Horas</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${fmtHM(mins)}</div></div><div style="padding:12px;border-radius:12px;background:var(--tint-1);"><div style="font-size:11.5px;color:var(--text-muted);">Questões</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${qf?`${qa}/${qf}`:'—'}</div></div></div>`;
 }
 
-function renderConfig(){ renderNotaCfg();
+function renderConfig(){ renderNotaCfg(); renderExtImportCard();
   const gIn=document.getElementById('cfgGeminiUrl'); if(gIn) gIn.value=state.geminiProjectUrl||'https://gemini.google.com/app';
   const nIn=document.getElementById('cfgNotebookUrl'); if(nIn) nIn.value=state.notebookUrl||'https://notebooklm.google.com/';
   const h=REAL.historicoImportadoKeys;
@@ -3969,6 +4606,7 @@ document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=
 document.getElementById('collapseBtn').onclick = () => document.getElementById('sidebar').classList.toggle('collapsed');
 document.getElementById('mobileMenuBtn').onclick = () => document.getElementById('sidebar').classList.toggle('mobile-open');
 
+state.activeExam = 'SETEC'; // padrão ao abrir: SETEC (o concurso que está estudando agora)
 applyTheme(state.theme, true);
 renderExamSelectors();
 renderHome();
@@ -3976,6 +4614,7 @@ restoreTimerFromState();
 syncTimerUI();
 syncExternalLinks();
 ensureAllErrorQuestions();
+if (migrateBankLog()) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
 initFirebase();
 setTimeout(buildHomeCharts, 80);
 setInterval(checkDayRollover, 30000);
