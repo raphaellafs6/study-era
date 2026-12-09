@@ -1137,15 +1137,43 @@ function setCloudUI(ok, text) {
   if (txt) txt.textContent = text;
   if (log) log.textContent = text + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
-let _lastAppliedCloudTs = 0;
+const CLIENT_ID = 'dev_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+let _lastAppliedKey = '';
 let _unsubFirestore = null;
-function applyRemotePayload(rem, manual) {
+let _isApplyingRemote = false;
+
+function logCloud(msg) {
+  const log = document.getElementById('cloudLogBox');
+  if (log) log.textContent = msg + ' · ' + new Date().toLocaleTimeString('pt-BR');
+}
+
+function applyRemoteDoc(docData, fromRealtime, manual) {
+  if (!docData || !docData.payload) return;
+  const writerId = docData.writerId || '';
+  const remTs = Number(docData.updatedAt || 0);
+  const remRev = Number(docData.syncRev || 0);
+  const key = `${remRev}_${remTs}_${writerId}`;
+
+  // Ignore our own echo from Firestore
+  if (!manual && writerId && writerId === CLIENT_ID) return;
+  if (!manual && key === _lastAppliedKey) return;
+
+  let rem;
+  try { rem = JSON.parse(docData.payload); } catch (e) { return; }
   if (!rem || typeof rem !== 'object') return;
-  const remTs = Number(rem.updatedAt || 0);
+
+  const locRev = Number(state.syncRev || 0);
   const locTs = Number(state.updatedAt || 0);
-  if (manual || (remTs > locTs && remTs !== _lastAppliedCloudTs)) {
-    _lastAppliedCloudTs = remTs;
+  // Apply if: manual pull, OR real-time push from ANOTHER device, OR cloud has higher rev/timestamp
+  const shouldApply = manual || fromRealtime || (remRev > locRev) || (remRev === locRev && remTs > locTs);
+  if (!shouldApply) return;
+
+  _lastAppliedKey = key;
+  _isApplyingRemote = true;
+  try {
     state = Object.assign(state, rem);
+    state.syncRev = Math.max(locRev, remRev);
+    state.updatedAt = Math.max(locTs, remTs);
     if (!state.planOverrides) state.planOverrides = {};
     if (!state.topicOverrides) state.topicOverrides = {};
     if (!state.mapaChecks) state.mapaChecks = {};
@@ -1153,10 +1181,15 @@ function applyRemotePayload(rem, manual) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
     applyTheme(state.theme || 'digital-cool', true);
     renderExamSelectors();
-    goView(currentView);
+    if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); }
+    else goView(currentView);
+    if (window.lucide) lucide.createIcons();
     setCloudUI(true, 'Firestore: Sincronizado');
+    logCloud(`Recebido da nuvem (rev #${state.syncRev})`);
     if (manual) showToast('Dados baixados do Firestore!');
-    else showToast('Atualizado em tempo real pela nuvem!');
+    else if (fromRealtime) showToast('Sincronizado de outro aparelho!');
+  } finally {
+    _isApplyingRemote = false;
   }
 }
 
@@ -1167,21 +1200,33 @@ function initFirebase() {
       db = firebase.firestore();
       cloudConnected = true;
       setCloudUI(true, 'Firestore: Conectado');
+      logCloud('Conectado ao Firestore (escuta em tempo real ativa)');
       pullFromFirestore(false);
-      // Real-time sync across MacBook, Windows, iPad & iPhone
       if (_unsubFirestore) { try { _unsubFirestore(); } catch(e) {} }
+      let firstSnap = true;
       _unsubFirestore = db.collection('studyera_users').doc('rapha_main').onSnapshot(snap => {
-        if (snap.exists && snap.data() && snap.data().payload) {
-          try { applyRemotePayload(JSON.parse(snap.data().payload), false); } catch(e) {}
+        if (snap.exists && snap.data()) {
+          // Ignore local uncommitted writes; apply any server update from another device immediately
+          if (!snap.metadata.hasPendingWrites) {
+            applyRemoteDoc(snap.data(), !firstSnap, false);
+          }
         }
+        firstSnap = false;
       }, err => {
-        setCloudUI(false, 'Modo Local');
+        setCloudUI(false, 'Erro Firestore: ' + (err && err.code ? err.code : 'regras'));
+        logCloud('Erro onSnapshot: ' + (err && err.message ? err.message : String(err)));
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') pullFromFirestore(false);
       });
-    } else setCloudUI(false, 'Modo Local');
-  } catch (e) { cloudConnected = false; setCloudUI(false, 'Modo Local'); }
+    } else {
+      setCloudUI(false, 'Modo Local (SDK offline)');
+    }
+  } catch (e) {
+    cloudConnected = false;
+    setCloudUI(false, 'Modo Local');
+    logCloud('Erro initFirebase: ' + (e && e.message ? e.message : String(e)));
+  }
 }
 
 /* ==================== APP STATE ==================== */
@@ -1257,29 +1302,51 @@ function getTopicById(tid) {
 
 let syncTimer = null;
 function saveState() {
+  if (_isApplyingRemote) return;
   state.updatedAt = Date.now();
+  state.syncRev = (Number(state.syncRev || 0)) + 1;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
-  if (cloudConnected && db) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncToFirestore(false), 1800); }
+  if (cloudConnected && db) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncToFirestore(false), 350); }
 }
 async function syncToFirestore(manual) {
   if (!db) { if (manual) showToast('Salvo localmente (offline).'); return; }
   try {
     setCloudUI(true, 'Firestore: Salvando...');
-    await db.collection('studyera_users').doc('rapha_main').set({ updatedAt: state.updatedAt || Date.now(), payload: JSON.stringify(state) }, { merge: true });
+    const ts = state.updatedAt || Date.now();
+    const rev = Number(state.syncRev || 1);
+    await db.collection('studyera_users').doc('rapha_main').set({
+      updatedAt: ts,
+      syncRev: rev,
+      writerId: CLIENT_ID,
+      payload: JSON.stringify(state)
+    }, { merge: true });
     setCloudUI(true, 'Firestore: Sincronizado');
+    logCloud(`Enviado para nuvem (rev #${rev})`);
     if (manual) showToast('Sincronizado com Firebase Firestore!');
-  } catch (e) { setCloudUI(false, 'Local (verifique regras)'); if (manual) showToast('Salvo localmente. Verifique as regras do Firestore.'); }
+  } catch (e) {
+    const code = e && e.code ? e.code : 'erro';
+    setCloudUI(false, 'Erro: ' + code);
+    logCloud('Falha ao salvar: ' + (e && e.message ? e.message : String(e)));
+    if (manual) showToast('Erro ao salvar na nuvem (' + code + '). Veja Configurações.');
+  }
 }
 async function pullFromFirestore(manual) {
   if (!db) return;
   try {
-    const snap = await db.collection('studyera_users').doc('rapha_main').get();
+    const ref = db.collection('studyera_users').doc('rapha_main');
+    let snap;
+    try { snap = await ref.get({ source: 'server' }); } catch(_) { snap = await ref.get(); }
     if (snap.exists && snap.data() && snap.data().payload) {
-      const rem = JSON.parse(snap.data().payload);
-      applyRemotePayload(rem, !!manual);
-    } else if (manual) await syncToFirestore(true);
+      applyRemoteDoc(snap.data(), false, !!manual);
+    } else if (manual) {
+      await syncToFirestore(true);
+    }
     setCloudUI(true, 'Firestore: Sincronizado');
-  } catch(e) { setCloudUI(false, 'Modo Local'); }
+  } catch(e) {
+    const code = e && e.code ? e.code : 'offline';
+    setCloudUI(false, 'Modo Local (' + code + ')');
+    logCloud('Falha ao baixar: ' + (e && e.message ? e.message : String(e)));
+  }
 }
 
 /* ==================== UTILS ==================== */
