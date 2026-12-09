@@ -902,8 +902,14 @@ textarea { resize: vertical; }
         </div>
 
         <div class="card">
-          <div class="card-header"><div class="card-title"><i data-lucide="history"></i>Histórico de sessões (inclui tempo automático de questões)</div></div>
-          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
+          <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+            <div class="card-title"><i data-lucide="history"></i><span id="sessHistTitle">Histórico de sessões de estudo</span></div>
+            <div class="tab-bar" id="sessHistTabBar" style="margin:0;">
+              <button class="tab-btn active" data-shtab="tempo" onclick="setSessHistTab('tempo',this)">Sessões de estudo (<span id="shCntTempo">0</span>)</button>
+              <button class="tab-btn" data-shtab="questoes" onclick="setSessHistTab('questoes',this)">Histórico de questões (<span id="shCntQuest">0</span>)</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto;"><table class="data-table"><thead id="sessionsTableHead"><tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
         </div>
       </section>
 
@@ -1184,7 +1190,7 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
     stripDropped(state);
     ensureAllErrorQuestions();
     migrateBankLog();
-    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
+    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!Array.isArray(state.hiddenQIds)) state.hiddenQIds = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
     if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
     state.syncRev = Math.max(locRev, remRev);
     state.updatedAt = Math.max(locTs, remTs);
@@ -1278,31 +1284,238 @@ function importExternalAttention(list, weak) {
   });
   return added;
 }
-let _unsubInbox = null;
-function listenExternalInbox() {
-  if (!db || _unsubInbox) return;
-  try {
-    _unsubInbox = db.collection('studyera_users').doc(EXT_INBOX_DOC).onSnapshot(snap => {
-      if (appOutdated || !snap.exists) return;
-      const d = snap.data() || {};
-      const r = importExternalTime(d.entries || [], d.source || 'externo');
-      const pa = importExternalAttention(d.attention, d.weak);
-      if (r.added || r.updated || pa) {
-        saveState();
-        if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
-        logCloud(`Integração: +${r.added} / ~${r.updated} sessões de tempo, +${pa} ponto(s) de atenção`);
+/* ==================== QUESTÕES VINDAS DA EXTENSÃO CHROME (Gran / Tec) ====================
+   A extensão grava em studyera_users/rapha_questions_inbox (campo mapa "items")
+   ou, em fallback de regras, em studyera_users/rapha_inbox (campo mapa "extQuestions").
+   - Toda questão entra em qLog (real: true → conta na Nota Prevista) e numa sessão diária agrupada.
+   - Questões erradas (ou marcadas como dúvida/chute) entram completas no Banco + Caderno de Erros + Revisões R1/R7/R30. */
+const EXT_QUESTIONS_DOC = 'rapha_questions_inbox';
+function resolveExtQuestionMeta(raw) {
+  const txt = [raw.rawSubj, raw.rawTopic, raw.rawHeader, raw.orgao, raw.q || ''].filter(Boolean).join(' ');
+  const det = typeof detectSessionMeta === 'function' ? detectSessionMeta(txt) : { subj: null, topic: null, cargo: null };
+  let subj = raw.subjOverride || '';
+  if (!subj) {
+    const subjPool = normTxt([raw.rawSubj, raw.rawHeader].filter(Boolean).join(' '));
+    if (/lingua portuguesa|portugues/.test(subjPool)) subj = 'Português';
+    else if (/informatica/.test(subjPool)) subj = 'Informática';
+    else if (/matematica|raciocinio logico/.test(subjPool)) subj = 'Matemática';
+    else subj = normExtSubj(raw.rawSubj) || det.subj || normExtSubj(raw.rawHeader) || 'A classificar';
+  }
+  const topicObj = det.topic && det.topic.subj === subj ? det.topic : null;
+  const tid = topicObj ? topicObj.id : '';
+  const topic = topicObj ? topicObj.name : (String(raw.rawTopic || '').trim().slice(0, 120) || (subj === 'A classificar' ? 'Sem assunto identificado' : subj));
+  const cargo = raw.cargoOverride || det.cargo || 'ambos';
+  return { subj, topic, tid, cargo };
+}
+function importExternalQuestions(itemsMap) {
+  if (!itemsMap || typeof itemsMap !== 'object') return { added: 0, correct: 0, errors: 0, upgraded: 0 };
+  const list = Array.isArray(itemsMap) ? itemsMap : Object.values(itemsMap);
+  if (!list.length) return { added: 0, correct: 0, errors: 0, upgraded: 0 };
+  state.extImported = state.extImported || {};
+  state.customSessions = state.customSessions || [];
+  state.customQuestions = state.customQuestions || [];
+  state.customErrors = state.customErrors || [];
+  state.wrongQIds = state.wrongQIds || [];
+  state.qLog = state.qLog || [];
+
+  const res = { added: 0, correct: 0, errors: 0, upgraded: 0 };
+  list.sort((a, b) => (Number(a && a.ts) || 0) - (Number(b && b.ts) || 0));
+
+  list.forEach(raw => {
+    if (!raw || typeof raw !== 'object' || !raw.id) return;
+    const safeId = String(raw.id).replace(/[^\w]/g, '_').slice(0, 80);
+    const key = 'eq:' + safeId;
+    const prev = state.extImported[key];
+    const isErrOrDoubt = !raw.correct || !!raw.doubt;
+    const needsUpgrade = !!(prev && !prev.hasError && isErrOrDoubt && raw.hasFull);
+    if (prev && !needsUpgrade) return;
+
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) ? String(raw.date) : getTodayISO();
+    const ts = Number(raw.ts) > 0 ? Number(raw.ts) : Date.now();
+    const exam = raw.exam === 'CETESB' ? 'CETESB' : 'SETEC';
+    const plat = raw.platform === 'gran' ? 'Gran Questões' : (raw.platform === 'tec' ? 'Tec Concursos' : 'Extensão');
+    const platKey = raw.platform === 'gran' ? 'gran' : (raw.platform === 'tec' ? 'tec' : 'ext');
+    const { subj, topic, tid, cargo } = resolveExtQuestionMeta(raw);
+
+    // 0) Questão capturada SEM responder ("Salvar no banco"): entra APENAS no Banco como Questão Real (não conta em Nota Prevista nem Histórico de questões)
+    if (raw.savedOnly) {
+      const qid = 'extq_' + safeId;
+      const opts = Array.isArray(raw.opts) ? raw.opts.map(o => String(o || '').trim()).filter(Boolean) : [];
+      const ans = Number.isInteger(raw.ans) && raw.ans >= 0 && raw.ans < opts.length ? raw.ans : -1;
+      const selfCheck = opts.length < 2;
+      const qStem = String(raw.q || '').trim() || `Questão ${raw.sourceId || safeId} (${plat})`;
+      const gabTxt = raw.gab ? `Gabarito ${raw.gab}${ans >= 0 && opts[ans] ? ' — ' + opts[ans] : ''}` : '';
+      const expFull = [gabTxt, raw.url ? 'Link: ' + raw.url : ''].filter(Boolean).join('\n') || 'Questão salva do site para resolver no StudyEra.';
+      const bancaLabel = [plat, raw.banca].filter(Boolean).join(' · ');
+      if (!state.customQuestions.some(q => q.id === qid)) {
+        state.customQuestions.unshift({
+          id: qid, subj, topic, tid, cargo,
+          banca: bancaLabel,
+          ano: Number(raw.ano) || Number(date.slice(0, 4)),
+          lv: 'M',
+          q: qStem,
+          assocText: String(raw.assocText || '').trim(),
+          opts: selfCheck ? [] : opts,
+          ans,
+          exp: expFull,
+          selfCheck,
+          real: true,
+          savedOnly: true,
+          sourceUrl: raw.url || ''
+        });
       }
-    }, err => { logCloud('Caixa do app externo indisponível: ' + (err && err.code ? err.code : err)); });
-  } catch (e) { logCloud('Erro ao ouvir caixa do app externo: ' + e.message); }
+      state.extImported[key] = { at: Date.now(), hasError: false, savedOnly: true };
+      res.savedOnly = (res.savedOnly || 0) + 1;
+      return;
+    }
+
+    if (!prev) {
+      // 1) qLog agrupado por dia/plataforma/matéria/assunto(tid)/cargo (src: 'sessao', real: true)
+      //    Assim acertos E erros entram na Nota Prevista, Questões Hoje, Estatísticas Totais e todos os gráficos!
+      const tidKey = tid ? normTxt(tid).replace(/\W+/g, '') : 'none';
+      const qlogId = `extql_${date}_${platKey}_${normTxt(subj).replace(/\W+/g, '')}_${tidKey}_${cargo}_${exam}`;
+      let ql = state.qLog.find(x => x.id === qlogId);
+      if (!ql) {
+        ql = { id: qlogId, d: date, ts, subj, tid, cargo, n: 0, a: 0, real: true, type: 'real', src: 'sessao', extPlatform: platKey, exam };
+        state.qLog.push(ql);
+      }
+      ql.n++;
+      if (raw.correct) ql.a++;
+      ql.ts = Math.max(Number(ql.ts) || 0, ts);
+
+      // 2) Sessão diária agrupada por plataforma/matéria/assunto
+      const topicSlug = normTxt(topic).replace(/\W+/g, '').slice(0, 28) || 'geral';
+      const sid = `extqs_${date}_${platKey}_${normTxt(subj).replace(/\W+/g, '')}_${topicSlug}_${exam}`;
+      let sess = state.customSessions.find(s => s.id === sid);
+      if (!sess) {
+        sess = { id: sid, ts, date, subj, topic: `${topic} (${plat})`, tid, min: 0, exam, n: 0, a: 0, qType: 'real', cargo, src: 'ext_questoes' };
+        state.customSessions.unshift(sess);
+      }
+      sess.n++;
+      if (raw.correct) sess.a++;
+      sess.ts = Math.max(Number(sess.ts) || 0, ts);
+
+      res.added++;
+      if (raw.correct && !raw.doubt) res.correct++;
+    }
+
+    // 3) Se errou ou marcou dúvida/chute: salva completa no Banco + Caderno de Erros + Revisões
+    if (isErrOrDoubt) {
+      const qid = 'extq_' + safeId;
+      const opts = Array.isArray(raw.opts) ? raw.opts.map(o => String(o || '').trim()).filter(Boolean) : [];
+      const ans = Number.isInteger(raw.ans) && raw.ans >= 0 && raw.ans < opts.length ? raw.ans : -1;
+      const selfCheck = opts.length < 2;
+      const qStem = String(raw.q || '').trim() || `Questão ${raw.sourceId || safeId} (${plat})`;
+      const gabTxt = raw.gab ? `Gabarito ${raw.gab}${ans >= 0 && opts[ans] ? ' — ' + opts[ans] : ''}` : '';
+      const expParts = [gabTxt, raw.exp ? String(raw.exp).trim() : '', raw.url ? 'Link: ' + raw.url : ''].filter(Boolean);
+      const expFull = expParts.join('\n') || 'Resposta registrada pela extensão.';
+      const bancaLabel = [plat, raw.banca].filter(Boolean).join(' · ');
+
+      if (!state.customQuestions.some(q => q.id === qid)) {
+        const cq = {
+          id: qid, subj, topic, tid,
+          banca: bancaLabel,
+          ano: Number(raw.ano) || Number(date.slice(0, 4)),
+          lv: 'M',
+          q: qStem,
+          assocText: String(raw.assocText || '').trim(),
+          opts: selfCheck ? [] : opts,
+          ans,
+          exp: expFull,
+          selfCheck,
+          real: true,
+          sourceUrl: raw.url || ''
+        };
+        state.customQuestions.unshift(cq);
+      }
+
+      if (!state.customErrors.some(e => e.qid === qid)) {
+        const markedLine = raw.marked
+          ? `\nMarquei: ${raw.marked}${(Number.isInteger(raw.markedIdx) && opts[raw.markedIdx]) ? ' — ' + opts[raw.markedIdx] : ''}`
+          : '';
+        const metaLine = [plat, raw.banca, raw.ano || ''].filter(Boolean).join(' · ');
+        state.customErrors.unshift({
+          id: 'ce_' + qid,
+          qid,
+          date,
+          subj,
+          topic,
+          tid,
+          mot: raw.doubt ? 'Acertei com dúvida / chute' : 'Falta de conhecimento',
+          rev: false,
+          txt: (metaLine ? `[${metaLine}]\n` : '') + qStem + markedLine + (raw.url ? `\nFonte: ${raw.url}` : ''),
+          ok: expFull
+        });
+      }
+      if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
+      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(subj, topic, tid);
+
+      if (needsUpgrade) res.upgraded++;
+      else res.errors++;
+    }
+
+    state.extImported[key] = { at: Date.now(), hasError: isErrOrDoubt };
+  });
+
+  return res;
+}
+let _unsubInbox = null;
+let _unsubExtQuestions = null;
+function applyExtQuestionsImport(itemsMap) {
+  const rq = importExternalQuestions(itemsMap);
+  if (rq.added || rq.upgraded || rq.savedOnly) {
+    saveState();
+    if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
+    const parts = [];
+    if (rq.added) parts.push(`+${rq.added} questão(ões) (${rq.correct} acerto(s), ${rq.errors} no Caderno de Erros)`);
+    if (rq.upgraded) parts.push(`${rq.upgraded} enviada(s) ao Caderno de Erros`);
+    if (rq.savedOnly) parts.push(`+${rq.savedOnly} salva(s) no Banco (questões reais)`);
+    const msg = 'Extensão: ' + parts.join(' · ');
+    logCloud(msg);
+    showToast(msg);
+  }
+}
+function listenExternalInbox() {
+  if (!db) return;
+  if (!_unsubInbox) {
+    try {
+      _unsubInbox = db.collection('studyera_users').doc(EXT_INBOX_DOC).onSnapshot(snap => {
+        if (appOutdated || !snap.exists) return;
+        const d = snap.data() || {};
+        const r = importExternalTime(d.entries || [], d.source || 'externo');
+        const pa = importExternalAttention(d.attention, d.weak);
+        if (r.added || r.updated || pa) {
+          saveState();
+          if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
+          logCloud(`Integração: +${r.added} / ~${r.updated} sessões de tempo, +${pa} ponto(s) de atenção`);
+        }
+        if (d.extQuestions) applyExtQuestionsImport(d.extQuestions);
+      }, err => { logCloud('Caixa do app externo indisponível: ' + (err && err.code ? err.code : err)); });
+    } catch (e) { logCloud('Erro ao ouvir caixa do app externo: ' + e.message); }
+  }
+  if (!_unsubExtQuestions) {
+    try {
+      _unsubExtQuestions = db.collection('studyera_users').doc(EXT_QUESTIONS_DOC).onSnapshot(snap => {
+        if (appOutdated || !snap.exists) return;
+        const d = snap.data() || {};
+        if (d.items) applyExtQuestionsImport(d.items);
+      }, err => { logCloud('Caixa da extensão indisponível: ' + (err && err.code ? err.code : err)); });
+    } catch (e) { logCloud('Erro ao ouvir caixa da extensão: ' + e.message); }
+  }
 }
 function renderExtImportCard() {
   const box = document.getElementById('extImportCard'); if (!box) return;
   const ss = (state.customSessions || []).filter(s => s.src === 'externo');
   const tot = ss.reduce((a, s) => a + (Number(s.min) || 0), 0);
+  const qss = (state.customSessions || []).filter(s => s.src === 'ext_questoes');
+  const qTot = qss.reduce((a, s) => a + (Number(s.n) || 0), 0);
   box.innerHTML = `
-    <div class="card-header"><div><div class="card-title"><i data-lucide="plug"></i>Integração com o app de estudo</div>
-      <div style="font-size:11.5px;color:var(--text-muted);">Pronto para receber. O app grava em <code>studyera_users/${EXT_INBOX_DOC}</code>: o tempo entra nas sessões (SETEC) por matéria e o que você errar bastante lá vira ponto de atenção.</div></div>
-      <span class="badge ${ss.length ? 'success' : 'neutral'}">${ss.length ? ss.length + ' sessões · ' + fmtHM(Math.round(tot)) : 'aguardando conexão'}</span></div>
+    <div class="card-header"><div><div class="card-title"><i data-lucide="plug"></i>Integração com o app de estudo &amp; extensão Chrome</div>
+      <div style="font-size:11.5px;color:var(--text-muted);">Pronto para receber. Tempo via <code>studyera_users/${EXT_INBOX_DOC}</code> e questões do Gran/Tec via <code>studyera_users/${EXT_QUESTIONS_DOC}</code> (acertos na Nota Prevista e erros direto no Caderno de Erros).</div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <span class="badge ${qTot ? 'primary' : 'neutral'}">${qTot ? qTot + ' questões (extensão)' : 'extensão aguardando'}</span>
+        <span class="badge ${ss.length ? 'success' : 'neutral'}">${ss.length ? ss.length + ' sessões · ' + fmtHM(Math.round(tot)) : 'aguardando conexão'}</span>
+      </div></div>
     <details style="font-size:12.5px;">
       <summary style="cursor:pointer;font-weight:600;">Importar manualmente (colar JSON)</summary>
       <div style="font-size:11.5px;color:var(--text-muted);margin:6px 0;">Formato: <code>[{"date":"2026-12-09","subj":"Português","min":95}]</code> · aceita "sec" ou "hours" no lugar de "min"</div>
@@ -1390,7 +1603,7 @@ let state = {
   extraTodayMin: 0,
   autoSubjSec: { Português: 0, Matemática: 0, Específicos: 0, Informática: 0 },
   customSessions: [], customSims: [], customQuestions: [], customErrors: [],
-  wrongQIds: [], solvedQIds: {},
+  wrongQIds: [], solvedQIds: {}, hiddenQIds: [],
   notebooks: [
     { id:'nb1', name:'Revisão INDEPAC — Matemática', subj:'Matemática', exam:'SETEC', qIds: (REAL.uqCompact||[]).filter(q=>(q[1]||'').startsWith('m')).slice(0,10).map(q=>q[0]) },
     { id:'nb2', name:'Reta Final — Português', subj:'Português', exam:'SETEC', qIds: (REAL.seedCompact||[]).filter(q=>(q[1]||'').startsWith('p')).slice(0,10).map(q=>q[0]) }
@@ -2001,10 +2214,11 @@ function openPostSessionModal() { stopTimerAndSave();
 
 /* ==================== FEATURE 1: INTERACTIVE QUESTION SOLVER (SCISSORS + SKIP + AUTO STUDY TIME + REDO WRONG) ==================== */
 let qSubtab = 'resolver';
-let solverFilter = { subj: '', tid: '', topicLabel: '', lv: '', onlyWrong: false, onlyStudied: false, onlyReview: false, notebookId: null, workoutIds: null, workoutLabel: '' };
+let solverFilter = { subj: '', tid: '', topicLabel: '', lv: '', onlyWrong: false, onlyStudied: false, onlyReview: false, onlyReal: false, showSolved: false, notebookId: null, workoutIds: null, workoutLabel: '' };
 let solverIdx = 0;
 let solverCut = {};
 let solverAnswered = null;
+let solverPinId = null;
 let solverSec = 0;
 let solverInterval = null;
 
@@ -2028,7 +2242,69 @@ function getUnpackedBank() {
   _unpackedBank = [...unpack(REAL.uqCompact, 'Meu Backup (uq)'), ...unpack(REAL.seedCompact, 'Banco SETEC / INDEPAC')];
   return _unpackedBank;
 }
-function getAllQuestions() { return [...state.customQuestions, ...getUnpackedBank()]; }
+function migrateFlattenedExtQuestions() {
+  let changed = false;
+  (state.customQuestions || []).forEach(q => {
+    if (!q || !String(q.id || '').startsWith('extq_')) return;
+    if (!q.selfCheck || (q.opts && q.opts.length >= 2)) return;
+    const parts = String(q.q || '').split('\n\n');
+    if (parts.length < 2) return;
+    const last = parts[parts.length - 1];
+    const lines = last.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length >= 2 && lines.every((l, i) => l.startsWith(String.fromCharCode(65 + i) + ') '))) {
+      q.q = parts.slice(0, -1).join('\n\n');
+      q.opts = lines.map(l => l.slice(3).trim());
+      q.ans = -1;
+      q.selfCheck = false;
+      changed = true;
+    }
+  });
+  return changed;
+}
+function getAllQuestions() {
+  migrateFlattenedExtQuestions();
+  const hid = new Set(state.hiddenQIds || []);
+  return [...(state.customQuestions || []), ...getUnpackedBank()].filter(q => !hid.has(q.id));
+}
+function confirmDeleteBankQuestion(qid) {
+  const q = getAllQuestions().find(x => x.id === qid);
+  if (!q) return;
+  const preview = escHtml(String(q.q || '').slice(0, 180)) + ((q.q || '').length > 180 ? '…' : '');
+  const safeId = String(qid).replace(/'/g, "\\'");
+  openModal(`
+    <h3 style="font-size:17px;margin-bottom:8px;">Tem certeza que deseja excluir esta questão?</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Ela será removida do Banco de Questões (e de cadernos/erros ligados a ela). Suas estatísticas já registradas continuam intactas.</p>
+    <div style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;margin-bottom:14px;line-height:1.5;">
+      <div style="margin-bottom:4px;"><span class="badge primary">${escHtml(q.subj)}</span> <span class="badge neutral">${escHtml(q.banca || 'Banco')}</span></div>
+      ${preview}
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="deleteBankQuestion('${safeId}')">Sim, excluir</button>
+    </div>
+  `);
+}
+function deleteBankQuestion(qid) {
+  state.hiddenQIds = Array.isArray(state.hiddenQIds) ? state.hiddenQIds : [];
+  if (!state.hiddenQIds.includes(qid)) state.hiddenQIds.push(qid);
+  state.customQuestions = (state.customQuestions || []).filter(x => x.id !== qid);
+  state.wrongQIds = (state.wrongQIds || []).filter(id => id !== qid);
+  state.customErrors = (state.customErrors || []).filter(e => e.qid !== qid && ('errq_' + e.id) !== qid);
+  (state.notebooks || []).forEach(nb => {
+    if (Array.isArray(nb.qIds)) nb.qIds = nb.qIds.filter(id => id !== qid);
+  });
+  if (solverFilter.workoutIds) {
+    solverFilter.workoutIds = solverFilter.workoutIds.filter(id => id !== qid);
+    if (!solverFilter.workoutIds.length) { solverFilter.workoutIds = null; solverFilter.workoutLabel = ''; }
+  }
+  solverCut = {};
+  solverAnswered = null;
+  stopSolverClock();
+  saveState();
+  closeModal();
+  renderQSubtab();
+  showToast('Questão excluída do banco.');
+}
 function getFilteredSolverList() {
   let list = getAllQuestions();
   if (solverFilter.workoutIds) {
@@ -2055,17 +2331,28 @@ function getFilteredSolverList() {
   if (solverFilter.onlyWrong) {
     const idSet = new Set(getAllQuestions().map(x => x.id));
     const errQids = new Set([...state.wrongQIds, ...getAllErrors().filter(e => !e.rev).map(e => errorQuestionId(e, idSet))]);
-    list = list.filter(q => errQids.has(q.id));
+    list = list.filter(q => errQids.has(q.id) || q.id === solverPinId);
+  }
+  if (solverFilter.onlyReal) {
+    list = list.filter(q => q.real === true);
+  }
+  if (!solverFilter.showSolved && !solverFilter.onlyWrong && !solverFilter.notebookId) {
+    const solved = state.solvedQIds || {};
+    list = list.filter(q => !solved[q.id] || q.id === solverPinId);
   }
   return list;
 }
 function startWorkout(subj, count) {
-  const pool = getAllQuestions().filter(q => (!subj || q.subj === subj) && q.opts && q.opts.length >= 2);
+  const solved = state.solvedQIds || {};
+  const allPool = getAllQuestions().filter(q => (!subj || q.subj === subj) && q.opts && q.opts.length >= 2);
+  const unseen = allPool.filter(q => !solved[q.id]);
+  const pool = unseen.length >= (count || 10) ? unseen : (unseen.length ? unseen : allPool);
   const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, count || 10);
-  solverFilter = { subj:'', onlyWrong:false, onlyStudied:false, notebookId:null, workoutIds: shuffled.map(q=>q.id), workoutLabel: `Treino ${subj||'Misto'} (${shuffled.length}q)` };
+  solverPinId = null;
+  solverFilter = { subj:'', onlyWrong:false, onlyStudied:false, onlyReview:false, onlyReal:false, showSolved:false, notebookId:null, workoutIds: shuffled.map(q=>q.id), workoutLabel: `Treino ${subj||'Misto'} (${shuffled.length}q)` };
   solverIdx = 0; solverCut = {}; solverAnswered = null;
   renderQSubtab();
-  showToast(`Treino de ${subj||'Geral'} iniciado com ${shuffled.length} questões reais!`);
+  showToast(`Treino de ${subj||'Geral'} iniciado com ${shuffled.length} questões${unseen.length ? ' inéditas' : ''}!`);
 }
 function stopSolverClock() { if (solverInterval) { clearInterval(solverInterval); solverInterval=null; } }
 function startSolverClock() {
@@ -2082,13 +2369,33 @@ function toggleCutOpt(oi) {
   solverCut[oi] = !solverCut[oi];
   renderSolverCardOnly();
 }
+function setSavedQuestionAnswer(qid, correctIdx) {
+  const cq = (state.customQuestions || []).find(x => x.id === qid);
+  if (!cq || !Array.isArray(cq.opts) || correctIdx < 0 || correctIdx >= cq.opts.length) return;
+  cq.ans = correctIdx;
+  const chosen = solverAnswered;
+  solverAnswered = null;
+  if (chosen !== null && chosen >= 0) {
+    submitSolverAnswer(chosen);
+  } else {
+    saveState();
+    renderSolverCardOnly();
+    showToast(`Gabarito ${String.fromCharCode(65 + correctIdx)} salvo!`);
+  }
+}
 function submitSolverAnswer(oi) {
   if (solverAnswered !== null) return;
   const list = getFilteredSolverList();
   const q = list[solverIdx % Math.max(1, list.length)];
   if (!q) return;
   stopSolverClock();
+  solverPinId = q.id;
   solverAnswered = oi;
+  if (!q.selfCheck && (!Number.isInteger(q.ans) || q.ans < 0 || q.ans >= (q.opts || []).length)) {
+    renderSolverCardOnly();
+    showToast('Alternativa marcada! Informe o gabarito oficial abaixo para corrigir e salvar.');
+    return;
+  }
   const isOk = oi === q.ans;
   state.solvedQIds[q.id] = isOk ? 'ok' : 'err';
   logBankAnswer(q, isOk);
@@ -2115,26 +2422,95 @@ function submitSolverAnswer(oi) {
   renderSolverCardOnly();
   showToast(isOk ? (linked.length ? 'Acertou! Erro marcado como superado (revisado).' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`) : `Errou (${solverSec}s). Salva para refazer, no Caderno de Erros e nas revisões!`);
 }
-function nextSolverQ(skipped) {
+function prevSolverQ() {
+  solverPinId = null;
   const list = getFilteredSolverList();
-  if (skipped && solverSec >= 3 && list.length) {
-    const q = list[solverIdx % list.length];
+  if (!list.length) return;
+  solverIdx = (solverIdx - 1 + list.length) % list.length;
+  solverCut = {}; solverAnswered = null;
+  renderQSubtab();
+}
+function nextSolverQ(skipped) {
+  const prevList = getFilteredSolverList();
+  if (skipped && solverSec >= 3 && prevList.length) {
+    const q = prevList[solverIdx % prevList.length];
     creditAutoStudyTime(q.subj, solverSec, `Questões · ${q.subj} (tempo automático)`);
   }
-  solverIdx = (solverIdx + 1) % Math.max(1, list.length);
+  const prevPin = solverPinId;
+  solverPinId = null;
+  const nextList = getFilteredSolverList();
+  const removedCurrent = Boolean(!skipped && prevPin && !nextList.some(q => q.id === prevPin));
+  if (removedCurrent) {
+    solverIdx = nextList.length ? (solverIdx % nextList.length) : 0;
+  } else {
+    solverIdx = nextList.length ? ((solverIdx + 1) % nextList.length) : 0;
+  }
   solverCut = {}; solverAnswered = null;
   renderQSubtab();
 }
 function redoQuestionInBank(qid) {
-  const list = getAllQuestions();
+  solverPinId = null;
+  solverFilter = { subj:'', onlyWrong:false, onlyStudied:false, onlyReview:false, onlyReal:false, showSolved:true, notebookId:null, workoutIds:null, workoutLabel:'' };
+  const list = getFilteredSolverList();
   const idx = list.findIndex(q=>q.id===qid);
   goView('questoes');
-  solverFilter = { subj:'', onlyWrong:false, notebookId:null };
   solverIdx = idx >= 0 ? idx : 0;
   solverCut = {}; solverAnswered = null;
   setQSubtab('resolver');
 }
 
+function formatAssocTextHtml(raw) {
+  let lines = String(raw || '').split(/\n+/).map(l => l.trim()).filter(Boolean);
+  // Remove botões/rótulos de interface que não fazem parte do texto
+  lines = lines.filter(l => !/^(?:texto\s+associado|ocultar\s+texto\s+associado|baixar?\s+(?:o\s+)?texto|imprimir|fechar)$/i.test(l));
+  if (!lines.length) return '';
+
+  const isInstruction = (l) => {
+    const n = normTxt(l);
+    return (
+      /^(?:leia|considere|observe|analise|atente|utilize|baseando|com base|para responder|o texto a seguir|o texto abaixo|texto\s+(?:i{1,3}|iv|v|\d+)\b)/.test(n) ||
+      /(?:para responder|a questao|as questoes|texto a seguir|texto abaixo|baixe o texto|baixar o texto)/.test(n)
+    ) && l.length <= 220;
+  };
+  const isSource = (l) => /^(?:dispon[íi]vel|fonte\s*:|adaptad|extra[íi]d|retirad|in\s*:|acesso\s+em|\(?[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,},)/i.test(l);
+
+  // Separa eventuais linhas de instrução no início ("Leia o texto abaixo...", "Texto I")
+  let idx = 0;
+  const headerCmds = [];
+  while (idx < lines.length - 1 && isInstruction(lines[idx])) {
+    headerCmds.push(lines[idx]);
+    idx++;
+  }
+
+  // Detecta título (primeira linha após as instruções, curta e sem ponto final de parágrafo)
+  let titleLine = '';
+  if (idx < lines.length - 1) {
+    const cand = lines[idx];
+    if (cand.length <= 120 && !/[.;]$/.test(cand) && !isSource(cand)) {
+      titleLine = cand;
+      idx++;
+    }
+  }
+
+  const bodyLines = lines.slice(idx);
+  const out = [];
+
+  if (headerCmds.length) {
+    out.push(`<div style="margin:0 0 12px 0;padding-bottom:8px;border-bottom:1px dashed var(--border);font-size:12.5px;color:var(--text-muted);line-height:1.45;">${headerCmds.map(c => `<p style="margin:0 0 3px 0;text-indent:0;text-align:left;">${escHtml(c)}</p>`).join('')}</div>`);
+  }
+  if (titleLine) {
+    out.push(`<p style="margin:2px 0 12px 0;font-weight:700;font-size:14.5px;text-indent:0;text-align:center;line-height:1.35;">${escHtml(titleLine)}</p>`);
+  }
+  bodyLines.forEach((line, bi) => {
+    const isLast = bi === bodyLines.length - 1;
+    if (isLast && isSource(line)) {
+      out.push(`<p style="margin:10px 0 0 0;font-size:12px;font-style:italic;color:var(--text-muted);text-indent:0;text-align:right;line-height:1.4;">${escHtml(line)}</p>`);
+    } else {
+      out.push(`<p style="margin:0 0 5px 0;text-indent:2em;text-align:justify;line-height:1.55;">${escHtml(line)}</p>`);
+    }
+  });
+  return out.join('');
+}
 function renderSolverCardOnly() {
   const wrap = document.getElementById('solverCardWrap');
   if (!wrap) return;
@@ -2152,6 +2528,8 @@ function renderSolverCardOnly() {
           <span class="badge primary">${q.subj}</span>
           <span class="badge neutral">${q.topic}</span>
           <span class="badge ${q.lv==='F'?'success':(q.lv==='D'?'danger':'warn')}">${q.lv==='F'?'Fácil':(q.lv==='D'?'Difícil':'Médio')}</span>
+          ${q.real ? '<span class="badge success">Questão real</span>' : ''}
+          ${solverFilter.showSolved && state.solvedQIds && state.solvedQIds[q.id] ? `<span class="badge ${state.solvedQIds[q.id]==='ok'?'success':'danger'}">${state.solvedQIds[q.id]==='ok'?'Já acertou':'Errou antes'}</span>` : ''}
           <span class="badge neutral">${q.banca||'Banco SETEC'}</span>
           <span class="badge neutral tabular">Questão ${(solverIdx%list.length)+1} de ${list.length}</span>
         </div>
@@ -2160,18 +2538,24 @@ function renderSolverCardOnly() {
           <select class="select-box" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="addQToNotebook('${q.id}',this.value);this.value='';">
             <option value="">+ Caderno</option>${state.notebooks.map(n=>`<option value="${n.id}">${n.name}</option>`).join('')}
           </select>
+          <button class="btn btn-outline btn-sm" style="padding:4px 9px;font-size:11.5px;color:var(--danger);border-color:rgba(220,38,38,.35);" title="Excluir esta questão do banco" onclick="confirmDeleteBankQuestion('${String(q.id).replace(/'/g, "\\'")}')"><i data-lucide="trash-2" style="width:12px;height:12px;"></i>Excluir</button>
         </div>
       </div>
 
-      <div style="font-size:14.5px;font-weight:500;line-height:1.6;margin-bottom:16px;white-space:pre-line;">${q.q}</div>
+      ${q.assocText ? `<details style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);"><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--primary);">📄 Texto associado (clique para abrir/fechar)</summary><div style="margin-top:10px;font-size:13.5px;max-height:380px;overflow-y:auto;padding-right:8px;">${formatAssocTextHtml(q.assocText)}</div></details>` : ''}
+      <div style="font-size:14.5px;font-weight:500;line-height:1.55;margin-bottom:16px;white-space:pre-line;">${String(q.q || '').replace(/\n{2,}/g, '\n')}</div>
 
       <div>
         ${q.selfCheck ? renderSelfCheckBlock(q) : (q.opts||[]).map((o, oi) => {
           let cls = '';
           if (solverCut[oi]) cls += ' cut';
           if (solverAnswered !== null) {
-            if (oi === q.ans) cls += ' correct';
-            else if (oi === solverAnswered) cls += ' wrong';
+            if (q.ans >= 0) {
+              if (oi === q.ans) cls += ' correct';
+              else if (oi === solverAnswered) cls += ' wrong';
+            } else if (oi === solverAnswered) {
+              cls += ' selected';
+            }
           }
           return `
             <div class="q-opt-row">
@@ -2184,9 +2568,17 @@ function renderSolverCardOnly() {
               </button>
             </div>`;
         }).join('')}
+        ${!q.selfCheck && solverAnswered !== null && q.ans < 0 ? `
+          <div style="margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
+            <div style="font-weight:700;margin-bottom:8px;">Você marcou <strong>${String.fromCharCode(65 + solverAnswered)}</strong>. Esta questão foi salva antes de ver o gabarito — clique no gabarito oficial para corrigir:</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              ${(q.opts || []).map((_, k) => `<button class="btn btn-primary btn-sm" onclick="setSavedQuestionAnswer('${q.id}',${k})">Gabarito ${String.fromCharCode(65 + k)}</button>`).join('')}
+              ${q.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${q.sourceUrl}" target="_blank" rel="noopener">Abrir questão original ↗</a>` : ''}
+            </div>
+          </div>` : ''}
       </div>
 
-      ${solverAnswered !== null ? `
+      ${solverAnswered !== null && (q.selfCheck || q.ans >= 0) ? `
         <div style="margin-top:14px;padding:13px 15px;border-radius:12px;background:${isOk?'var(--success-bg)':'var(--danger-bg)'};font-size:13px;">
           <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
           ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${q.exp}</div>` : ''}
@@ -2194,7 +2586,8 @@ function renderSolverCardOnly() {
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px;">
         <div style="font-size:12px;color:var(--text-muted);">Use a <strong>tesourinha</strong> para eliminar alternativas · o tempo vai automático para <strong>${q.subj}</strong>.</div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${list.length > 1 ? `<button class="btn btn-outline" onclick="prevSolverQ()" title="Voltar para a questão anterior">← Anterior</button>` : ''}
           ${solverAnswered === null ? `<button class="btn btn-outline" onclick="nextSolverQ(true)"><i data-lucide="skip-forward" style="width:14px;height:14px;"></i>Pular questão</button>` : `<button class="btn btn-primary" onclick="nextSolverQ(false)">Próxima questão →</button>`}
         </div>
       </div>
@@ -2348,7 +2741,10 @@ function renderQSubtab() {
   const box = document.getElementById('qSubtabContent'); if (!box) return;
 
   if (qSubtab === 'resolver') {
-    const wrongCnt = state.wrongQIds.length;
+    const allQs = getAllQuestions();
+    const solvedMap = state.solvedQIds || {};
+    const solvedCnt = allQs.filter(q => !!solvedMap[q.id]).length;
+    const realCnt = allQs.filter(q => q.real === true && (solverFilter.showSolved || !solvedMap[q.id])).length;
     box.innerHTML = `
       <div class="card" style="padding:12px 16px;margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
@@ -2358,28 +2754,30 @@ function renderQSubtab() {
             <button class="btn btn-soft btn-sm" onclick="startWorkout('Matemática',10)">Treino Matemática</button>
             <button class="btn btn-soft btn-sm" onclick="startWorkout('Específicos',10)">Treino Específicos</button>
             <button class="btn btn-soft btn-sm" onclick="startWorkout('Informática',10)">Treino Informática</button>
-            ${solverFilter.workoutIds ? `<button class="btn btn-danger btn-sm" onclick="solverFilter.workoutIds=null;solverFilter.workoutLabel='';solverIdx=0;renderQSubtab();">Sair: ${solverFilter.workoutLabel} ✕</button>` : ''}${solverFilter.tid ? `<button class="btn btn-primary btn-sm" onclick="solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;renderQSubtab();">Assunto: ${solverFilter.topicLabel} ✕</button>` : ''}
+            ${solverFilter.workoutIds ? `<button class="btn btn-danger btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.workoutLabel='';solverIdx=0;renderQSubtab();">Sair: ${solverFilter.workoutLabel} ✕</button>` : ''}${solverFilter.tid ? `<button class="btn btn-primary btn-sm" onclick="solverPinId=null;solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;renderQSubtab();">Assunto: ${solverFilter.topicLabel} ✕</button>` : ''}
           </div>
-          <span class="badge success">2.887 questões reais · tempo auto-estudo</span>
+          <span class="badge success">${(allQs.length - solvedCnt).toLocaleString('pt-BR')} inéditas · ${realCnt} reais</span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverFilter.workoutIds=null;solverFilter.subj=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
-            <option value="" ${!solverFilter.subj?'selected':''}>Todas as matérias (2.887)</option>
+          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.subj=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
+            <option value="" ${!solverFilter.subj?'selected':''}>Todas as matérias (${(solverFilter.showSolved ? allQs.length : allQs.length - solvedCnt).toLocaleString('pt-BR')})</option>
             <option ${solverFilter.subj==='Português'?'selected':''}>Português</option>
             <option ${solverFilter.subj==='Matemática'?'selected':''}>Matemática</option>
             <option ${solverFilter.subj==='Específicos'?'selected':''}>Específicos</option>
             <option ${solverFilter.subj==='Informática'?'selected':''}>Informática</option>
           </select>
-          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverFilter.workoutIds=null;solverFilter.lv=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
+          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.lv=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
             <option value="" ${!solverFilter.lv?'selected':''}>Todos os níveis</option>
             <option value="F" ${solverFilter.lv==='F'?'selected':''}>Fácil</option>
             <option value="M" ${solverFilter.lv==='M'?'selected':''}>Médio</option>
             <option value="D" ${solverFilter.lv==='D'?'selected':''}>Difícil</option>
           </select>
-          <button class="btn ${solverFilter.onlyStudied?'btn-primary':'btn-outline'} btn-sm" onclick="solverFilter.workoutIds=null;solverFilter.onlyStudied=!solverFilter.onlyStudied;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só assuntos estudados</button>
-          <button class="btn ${solverFilter.onlyReview?'btn-primary':'btn-outline'} btn-sm" onclick="solverFilter.workoutIds=null;solverFilter.onlyReview=!solverFilter.onlyReview;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Para revisar</button>
-          <button class="btn ${solverFilter.onlyWrong?'btn-danger':'btn-outline'} btn-sm" onclick="solverFilter.workoutIds=null;solverFilter.onlyWrong=!solverFilter.onlyWrong;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Refazer erradas (${new Set([...state.wrongQIds, ...state.customErrors.map(e=>e.qid).filter(Boolean), ...(REAL.erros||[]).filter(e=>!e.rev&&e.qid).map(e=>e.qid)]).size})</button>
-          ${solverFilter.notebookId ? `<button class="btn btn-soft btn-sm" onclick="solverFilter.notebookId=null;solverIdx=0;renderQSubtab();">Sair do caderno ✕</button>` : ''}
+          <button class="btn ${solverFilter.onlyReal?'btn-success':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReal=!solverFilter.onlyReal;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só questões reais (${realCnt})</button>
+          <button class="btn ${solverFilter.onlyStudied?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyStudied=!solverFilter.onlyStudied;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só assuntos estudados</button>
+          <button class="btn ${solverFilter.onlyReview?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReview=!solverFilter.onlyReview;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Para revisar</button>
+          <button class="btn ${solverFilter.onlyWrong?'btn-danger':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyWrong=!solverFilter.onlyWrong;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Refazer erradas (${new Set([...state.wrongQIds, ...state.customErrors.map(e=>e.qid).filter(Boolean), ...(REAL.erros||[]).filter(e=>!e.rev&&e.qid).map(e=>e.qid)]).size})</button>
+          <button class="btn ${solverFilter.showSolved?'btn-soft':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.showSolved=!solverFilter.showSolved;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">${solverFilter.showSolved ? 'Ocultar já resolvidas' : `Mostrar já resolvidas (${solvedCnt})`}</button>
+          ${solverFilter.notebookId ? `<button class="btn btn-soft btn-sm" onclick="solverPinId=null;solverFilter.notebookId=null;solverIdx=0;renderQSubtab();">Sair do caderno ✕</button>` : ''}
         </div>
       </div>
       <div id="solverCardWrap"></div>`;
@@ -2930,9 +3328,10 @@ function errorQuestionId(e, idSet) { return (e.qid && idSet.has(e.qid)) ? e.qid 
 /* Garante que cada erro tenha uma questão no banco (erros sem alternativas viram "responder e conferir") */
 function ensureAllErrorQuestions() {
   const idSet = new Set(getAllQuestions().map(q => q.id));
+  const hid = new Set(state.hiddenQIds || []);
   let created = 0;
   getAllErrors().forEach(e => {
-    if (e.qid && idSet.has(e.qid)) return;
+    if ((e.qid && (idSet.has(e.qid) || hid.has(e.qid))) || hid.has('errq_' + e.id)) return;
     const id = 'errq_' + e.id;
     const ex = state.customQuestions.find(x => x.id === id);
     if (!ex) { state.customQuestions.push({ id, subj: e.subj, topic: e.topic, tid: e.tid || '', banca: 'Caderno de Erros', ano: 2026, lv: 'M', q: e.txt, opts: [], ans: 0, exp: e.ok || 'Sem resposta registrada.', selfCheck: true }); created++; }
@@ -3008,10 +3407,17 @@ function getNotaCfg() {
   return c;
 }
 function entryTs(e) { return Number(e.ts) || new Date((e.d || '1970-01-01') + 'T12:00:00').getTime(); }
-function isBankReal(q) { const id = String(q.id); return !!getNotaCfg().bancoReal && !q.selfCheck && !/^(errq_|sq_|auto_)/.test(id) && !(state.customQuestions || []).some(x => x.id === id) && !getErrorsForQid(id).length; }
+function isBankReal(q) {
+  const id = String(q.id);
+  if (!getNotaCfg().bancoReal || q.selfCheck) return false;
+  // Questão real salva sem responder pela extensão: conta 1 única vez na Nota Prevista ao resolver no StudyEra
+  if (q.savedOnly && q.real && !q.countedInNota && !getErrorsForQid(id).length) return true;
+  return !/^(errq_|sq_|auto_|extq_)/.test(id) && !(state.customQuestions || []).some(x => x.id === id) && !getErrorsForQid(id).length;
+}
 function logBankAnswer(q, ok) {
   state.qLog = state.qLog || [];
   const d = getTodayISO(), real = isBankReal(q), since = getNotaCfg().sinceTs || 0, cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid);
+  if (q.savedOnly && real) q.countedInNota = true;
   const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
   let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.exam || 'SETEC') === exam && entryTs(x) >= since);
   if (!e) { e = { id: 'qb_' + Date.now(), d, ts: Date.now(), subj: q.subj, tid: '', cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
@@ -4517,7 +4923,53 @@ function renderReviews(){
 
 
 let sessShowN = 40;
-function renderSessions(){ const _all = getAllSessionsEff(); document.getElementById('sessionsTableBody').innerHTML=_all.slice(0,sessShowN).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (_all.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${_all.length - sessShowN})</button></td></tr>` : ''); renderQuestionLaps(); }
+let sessHistTab = 'tempo'; // 'tempo' | 'questoes'
+function setSessHistTab(tab, btn) {
+  sessHistTab = tab;
+  sessShowN = 40;
+  document.querySelectorAll('#sessHistTabBar .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.shtab === tab));
+  renderSessions();
+}
+function renderSessions() {
+  const _all = getAllSessionsEff();
+  const timeList = _all.filter(s => Number(s.min) > 0);
+  const qList = _all.filter(s => Number(s.n) > 0 || s.src === 'ext_questoes');
+  const ct = document.getElementById('shCntTempo'), cq = document.getElementById('shCntQuest');
+  if (ct) ct.textContent = timeList.length;
+  if (cq) cq.textContent = qList.length;
+  const titleEl = document.getElementById('sessHistTitle');
+  if (titleEl) titleEl.textContent = sessHistTab === 'questoes' ? 'Histórico de questões feitas' : 'Histórico de sessões de estudo';
+
+  const head = document.getElementById('sessionsTableHead');
+  const body = document.getElementById('sessionsTableBody');
+  if (!body) return;
+
+  if (sessHistTab === 'questoes') {
+    if (head) head.innerHTML = '<tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto / Origem</th><th>Questões</th><th>Acerto</th><th>Concurso</th><th></th></tr>';
+    body.innerHTML = qList.length
+      ? qList.slice(0, sessShowN).map(s => {
+          const pct = s.n ? Math.round((Number(s.a) || 0) / s.n * 100) : 0;
+          const pctCls = pct >= 80 ? 'success' : (pct >= 60 ? 'warn' : 'danger');
+          return `<tr>
+            <td class="tabular">${fmtDateBR(s.date)}</td>
+            <td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td>
+            <td><span class="badge primary">${s.subj}</span></td>
+            <td>${s.topic}</td>
+            <td class="tabular"><strong>${s.a}/${s.n}</strong>${s.qType === 'real' ? ' <span class="badge success">reais</span>' : (s.qType === 'simulado' ? ' <span class="badge primary">simulado</span>' : '')}</td>
+            <td class="tabular"><span class="badge ${pctCls}">${pct}%</span></td>
+            <td>${s.exam}</td>
+            <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar data, matéria ou assunto" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td>
+          </tr>`;
+        }).join('') + (qList.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${qList.length - sessShowN})</button></td></tr>` : '')
+      : '<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--text-muted);">Nenhum registro de questões ainda.</td></tr>';
+  } else {
+    if (head) head.innerHTML = '<tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr>';
+    body.innerHTML = timeList.length
+      ? timeList.slice(0, sessShowN).map(s => `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (timeList.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${timeList.length - sessShowN})</button></td></tr>` : '')
+      : '<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--text-muted);">Nenhuma sessão de estudo com tempo registrada ainda.</td></tr>';
+  }
+  renderQuestionLaps();
+}
 
 function renderSimulados(){ document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join(''); }
 function buildSimCharts(){
