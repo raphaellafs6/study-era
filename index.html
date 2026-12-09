@@ -903,7 +903,7 @@ textarea { resize: vertical; }
 
         <div class="card">
           <div class="card-header"><div class="card-title"><i data-lucide="history"></i>Histórico de sessões (inclui tempo automático de questões)</div></div>
-          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
+          <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr></thead><tbody id="sessionsTableBody"></tbody></table></div>
         </div>
       </section>
 
@@ -1248,7 +1248,7 @@ function importExternalTime(entries, source) {
       cur.min = min; cur.date = date; cur.subj = subj; res.updated++;
     } else if (state.extImported[extId] && state.extImported[extId].deleted) { res.skipped++; return; }
     else {
-      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId });
+      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: Number(raw.ts) > 0 ? Number(raw.ts) : Date.now() });
       res.added++;
     }
     state.extImported[extId] = Object.assign({}, state.extImported[extId], { min, at: Date.now() });
@@ -1883,7 +1883,7 @@ function creditAutoStudyTime(subj, sec, label) {
   // Group into a rolling auto-session for today + subject
   const existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && s.autoQ);
   if (existing) existing.min = +(existing.min + addMin).toFixed(1);
-  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj, date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam: state.activeExam==='CETESB'?'CETESB':'SETEC', autoQ:true });
+  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj, ts: Date.now(), date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam: state.activeExam==='CETESB'?'CETESB':'SETEC', autoQ:true });
   saveState();
 }
 function renderQuestionLaps() {
@@ -1961,7 +1961,7 @@ function stopTimerAndSave() {
   let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
   if (!ent.length) ent = [[timer.subj, total]];
   const date = getTodayISO(), exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + Date.now();
-  ent.forEach(([s, sec], k) => state.customSessions.unshift({ id: base + '_' + k, date, subj: s, topic: s, tid: '', min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer' }));
+  ent.forEach(([s, sec], k) => state.customSessions.unshift({ id: base + '_' + k, ts: Date.now(), date, subj: s, topic: s, tid: '', min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer' }));
   resetTimer(); saveState();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
   showToast('Tempo salvo: ' + ent.map(([s, sec]) => s + ' ' + fmtHM(Math.max(1, Math.round(sec / 60)))).join(' · '));
@@ -1991,7 +1991,7 @@ function saveAddTime() {
   const subj = document.getElementById('atSubj').value, date = document.getElementById('atDate').value || getTodayISO();
   const tIn = (document.getElementById('atTopic').value || '').trim();
   const tp = tIn ? getTopics().find(t => t.subj === subj && normTxt(t.name) === normTxt(tIn)) : null;
-  state.customSessions.unshift({ id: 'mt' + Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', n: 0, a: 0, src: 'manual' });
+  state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', n: 0, a: 0, src: 'manual' });
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
   showToast('Tempo adicionado: ' + subj + ' ' + fmtHM(min));
@@ -2888,7 +2888,7 @@ function saveSessionForm(isReal) {
   const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
   const sid = 'ss' + Date.now();
   if (n > 0) {
-    state.customSessions.unshift({ id: sid, date, subj, topic, tid, min: 0, exam, n, a, qType: type, cargo });
+    state.customSessions.unshift({ id: sid, ts: Date.now(), date, subj, topic, tid, min: 0, exam, n, a, qType: type, cargo });
     state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid, cargo, n, a, real: !!isReal, type, src: 'sessao', exam });
   }
   parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, d: date, subj, topic, tid, txt: p }));
@@ -3385,8 +3385,13 @@ function applySessionOverrideDeltas(map, keyOf) {
   });
   return map;
 }
+function sessRegTs(s) {
+  if (s && Number(s.ts) > 0) return Number(s.ts);
+  const m = String((s && s.id) || '').match(/(?:^|\D)(1[78]\d{11})(?!\d)/); return m ? Number(m[1]) : 0;
+}
+function fmtSessTime(s) { const t = sessRegTs(s); if (!t) return '—'; const d = new Date(t); return String(d.getHours()).padStart(2, '0') + 'h' + String(d.getMinutes()).padStart(2, '0'); }
 function getAllSessionsEff() {
-  return [...(state.customSessions || []), ...getEffRealSessions()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  return [...(state.customSessions || []), ...getEffRealSessions()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || sessRegTs(b) - sessRegTs(a));
 }
 function findSessionAny(id) {
   const c = (state.customSessions || []).find(s => s.id === id); if (c) return { s: c, real: false };
@@ -3408,7 +3413,7 @@ function openEditSessionModal(id) {
       <input class="input" type="number" min="0" max="59" id="esM" value="${min % 60}" style="width:70px;" /><span style="font-size:12px;">min</span>
       ${[-30, -15, -5, 5, 15, 30].map(d => `<button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" onclick="bumpEditSession(${d})">${d > 0 ? '+' : '−'}${Math.abs(d)}</button>`).join('')}
     </div>
-    <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">Antes: <strong>${fmtHM(min)}</strong></div>
+    <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">Antes: <strong>${fmtHM(min)}</strong>${sessRegTs(s) ? ` · registrada às <strong>${fmtSessTime(s)}</strong>` : ''}</div>
     <div style="margin-bottom:12px;"><label style="font-size:12px;font-weight:600;">O que estudou</label><input class="input" id="esTopic" value="${escHtml(s.topic || '')}" style="margin-top:3px;" /></div>
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-outline" style="color:var(--danger);" onclick="if(confirm('Excluir esta sessão?')){deleteAnySession('${s.id}');closeModal();}">Excluir sessão</button>
@@ -3621,7 +3626,7 @@ function renderAnalytics() {
           <div class="card-header"><div class="card-title">Últimos registros de sessão</div><span class="badge neutral">${state.customSessions.length} registro(s)</span></div>
           <div style="display:flex;flex-direction:column;gap:6px;">
             ${customList.map(s=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface-2);font-size:12.5px;">
-              <div><strong>${fmtDateBR(s.date)}</strong> · <span class="badge primary">${s.subj}</span> · ${s.topic}${s.n ? ` · ${s.a}/${s.n} q` : ''}</div>
+              <div><strong>${fmtDateBR(s.date)}</strong>${sessRegTs(s) ? ` <span class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</span>` : ''} · <span class="badge primary">${s.subj}</span> · ${s.topic}${s.n ? ` · ${s.a}/${s.n} q` : ''}</div>
               <div style="display:flex;align-items:center;gap:8px;"><strong class="tabular">${s.min ? fmtHM(s.min) : '—'}</strong><button class="btn btn-soft btn-sm" style="padding:2px 8px;font-size:11px;" title="Editar" onclick="openEditSessionModal('${s.id}')">✎</button><button class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11px;" onclick="deleteCustomSession('${s.id}')">✕</button></div>
             </div>`).join('')}
           </div>
@@ -4512,7 +4517,7 @@ function renderReviews(){
 
 
 let sessShowN = 40;
-function renderSessions(){ const _all = getAllSessionsEff(); document.getElementById('sessionsTableBody').innerHTML=_all.slice(0,sessShowN).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (_all.length > sessShowN ? `<tr><td colspan="7" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${_all.length - sessShowN})</button></td></tr>` : ''); renderQuestionLaps(); }
+function renderSessions(){ const _all = getAllSessionsEff(); document.getElementById('sessionsTableBody').innerHTML=_all.slice(0,sessShowN).map(s=>`<tr><td class="tabular">${fmtDateBR(s.date)}</td><td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (_all.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${_all.length - sessShowN})</button></td></tr>` : ''); renderQuestionLaps(); }
 
 function renderSimulados(){ document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join(''); }
 function buildSimCharts(){
