@@ -1251,7 +1251,20 @@ function importExternalTime(entries, source) {
     const sid = 'ext_' + extId;
     const cur = state.customSessions.find(s => s.id === sid);
     if (cur) {
-      if ((state.extImported[extId] && state.extImported[extId].edited) || (Math.abs((Number(cur.min) || 0) - min) < 0.05 && cur.date === date && cur.subj === subj)) { res.skipped++; return; }
+      const rec = state.extImported[extId];
+      if (rec && rec.edited) {
+        // Sessão ajustada manualmente: o seu ajuste vale, mas o tempo NOVO que o Gabarita registrar depois
+        // (acima do que ele já tinha informado) é SOMADO por cima, em vez de ser ignorado.
+        let base = rec.gabBase;
+        if (base == null) base = (date === getTodayISO()) ? 0 : min; // ajustes antigos: só hoje recebe o tempo do Gabarita
+        if (min > base + 0.05) {
+          cur.min = Math.round(((Number(cur.min) || 0) + (min - base)) * 10) / 10;
+          res.updated++;
+        } else { res.skipped++; }
+        state.extImported[extId] = Object.assign({}, rec, { min, gabBase: min, at: Date.now() });
+        return;
+      }
+      if (Math.abs((Number(cur.min) || 0) - min) < 0.05 && cur.date === date && cur.subj === subj) { res.skipped++; return; }
       cur.min = min; cur.date = date; cur.subj = subj; res.updated++;
     } else if (state.extImported[extId] && state.extImported[extId].deleted) {
       const incomingTs = Number(raw.ts) || 0;
@@ -4185,7 +4198,7 @@ function saveEditSession(id) {
   if (f.real) { state.sessionOverrides = state.sessionOverrides || {}; state.sessionOverrides[id] = upd; }
   else {
     Object.assign(f.s, upd);
-    if (f.s.extId) { state.extImported = state.extImported || {}; state.extImported[f.s.extId] = Object.assign({}, state.extImported[f.s.extId], { edited: true }); }
+    if (f.s.extId) { state.extImported = state.extImported || {}; const prevRec = state.extImported[f.s.extId] || {}; state.extImported[f.s.extId] = Object.assign({}, prevRec, { edited: true, gabBase: Number(prevRec.min) || 0 }); }
   }
   saveState(); closeModal(); refreshAfterSessionChange();
   showToast(`Sessão atualizada: ${fmtHM(min)}`);
