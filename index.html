@@ -1496,6 +1496,45 @@ function applyExtQuestionsImport(itemsMap) {
     showToast(msg);
   }
 }
+function buildInboxTimeEntries(d) {
+  const out = [];
+  const seenIds = new Set();
+  const sessionDates = new Set();
+
+  // 1) Prioriza sempre as sessões individuais (gabaritaSessions), cada uma com seu próprio ID e horário exato (ts)
+  const rawSessions = d && d.gabaritaSessions && typeof d.gabaritaSessions === 'object' ? Object.values(d.gabaritaSessions) : [];
+  rawSessions.forEach(ev => {
+    if (!ev || typeof ev !== 'object') return;
+    const id = String(ev.id || '').trim();
+    const date = String(ev.date || '').slice(0, 10);
+    const sec = Math.round(Number(ev.sec) || 0);
+    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date) || sec < 6) return;
+    const subj = normExtSubj(ev.subj) || 'Específicos';
+    sessionDates.add(date);
+    seenIds.add(id);
+    out.push({
+      id,
+      date,
+      subj,
+      sec,
+      topic: `Gabarita · ${subj}`,
+      ts: Number(ev.ts) > 0 ? Number(ev.ts) : Date.now()
+    });
+  });
+
+  // 2) Mantém entries de dias anteriores (ou outros apps) sem deixar formato agregado antigo sobrescrever dias que já têm sessões individuais
+  const legacyList = Array.isArray(d && d.entries) ? d.entries : [];
+  legacyList.forEach(raw => {
+    if (!raw || typeof raw !== 'object') return;
+    const id = String(raw.id || '').trim();
+    const date = String(raw.date || raw.data || '').slice(0, 10);
+    if (id && seenIds.has(id)) return;
+    if (/^gabarita_\d{4}-\d{2}-\d{2}_/i.test(id) && sessionDates.has(date)) return;
+    out.push(raw);
+  });
+
+  return out;
+}
 function listenExternalInbox() {
   if (!db) return;
   if (!_unsubInbox) {
@@ -1503,7 +1542,7 @@ function listenExternalInbox() {
       _unsubInbox = db.collection('studyera_users').doc(EXT_INBOX_DOC).onSnapshot(snap => {
         if (appOutdated || !snap.exists) return;
         const d = snap.data() || {};
-        const r = importExternalTime(d.entries || [], d.source || 'externo');
+        const r = importExternalTime(buildInboxTimeEntries(d), d.source || 'externo');
         const pa = importExternalAttention(d.attention, d.weak);
         if (r.added || r.updated || pa) {
           saveState();
