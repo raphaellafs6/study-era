@@ -273,7 +273,8 @@
     const pushIfValid = (txt) => {
       const t = String(txt || "").trim();
       const nt = C.norm(t);
-      if (!t || t.length <= 20) return;
+      const hasMedia = t.includes("[[IMG:") || t.includes("[[TABLE]]");
+      if (!t || (!hasMedia && t.length <= 20)) return;
       if (nt === "texto associado" || nt === "ocultar texto associado" || nt === "ver texto associado") return;
       if (seen.has(nt)) return;
       seen.add(nt);
@@ -340,7 +341,7 @@
       const el = card.querySelector(sel);
       if (el) {
         const txt = C.cleanText(el);
-        if (txt.length >= 10) {
+        if (txt.length >= 10 || txt.includes("[[IMG:") || txt.includes("[[TABLE]]")) {
           return txt;
         }
       }

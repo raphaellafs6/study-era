@@ -59,7 +59,7 @@
     const assoc = card.querySelector(".questao-enunciado-texto-associado, [class*='texto-associado']");
     if (assoc && C.isVisible(assoc)) {
       const at = C.cleanText(assoc);
-      if (at && at.length > 20) return at;
+      if (at && (at.length > 20 || at.includes("[[IMG:") || at.includes("[[TABLE]]"))) return at;
     }
     return "";
   }

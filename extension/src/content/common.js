@@ -21,6 +21,7 @@
     }
     return raw
       .replace(/\u00a0/g, " ")
+      .replace(/(?:^|[ \t])\\,(?=[ \t]|$|\n)/gm, " ")
       .replace(/[ \t]+\n/g, "\n")
       .replace(/\n[ \t]+/g, "\n")
       .replace(/[ \t]{2,}/g, " ")
@@ -30,8 +31,69 @@
 
   const BLOCK_TAGS = new Set([
     "P", "DIV", "BR", "LI", "TR", "H1", "H2", "H3", "H4", "H5", "H6",
-    "BLOCKQUOTE", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER"
+    "BLOCKQUOTE", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "FIGURE", "FIGCAPTION"
   ]);
+
+  function extractImgSrc(node) {
+    if (!node || node.nodeType !== 1) return "";
+    let src = "";
+    if (typeof node.getAttribute === "function") {
+      src =
+        node.getAttribute("src") ||
+        node.getAttribute("data-src") ||
+        node.getAttribute("data-lazy-src") ||
+        node.getAttribute("data-original") ||
+        "";
+    }
+    if (!src && node.currentSrc) src = node.currentSrc;
+    if (!src && node.src) src = node.src;
+    src = String(src || "").trim();
+    if (!src) return "";
+
+    if (src.startsWith("//")) src = "https:" + src;
+    const isHttp = /^https?:\/\//i.test(src);
+    const isSmallDataImg = /^data:image\/(?:png|jpe?g|gif|webp|svg\+xml);base64,/i.test(src) && src.length <= 45000;
+    if (!isHttp && !isSmallDataImg) return "";
+
+    // Ignora ícones/avatares/emojis minúsculos de interface
+    const lower = src.toLowerCase();
+    if (/(?:favicon|avatar|emoji|spacer|pixel|1x1|sprite)/.test(lower)) return "";
+    const w = Number(node.naturalWidth || node.width || (node.getAttribute && node.getAttribute("width")) || 0);
+    const h = Number(node.naturalHeight || node.height || (node.getAttribute && node.getAttribute("height")) || 0);
+    if (w > 0 && h > 0 && w < 22 && h < 22) return "";
+
+    return src;
+  }
+
+  function readTableMarkup(tableNode) {
+    if (!tableNode || typeof tableNode.querySelectorAll !== "function") return "";
+    const trs = Array.from(tableNode.querySelectorAll("tr")).filter((tr) => {
+      if (typeof tr.closest === "function") {
+        return tr.closest("table") === tableNode;
+      }
+      return true;
+    });
+    const rows = [];
+    for (const tr of trs) {
+      const cells = Array.from(tr.querySelectorAll("th, td")).filter((c) => {
+        if (typeof c.closest === "function") return c.closest("tr") === tr;
+        return true;
+      });
+      if (!cells.length) continue;
+      const vals = cells.map((c) =>
+        readNodeText(c)
+          .replace(/\u00a0/g, " ")
+          .replace(/\s+/g, " ")
+          .replace(/\|/g, "/")
+          .trim()
+      );
+      if (vals.some((v) => v.length > 0)) {
+        rows.push(vals.join(" | "));
+      }
+    }
+    if (!rows.length) return "";
+    return `\n[[TABLE]]\n${rows.join("\n")}\n[[/TABLE]]\n`;
+  }
 
   function readNodeText(node) {
     if (!node) return "";
@@ -40,6 +102,14 @@
     const tag = node.tagName;
     if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "SVG") return "";
     if (tag === "BR") return "\n";
+    if (tag === "IMG") {
+      const src = extractImgSrc(node);
+      return src ? `\n[[IMG:${src}]]\n` : "";
+    }
+    if (tag === "TABLE") {
+      const tbl = readTableMarkup(node);
+      if (tbl) return tbl;
+    }
     let out = "";
     const children = node.childNodes;
     for (let i = 0; i < children.length; i++) {
@@ -72,7 +142,10 @@
   }
 
   function computeStemHash(stemText) {
-    const cleaned = norm(stemText)
+    const plain = String(stemText || "")
+      .replace(/\[\[IMG:[^\]]+\]\]/g, " ")
+      .replace(/\[\[\/?TABLE\]\]/g, " ");
+    const cleaned = norm(plain)
       .replace(/[^a-z0-9\s]/g, " ")
       .replace(/\s+/g, " ")
       .trim()
