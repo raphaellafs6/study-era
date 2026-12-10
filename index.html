@@ -1253,7 +1253,14 @@ function importExternalTime(entries, source) {
     if (cur) {
       if ((state.extImported[extId] && state.extImported[extId].edited) || (Math.abs((Number(cur.min) || 0) - min) < 0.05 && cur.date === date && cur.subj === subj)) { res.skipped++; return; }
       cur.min = min; cur.date = date; cur.subj = subj; res.updated++;
-    } else if (state.extImported[extId] && state.extImported[extId].deleted) { res.skipped++; return; }
+    } else if (state.extImported[extId] && state.extImported[extId].deleted) {
+      const incomingTs = Number(raw.ts) || 0;
+      const deletedAt = Number(state.extImported[extId].at) || 0;
+      if (!incomingTs || incomingTs <= deletedAt) { res.skipped++; return; }
+      delete state.extImported[extId].deleted;
+      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: incomingTs });
+      res.added++;
+    }
     else {
       state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: Number(raw.ts) > 0 ? Number(raw.ts) : Date.now() });
       res.added++;
