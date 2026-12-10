@@ -1,0 +1,25 @@
+{
+  "id": "/study-era/",
+  "name": "studyera. — Make it your era.",
+  "short_name": "studyera.",
+  "description": "Painel completo de estudos, revisões, caderno de erros e simulados.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F0F1FA",
+  "theme_color": "#6554CF",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
