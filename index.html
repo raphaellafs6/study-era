@@ -851,7 +851,7 @@ textarea { resize: vertical; }
                   <circle cx="39" cy="39" r="31" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="8" />
                   <circle id="heroDonutArc" cx="39" cy="39" r="31" fill="none" stroke="var(--primary)" stroke-width="8" stroke-linecap="round" stroke-dasharray="194.8" stroke-dashoffset="54.5" />
                 </svg>
-                <div class="donut-center"><span class="donut-pct tabular" id="heroPlanPct">72%</span><span class="donut-lbl">plano</span></div>
+                <div class="donut-center"><span class="donut-pct tabular" id="heroPlanPct">84%</span><span class="donut-lbl" id="heroPlanLbl">edital</span></div>
               </div>
             </div>
             <div class="hero-quote-strip">
@@ -4683,12 +4683,20 @@ function renderHome() {
   const examDate = getExamDate(isC ? 'CETESB' : 'SETEC');
   const dLeft = daysUntil(examDate);
   document.getElementById('heroCountdown').textContent = dLeft + (dLeft === 1 ? ' dia' : ' dias');
-  const planDays = getPlanDays().filter(d => (d.exam || 'SETEC') === (isC ? 'CETESB' : 'SETEC'));
+  const targetExam = isC ? 'CETESB' : 'SETEC';
+  const editalTopics = getTopics().filter(t => (t.exam || 'SETEC') === targetExam);
+  const studiedTopics = editalTopics.filter(t => t.studied).length;
+  const planDays = getPlanDays().filter(d => (d.exam || 'SETEC') === targetExam);
   const planDone = planDays.filter(d => d.done).length;
-  document.getElementById('heroExamDate').textContent = fmtShortDateBR(examDate);
-  const pp = planDays.length ? Math.round(planDone / planDays.length * 100) : 0;
-  document.getElementById('heroPlanPct').textContent = pp+'%';
-  document.getElementById('heroDonutArc').setAttribute('stroke-dashoffset', String(194.8*(1-pp/100)));
+  const useEdital = editalTopics.length > 0;
+  const pp = useEdital
+    ? Math.round(studiedTopics / editalTopics.length * 100)
+    : (planDays.length ? Math.round(planDone / planDays.length * 100) : 0);
+  document.getElementById('heroExamDate').textContent = fmtShortDateBR(examDate) + (useEdital ? ` · ${studiedTopics}/${editalTopics.length} do edital` : '');
+  document.getElementById('heroPlanPct').textContent = pp + '%';
+  const planLblEl = document.getElementById('heroPlanLbl');
+  if (planLblEl) planLblEl.textContent = useEdital ? 'edital' : 'plano';
+  document.getElementById('heroDonutArc').setAttribute('stroke-dashoffset', String(194.8 * (1 - pp / 100)));
   document.getElementById('heroTodayHours').textContent = fmtHM(todayMin);
   renderTodayQ();
   document.getElementById('heroGoalBar').style.width = goalPct+'%';
