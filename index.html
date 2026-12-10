@@ -3263,12 +3263,13 @@ function parseSessionText(raw) {
   const lines = text.split('\n');
   const OPT = /^\s*\(?([A-Ea-e])\s*[\)\.\-–:]\s+(.+)/;
   const isOpt = l => OPT.test(l);
-  const isNamedQStart = l => /^\s*(?:\*\*)?\s*(?:quest(?:ã|a)o\s*\d+|q\s*\d+\s*[\.\:\-\)])/i.test(l);
+  const isNamedQStart = l => /^\s*[-•*]*\s*(?:\*\*)?\s*(?:quest(?:ã|a)o(?:\s*\d+)?\s*(?:\*\*)?\s*[\.\:\-\)]|quest(?:ã|a)o\s+\d+\b|q\s*\d+\s*[\.\:\-\)])/i.test(l);
   const isNumberedStart = (i) => {
     if (!/^\s*\d{1,3}\s*[\)\.\-]\s+\S/.test(lines[i])) return false;
     for (let k = i + 1; k < Math.min(lines.length, i + 14); k++) { if (isOpt(lines[k])) return true; if (isNamedQStart(lines[k]) || /^\s*\d{1,3}\s*[\)\.\-]\s+\S/.test(lines[k])) return false; }
     return false;
   };
+  const isAssuntoBreak = l => /^\s*[-•*]\s*(?:\*\*)?\s*assunto\s*(?:\*\*)?\s*:/i.test(l);
   const POINTS_HDR = /^\s*[#*\-•]*\s*(?:\*\*)?\s*(?:pontos?\s+de\s+aten(?:ç|c)(?:ã|a)o|pontos?\s+fracos?|o\s+que\s+(?:eu\s+)?errei|li(?:ç|c)(?:õ|o)es(?:\s+do\s+dia)?|aten(?:ç|c)(?:ã|a)o)\b\s*(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$/i;
   const isOtherHeader = l => /^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l) || (/:\s*$/.test(l) && l.trim().length < 60 && !/^\s*[-•*]/.test(l));
   const stripBullet = l => l.replace(/^\s*(?:[-•*·]|\d{1,2}[\)\.])\s*/, '').replace(/\*\*/g, '').trim();
@@ -3290,37 +3291,62 @@ function parseSessionText(raw) {
       const p = stripBullet(l); if (p) res.points.push(p);
       return;
     }
-    if (mode === 'q') { if (/^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l)) { mode = 'none'; return; } cur.push(l); return; }
+    if (mode === 'q') {
+      if (/^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l) || isAssuntoBreak(l)) { mode = 'none'; return; }
+      cur.push(l);
+      return;
+    }
     if (/^\s*(?:⚠️?|❗)/.test(l)) res.points.push(stripBullet(l.replace(/^\s*(?:⚠️?|❗)\s*/, '')));
   });
 
   blocks.forEach(b => {
     const opts = [], stem = [];
-    let gab = null, marked = null, exp = '', saysOk = false, saysErr = false;
+    let gab = null, marked = null, exp = '', mot = '', saysOk = false, saysErr = false, inMeta = false;
     b.forEach((l, idx) => {
       let s = l.trim(); if (!s) return;
-      if (idx === 0) s = s.replace(/^\s*(?:\*\*)?\s*(?:quest(?:ã|a)o\s*\d+|q\s*\d+|\d{1,3})\s*(?:\*\*)?\s*[\.\:\-\)–]?\s*/i, '');
+      if (idx === 0) s = s.replace(/^\s*[-•*]*\s*(?:\*\*)?\s*(?:quest(?:ã|a)o(?:\s*\d+)?|q\s*\d+|\d{1,3})\s*(?:\*\*)?\s*[\.\:\-\)–]?\s*/i, '');
       if (!s) return;
       let mm;
-      if ((mm = s.match(OPT)) && (opts.length || stem.length)) { opts.push(mm[2].trim()); return; }
-      if ((mm = s.match(/^(?:resposta|resp\.?)\s*:\s*(.+)$/i))) {
+      if ((mm = s.match(OPT)) && !inMeta && (opts.length || stem.length)) { opts.push(mm[2].trim()); return; }
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:resposta|resp\.?)\s*(?:\*\*)?\s*:\s*(.+)$/i))) {
+        inMeta = true;
         const v = mm[1].trim(), lt = v.match(/^(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i);
         if (lt && (v.length === 1 || /^[A-Ea-e]\s*[\)\.\-–:]/.test(v) || /^letra/i.test(v))) { gab = lt[1].toUpperCase(); if (lt[2]) exp = (exp ? exp + ' ' : '') + lt[2]; }
         else exp = (exp ? exp + ' ' : '') + v;
         return;
       }
-      if ((mm = s.match(/(?:marquei|minha\s+resposta|respondi|eu\s+marquei)\s*(?:a|:|-|=|foi)?\s*(?:letra\s*)?\(?([A-Ea-e])\b/i))) { marked = mm[1].toUpperCase(); saysErr = saysErr || /errei/i.test(s); return; }
-      if ((mm = s.match(/(?:gabarito|resposta\s+correta|resposta\s+certa|alternativa\s+correta|correta)\s*(?:é|e|:|-|=)?\s*(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i))) { gab = mm[1].toUpperCase(); if (mm[2] && mm[2].trim()) exp = (exp ? exp + ' ' : '') + mm[2].trim(); return; }
-      if ((mm = s.match(/^(?:explica(?:ç|c)(?:ã|a)o|coment(?:á|a)rio|justificativa)\s*:\s*(.+)/i))) { exp = (exp ? exp + ' ' : '') + mm[1].trim(); return; }
-      if (/^\s*(?:✅|acertei)/i.test(s)) { saysOk = true; return; }
-      if (/^\s*(?:❌|errei)/i.test(s)) { saysErr = true; return; }
-      if ((mm = s.match(OPT)) && (opts.length || stem.length)) { opts.push(mm[2].trim()); return; }
-      if (opts.length) exp = (exp ? exp + ' ' : '') + s; else stem.push(s);
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:marquei|minha\s+resposta|respondi|eu\s+marquei)\s*(?:\*\*)?\s*(?:a|:|-|=|foi)?\s*(?:letra\s*)?\(?([A-Ea-e])\b/i))) {
+        inMeta = true;
+        marked = mm[1].toUpperCase();
+        saysErr = saysErr || /errei/i.test(s);
+        return;
+      }
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:gabarito|certo|certa|resposta\s+correta|resposta\s+certa|alternativa\s+correta|correta)\s*(?:\*\*)?\s*(?:é|e|:|-|=)?\s*(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i))) {
+        inMeta = true;
+        gab = mm[1].toUpperCase();
+        if (mm[2] && mm[2].trim()) exp = (exp ? exp + ' ' : '') + mm[2].trim();
+        return;
+      }
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:motivo)\s*(?:\*\*)?\s*:\s*(.+)/i))) {
+        inMeta = true;
+        mot = mm[1].trim();
+        return;
+      }
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:explica(?:ç|c)(?:ã|a)o|coment(?:á|a)rio|justificativa|estudar|revisar)\s*(?:\*\*)?\s*:\s*(.+)/i))) {
+        inMeta = true;
+        exp = (exp ? exp + ' ' : '') + mm[1].trim();
+        return;
+      }
+      if (/^\s*(?:✅|acertei)/i.test(s)) { inMeta = true; saysOk = true; return; }
+      if (/^\s*(?:❌|errei)/i.test(s)) { inMeta = true; saysErr = true; return; }
+      if (opts.length && !inMeta) { opts[opts.length - 1] += ' ' + s; return; }
+      if (inMeta || opts.length) exp = (exp ? exp + ' ' : '') + s;
+      else stem.push(s);
     });
     if (!stem.length && !opts.length) return;
     const ans = gab ? gab.charCodeAt(0) - 65 : -1;
     const wrong = saysOk ? false : (marked && gab ? marked !== gab : true) || saysErr;
-    res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, wrong });
+    res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, mot, wrong });
   });
   return res;
 }
@@ -3386,7 +3412,7 @@ function saveSessionForm(isReal) {
     if (selfCheck && pq.opts.length >= 2) { const cq = state.customQuestions[0]; cq.q = cq.q + '\n\n' + cq.opts.join('\n'); cq.opts = []; }
     if (pq.wrong) {
       wrongN++;
-      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj, topic, tid, mot: 'Falta de conhecimento', rev: false,
+      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj, topic, tid, mot: pq.mot || 'Falta de conhecimento', rev: false,
         txt: pq.q + (pq.marked ? `\nMarquei: ${pq.marked}${pq.opts[pq.marked.charCodeAt(0) - 65] ? ' — ' + pq.opts[pq.marked.charCodeAt(0) - 65] : ''}` : ''), ok: expFull });
       if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
     }
