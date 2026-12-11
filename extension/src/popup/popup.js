@@ -460,6 +460,15 @@ chrome.storage.onChanged.addListener((_changes, area) => {
   if (area === "local") loadState();
 });
 
-loadState().then(() => {
+loadState().then(async () => {
   pingActiveStudyTab();
+  try {
+    const st = await chrome.storage.local.get(["solvedIndexMeta", "history"]);
+    const cnt = Number(st.solvedIndexMeta && st.solvedIndexMeta.count) || 0;
+    const histLen = Array.isArray(st.history) ? st.history.length : 0;
+    const lastSync = Number(st.solvedIndexMeta && st.solvedIndexMeta.lastSyncTs) || 0;
+    if (cnt === 0 || histLen === 0 || Date.now() - lastSync > 2 * 60 * 1000) {
+      chrome.runtime.sendMessage({ type: "SYNC_SOLVED_INDEX", force: cnt === 0 || histLen === 0 }).catch(() => {});
+    }
+  } catch (_) {}
 });

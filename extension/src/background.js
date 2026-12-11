@@ -3,6 +3,7 @@ import {
   FIRESTORE_COLLECTION,
   PRIMARY_INBOX_DOC,
   FALLBACK_INBOX_DOC,
+  MAIN_STATE_DOC,
   DEFAULT_SETTINGS
 } from "./config.js";
 
@@ -340,11 +341,89 @@ async function flashBadge(text, color) {
   }, 2600);
 }
 
+async function fetchMainStateQuestionsFallback() {
+  if (!MAIN_STATE_DOC) return {};
+  try {
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents/${FIRESTORE_COLLECTION}/${MAIN_STATE_DOC}`;
+    const params = new URLSearchParams();
+    params.append("mask.fieldPaths", "payload");
+    params.append("key", FIREBASE_CONFIG.apiKey);
+    const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET" });
+    if (!res.ok) return {};
+    const json = await res.json();
+    const rawPayload = json && json.fields && json.fields.payload && json.fields.payload.stringValue;
+    if (!rawPayload) return {};
+    const st = JSON.parse(rawPayload);
+    const out = {};
+    // Recupera questões já importadas pela extensão em customQuestions (id começa com extq_)
+    if (Array.isArray(st.customQuestions)) {
+      for (const q of st.customQuestions) {
+        if (!q || !String(q.id || "").startsWith("extq_")) continue;
+        const rawId = String(q.id).slice(5);
+        const parts = rawId.split("_");
+        const platform = parts[0] === "gran" || parts[0] === "tec" ? parts[0] : "gran";
+        const sourceId = parts[1] || "";
+        const isErr = Array.isArray(st.wrongQIds) && st.wrongQIds.includes(q.id);
+        out[rawId] = {
+          id: rawId,
+          platform,
+          sourceId,
+          stemHash: q.q ? computeStemHash(q.q) : "",
+          url: q.sourceUrl || "",
+          date: "",
+          ts: 0,
+          correct: !isErr,
+          doubt: false,
+          savedOnly: Boolean(q.savedOnly),
+          rawSubj: q.subj || "",
+          rawTopic: q.topic || "",
+          banca: q.banca || "",
+          q: q.q || ""
+        };
+      }
+    }
+    // Recupera chaves em extImported (extq:<id>) para acertos que não entraram em customQuestions
+    if (st.extImported && typeof st.extImported === "object") {
+      for (const [k, v] of Object.entries(st.extImported)) {
+        if (!k.startsWith("extq:")) continue;
+        const rawId = k.slice(5);
+        if (out[rawId]) {
+          if (v && v.at && !out[rawId].ts) out[rawId].ts = Number(v.at) || 0;
+          continue;
+        }
+        const parts = rawId.split("_");
+        const platform = parts[0] === "gran" || parts[0] === "tec" ? parts[0] : "gran";
+        const sourceId = parts[1] || "";
+        const ts = Number(v && v.at) || 0;
+        const date = ts ? getTodayLocalISO(new Date(ts)) : "";
+        out[rawId] = {
+          id: rawId,
+          platform,
+          sourceId,
+          stemHash: "",
+          url: "",
+          date,
+          ts,
+          correct: !(v && v.hasError),
+          doubt: false,
+          savedOnly: false,
+          rawSubj: "StudyEra",
+          rawTopic: sourceId ? `Q${sourceId}` : "",
+          banca: ""
+        };
+      }
+    }
+    return out;
+  } catch (_) {
+    return {};
+  }
+}
+
 /* ==================== SYNC SOLVED INDEX ==================== */
 async function syncSolvedIndexFromCloud(force = false) {
   const store = await getStore();
   const lastSync = Number(store.solvedIndexMeta && store.solvedIndexMeta.lastSyncTs) || 0;
-  if (!force && lastSync && Date.now() - lastSync < SYNC_COOLDOWN_MS) {
+  if (!force && lastSync && Date.now() - lastSync < SYNC_COOLDOWN_MS && (store.solvedIndexMeta.count || 0) > 0) {
     return {
       ok: true,
       cached: true,
@@ -353,12 +432,13 @@ async function syncSolvedIndexFromCloud(force = false) {
   }
 
   try {
-    const [primaryMap, fallbackMap] = await Promise.all([
+    const [primaryMap, fallbackMap, mainFallbackMap] = await Promise.all([
       fetchFirestoreDocMap(PRIMARY_INBOX_DOC, "items"),
-      fetchFirestoreDocMap(FALLBACK_INBOX_DOC, "extQuestions")
+      fetchFirestoreDocMap(FALLBACK_INBOX_DOC, "extQuestions"),
+      fetchMainStateQuestionsFallback()
     ]);
 
-    const mergedRaw = Object.assign({}, fallbackMap, primaryMap);
+    const mergedRaw = Object.assign({}, mainFallbackMap, fallbackMap, primaryMap);
     // Inclui itens ainda na fila pendente local
     for (const p of store.pendingQueue) {
       if (p && p.id) mergedRaw[p.id] = p;
@@ -370,6 +450,34 @@ async function syncSolvedIndexFromCloud(force = false) {
       lastSyncTs: Date.now(),
       syncError: ""
     };
+
+    // Reconstrói "Últimas capturadas" combinando histórico local + itens sincronizados da nuvem
+    const pendingIds = new Set((store.pendingQueue || []).map((p) => p && p.id).filter(Boolean));
+    const histMap = new Map();
+    for (const h of store.history || []) {
+      if (h && h.id) histMap.set(h.id, h);
+    }
+    for (const item of Object.values(mergedRaw)) {
+      if (!item || typeof item !== "object" || !item.id) continue;
+      if (histMap.has(item.id)) continue;
+      histMap.set(item.id, {
+        id: item.id,
+        platform: item.platform || "gran",
+        sourceId: String(item.sourceId || ""),
+        date: String(item.date || ""),
+        ts: Number(item.ts) || 0,
+        correct: Boolean(item.correct),
+        doubt: Boolean(item.doubt),
+        savedOnly: Boolean(item.savedOnly),
+        rawSubj: String(item.subjOverride || item.rawSubj || "Geral"),
+        rawTopic: String(item.rawTopic || ""),
+        banca: String(item.banca || ""),
+        synced: !pendingIds.has(item.id)
+      });
+    }
+    const mergedHistory = Array.from(histMap.values())
+      .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
+      .slice(0, MAX_HISTORY);
 
     // Reavalia a questão atual e o mapa da página se existir
     let updatedView = store.currentView;
@@ -389,6 +497,7 @@ async function syncSolvedIndexFromCloud(force = false) {
       solvedIndex: index,
       solvedIndexMeta: meta,
       dailyStats: daily,
+      history: mergedHistory,
       currentView: updatedView
     });
 
