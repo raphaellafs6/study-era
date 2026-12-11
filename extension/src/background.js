@@ -363,7 +363,9 @@ async function fetchMainStateQuestionsFallback() {
         const parts = rawId.split("_");
         const platform = parts[0] === "gran" || parts[0] === "tec" ? parts[0] : "gran";
         const sourceId = parts[1] || "";
-        const isErr = Array.isArray(st.wrongQIds) && st.wrongQIds.includes(q.id);
+        const solvedVal = st.solvedQIds && typeof st.solvedQIds === "object" ? st.solvedQIds[q.id] : "";
+        const wasSolvedInSite = solvedVal === "ok" || solvedVal === "err";
+        const isErr = solvedVal === "err" || (Array.isArray(st.wrongQIds) && st.wrongQIds.includes(q.id));
         out[rawId] = {
           id: rawId,
           platform,
@@ -372,9 +374,9 @@ async function fetchMainStateQuestionsFallback() {
           url: q.sourceUrl || "",
           date: "",
           ts: 0,
-          correct: !isErr,
+          correct: wasSolvedInSite ? solvedVal === "ok" : !isErr,
           doubt: false,
-          savedOnly: Boolean(q.savedOnly),
+          savedOnly: wasSolvedInSite ? false : Boolean(q.savedOnly),
           rawSubj: q.subj || "",
           rawTopic: q.topic || "",
           banca: q.banca || "",

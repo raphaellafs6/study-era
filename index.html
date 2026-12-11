@@ -3262,6 +3262,7 @@ function submitSolverAnswer(oi) {
   const isOk = oi === q.ans;
   state.solvedQIds[q.id] = isOk ? 'ok' : 'err';
   logBankAnswer(q, isOk);
+  if (q.savedOnly) q.savedOnly = false;
   // AUTO-LOG time to subject & today's study time!
   creditAutoStudyTime(q.subj, Math.max(5, solverSec), `Questões · ${q.subj} (tempo automático)`);
   const linked = getErrorsForQid(q.id);
@@ -7291,6 +7292,7 @@ function finishCustomSimExam(force) {
     if (isOk) { correct++; st.ac++; } else { wrong++; st.err++; }
 
     state.solvedQIds[q.id] = isOk ? 'ok' : 'err';
+    if (q.savedOnly) q.savedOnly = false;
     const linked = (typeof getErrorsForQid === 'function') ? getErrorsForQid(q.id) : [];
     if (!isOk) {
       if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
