@@ -287,7 +287,8 @@ textarea { resize: vertical; }
 [data-layout="icon-rail"] .main-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow); overflow: hidden; }
 
 /* 4) DOCK FLUTUANTE DE VIDRO */
-[data-layout="floating-dock"] .main-inner { padding-bottom: 96px; }
+[data-layout="floating-dock"] .main-inner { padding-bottom: 124px; }
+[data-layout="floating-dock"] #view-questoes { padding-bottom: 24px; }
 [data-layout="floating-dock"] #floatingDockMount { display: flex; position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 60; max-width: calc(100vw - 24px); }
 .floating-dock { display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(24, 23, 42, 0.14); overflow-x: auto; }
 .dock-btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); transition: all 0.16s; white-space: nowrap; }
@@ -358,7 +359,7 @@ textarea { resize: vertical; }
   .alt-pill-btn { padding: 6px 11px; font-size: 12px; }
   .alt-sub-inner { padding: 0 12px; gap: 14px; }
   /* Dock flutuante adaptado para iPhone / celular */
-  [data-layout="floating-dock"] .main-inner { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  [data-layout="floating-dock"] .main-inner { padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
   [data-layout="floating-dock"] #floatingDockMount { bottom: max(10px, env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); justify-content: center; }
   .floating-dock { width: 100%; justify-content: space-between; padding: 5px; gap: 2px; }
   .dock-btn { padding: 8px 9px; font-size: 11.5px; }
@@ -485,6 +486,15 @@ textarea { resize: vertical; }
 .donut-lbl { font-size: 9.5px; color: var(--text-muted); margin-top: 2px; font-weight: 600; }
 
 .mid-grid-2 { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-bottom: 16px; }
+.hoje-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; align-items: stretch; }
+.hoje-next-card { margin-bottom: 16px; }
+.hoje-more-section { margin-top: 4px; }
+.hoje-more-summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); transition: border-color 0.15s; }
+.hoje-more-summary::-webkit-details-marker { display: none; }
+.hoje-more-summary:hover { border-color: var(--primary); }
+.hoje-more-chevron { transition: transform 0.2s ease; color: var(--text-muted); flex-shrink: 0; }
+.hoje-more-section[open] .hoje-more-chevron { transform: rotate(180deg); }
+.hoje-more-body { margin-top: 14px; }
 .perf-grid-4 { display: grid; grid-template-columns: 1.1fr 1.35fr 0.85fr 0.85fr; gap: 16px; margin-bottom: 16px; }
 .bottom-grid-2 { display: grid; grid-template-columns: 1fr 1.55fr; gap: 16px; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
@@ -598,6 +608,15 @@ textarea { resize: vertical; }
 .tab-btn { padding: 6px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); transition: all 0.15s; }
 .tab-btn:hover { color: var(--text); }
 .tab-btn.active { background: var(--primary); color: #fff; }
+.q-more-wrap { position: relative; display: inline-flex; }
+.q-more-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow); padding: 5px; z-index: 40; display: none; }
+.q-more-menu.open { display: block; }
+.q-more-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--text); text-align: left; }
+.q-more-item:hover { background: var(--surface-2); }
+.q-more-item.danger { color: var(--danger); }
+.q-meta-line { font-size: 12.5px; color: var(--text-muted); display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.q-meta-line strong { color: var(--text); font-weight: 700; }
+.praticar-extra-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 
 .input, .select-box, .textarea { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 13px; color: var(--text); outline: none; }
 .input:focus, .select-box:focus, .textarea:focus { border-color: var(--primary); background: var(--surface); }
@@ -687,7 +706,7 @@ textarea { resize: vertical; }
   .hero-grid-4, .perf-grid-4, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
-  .hero-grid-4, .mid-grid-2, .perf-grid-4, .bottom-grid-2, .grid-2, .grid-3, .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid-4, .mid-grid-2, .hoje-row-2, .perf-grid-4, .bottom-grid-2, .grid-2, .grid-3, .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @keyframes pulseLiveDot { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.45; } }
@@ -838,7 +857,8 @@ textarea { resize: vertical; }
 
       <!-- ==================== VIEW 1: HOJE ==================== -->
       <section class="page-view active" id="view-hoje">
-        <div class="hero-grid-4">
+        <!-- Linha 1: Próxima prova + Estudado hoje -->
+        <div class="hoje-row-2">
           <div class="hero-card tint-1 clickable" onclick="goView('plano')">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
               <div>
@@ -860,20 +880,6 @@ textarea { resize: vertical; }
             </div>
           </div>
 
-          <div class="hero-card tint-3 clickable" onclick="goView('desempenho')">
-            <div style="width:100%;">
-              <div class="hero-label"><i data-lucide="target" style="width:14px;height:14px;"></i>Aproveitamento</div>
-              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <div class="hero-value tabular" id="heroAcc">80,4%</div>
-                <span class="hero-sub tabular" style="margin-top:0;" id="heroQTotal">1.419 / 1.766 questões</span>
-              </div>
-              <div class="hero-streak-strip" id="heroStreakWrap">
-                <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--text-muted);"><i data-lucide="flame" style="width:14px;height:14px;color:var(--warn);"></i>Ofensiva</span>
-                <span class="tabular" id="heroStreakBadge" style="font-size:14px;font-weight:800;color:var(--success);">21 dias</span>
-              </div>
-            </div>
-          </div>
-
           <div class="hero-card tint-2 clickable" onclick="goView('sessoes')">
             <div style="width:100%;">
               <div class="hero-label"><i data-lucide="clock" style="width:14px;height:14px;"></i>Estudado hoje</div>
@@ -887,32 +893,13 @@ textarea { resize: vertical; }
               </div>
             </div>
           </div>
-
-          <div class="hero-card tint-4">
-            <div style="display:flex;align-items:center;justify-content:space-between;">
-              <span class="hero-label" style="margin-bottom:0;"><i data-lucide="timer" style="width:14px;height:14px;color:var(--primary);"></i>Cronômetro</span>
-              <button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" onclick="openExpandedTimerModal()"><i data-lucide="arrow-up-right" style="width:12px;height:12px;"></i>Expandir</button>
-              <button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" title="Adicionar tempo de estudo (esqueci de ligar)" onclick="openAddTimeModal()">+ Tempo</button>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;">
-              <span class="tabular font-display" id="homeTimerClock" style="font-size:30px;font-weight:800;line-height:1;">00:00</span>
-              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-                <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
-                <button class="btn btn-outline btn-sm" id="homeFreeModeBtn" style="padding:3px 8px;font-size:11px;" title="Alternar entre Modo Livre (00:00 ↑) e Regressivo" onclick="toggleFreeModeQuick()">Livre ↑</button>
-              </div>
-            </div>
-            <select class="select-box" id="homeTimerSubj" title="Matéria do cronômetro (pode trocar com ele rodando)" style="padding:4px 8px;font-size:12px;font-weight:600;margin-bottom:6px;" onchange="setTimerSubj(this.value)">
-              <option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option>
-            </select>
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-primary btn-sm" id="homeTimerBtn" onclick="toggleTimer()" style="flex:1;"><i data-lucide="play" style="width:13px;height:13px;"></i><span>Iniciar</span></button>
-              <button class="btn btn-danger btn-sm" id="homeStopBtn" onclick="stopTimerAndSave()" title="Parar e registrar a sessão"><i data-lucide="square" style="width:13px;height:13px;"></i><span>Parar</span></button>
-              <button class="btn btn-outline btn-sm" onclick="toggleQuestionTimer()" title="Contar tempo da questão fora do app"><i data-lucide="stopwatch" style="width:13px;height:13px;"></i><span id="miniQBtnTxt">Questão</span></button>
-            </div>
-          </div>
         </div>
 
-        <div class="mid-grid-2">
+        <!-- Linha 2: Próxima atividade recomendada (largura inteira) -->
+        <div class="card hoje-next-card" id="hojeNextActivityCard"></div>
+
+        <!-- Linha 3: Plano de hoje (50%) + Pendências (50%) -->
+        <div class="hoje-row-2">
           <div class="card">
             <div class="card-header" style="flex-wrap:wrap;gap:8px;">
               <div class="card-title"><i data-lucide="check-square"></i>Plano de hoje</div>
@@ -938,53 +925,111 @@ textarea { resize: vertical; }
           </div>
         </div>
 
-        <div class="perf-grid-4">
-          <div class="card clickable" onclick="goView('materias')">
-            <div class="card-header"><div class="card-title"><i data-lucide="layers"></i>Domínio</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
-            <div id="hojeMasteryBars" style="display:flex;flex-direction:column;gap:10px;"></div>
-          </div>
-          <div class="card clickable" onclick="goView('desempenho')">
-            <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="bar-chart-2"></i>Horas na semana</div><span class="badge primary tabular" id="hojeWeekTotal">39h 31m</span></div>
-            <div class="chart-box"><canvas id="chartHomeWeek"></canvas></div>
-            <div id="hojeWeekGoal" style="margin-top:10px;"></div>
-          </div>
-          <div class="card clickable" onclick="goView('questoes')">
-            <div class="card-header"><div class="card-title"><i data-lucide="list-checks"></i>Questões</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px;">
-              <div><div class="kpi-big tabular" style="font-size:26px;font-weight:800;" id="hojeQTot">1.766</div><div style="font-size:11.5px;color:var(--text-muted);">resolvidas</div></div>
-              <div style="background:var(--success-bg);color:var(--success);padding:7px 9px;border-radius:11px;text-align:center;"><div class="tabular" style="font-size:17px;font-weight:800;" id="hojeQAcc">80,4%</div><div style="font-size:10px;font-weight:600;">acertos</div></div>
+        <!-- Linha 4: Cronômetro + Aproveitamento e ofensiva -->
+        <div class="hoje-row-2">
+          <div class="hero-card tint-4">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span class="hero-label" style="margin-bottom:0;"><i data-lucide="timer" style="width:14px;height:14px;color:var(--primary);"></i>Cronômetro</span>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" onclick="openExpandedTimerModal()"><i data-lucide="arrow-up-right" style="width:12px;height:12px;"></i>Expandir</button>
+                <button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;flex-shrink:0;" title="Adicionar tempo de estudo (esqueci de ligar)" onclick="openAddTimeModal()">+ Tempo</button>
+              </div>
             </div>
-            <div class="prog-track surface"><div class="prog-fill" id="hojeQBar" style="width:80.4%;"></div></div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">Banco · Cadernos · Lei Seca</div>
-          </div>
-          <div class="card clickable" onclick="goView('simulados')">
-            <div class="card-header"><div class="card-title"><i data-lucide="file-text"></i>Simulados</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px;">
-              <div><div class="kpi-big tabular" style="font-size:26px;font-weight:800;" id="hojeSimTot">6</div><div style="font-size:11.5px;color:var(--text-muted);">registrados</div></div>
-              <div style="background:var(--tint-2);padding:7px 9px;border-radius:11px;text-align:center;"><div class="tabular" style="font-size:17px;font-weight:800;" id="hojeSimAvg">73,5%</div><div style="font-size:10px;font-weight:600;">média</div></div>
+            <div id="homeTimerActivityRef" style="display:none;font-size:11.5px;color:var(--text-muted);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;">
+              <span class="tabular font-display" id="homeTimerClock" style="font-size:30px;font-weight:800;line-height:1;">00:00:00</span>
+              <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
+                <button class="btn btn-outline btn-sm" id="homeFreeModeBtn" style="padding:3px 8px;font-size:11px;" title="Alternar entre Modo Livre (00:00:00 ↑) e Regressivo" onclick="toggleFreeModeQuick()">Livre ↑</button>
+              </div>
             </div>
-            <div class="prog-track surface"><div class="prog-fill" id="hojeSimBar" style="width:73.5%;"></div></div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">Provas reais + cumulativos</div>
+            <select class="select-box" id="homeTimerSubj" title="Matéria do cronômetro (pode trocar com ele rodando)" style="padding:4px 8px;font-size:12px;font-weight:600;margin-bottom:6px;" onchange="setTimerSubj(this.value)">
+              <option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option>
+            </select>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-primary btn-sm" id="homeTimerBtn" onclick="toggleTimer()" style="flex:1;"><i data-lucide="play" style="width:13px;height:13px;"></i><span>Iniciar</span></button>
+              <button class="btn btn-danger btn-sm" id="homeStopBtn" onclick="stopTimerAndSave()" title="Parar e registrar a sessão"><i data-lucide="square" style="width:13px;height:13px;"></i><span>Parar</span></button>
+              <button class="btn btn-outline btn-sm" onclick="toggleQuestionTimer()" title="Contar tempo da questão fora do app"><i data-lucide="stopwatch" style="width:13px;height:13px;"></i><span id="miniQBtnTxt">Questão</span></button>
+            </div>
+          </div>
+
+          <div class="hero-card tint-3 clickable" onclick="goView('desempenho')">
+            <div style="width:100%;">
+              <div class="hero-label"><i data-lucide="target" style="width:14px;height:14px;"></i>Aproveitamento</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <div class="hero-value tabular" id="heroAcc">80,4%</div>
+                <span class="hero-sub tabular" style="margin-top:0;" id="heroQTotal">1.419 / 1.766 questões</span>
+              </div>
+              <div class="hero-streak-strip" id="heroStreakWrap">
+                <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--text-muted);"><i data-lucide="flame" style="width:14px;height:14px;color:var(--warn);"></i>Ofensiva</span>
+                <span class="tabular" id="heroStreakBadge" style="font-size:14px;font-weight:800;color:var(--success);">21 dias</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="bottom-grid-2">
-          <div class="card clickable" onclick="goView('erros')">
-            <div class="card-header">
-              <div class="card-title"><i data-lucide="alert-circle"></i>Caderno de erros</div>
-              <button class="btn btn-soft btn-sm" onclick="event.stopPropagation();openSessionForm();">+ Registrar / colar</button>
+        <!-- Demais indicadores e gráficos (inicia recolhido) -->
+        <details class="hoje-more-section" id="hojeMoreSection" ontoggle="if(this.open){setTimeout(buildHomeCharts,30);}">
+          <summary class="hoje-more-summary">
+            <div>
+              <div style="font-size:14px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:8px;">
+                <i data-lucide="bar-chart-3" style="width:16px;height:16px;color:var(--primary);"></i>
+                <span>Indicadores e gráficos de desempenho</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Domínio, horas na semana, questões, simulados, caderno de erros e nota prevista</div>
             </div>
-            <div class="err-stat-row">
-              <div class="err-stat-box" style="background:var(--surface-2);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;" id="hojeErrTot">266</div><div style="font-size:11.5px;color:var(--text-muted);">registradas</div></div>
-              <div class="err-stat-box" style="background:var(--danger-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--danger);" id="hojeErrPend">234</div><div style="font-size:11.5px;color:var(--danger);font-weight:500;">pendentes</div></div>
-              <div class="err-stat-box" style="background:var(--success-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--success);" id="hojeErrRev">32</div><div style="font-size:11.5px;color:var(--success);font-weight:500;">superadas</div></div>
+            <i data-lucide="chevron-down" class="hoje-more-chevron" style="width:18px;height:18px;"></i>
+          </summary>
+          <div class="hoje-more-body">
+            <div class="perf-grid-4">
+              <div class="card clickable" onclick="goView('materias')">
+                <div class="card-header"><div class="card-title"><i data-lucide="layers"></i>Domínio</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
+                <div id="hojeMasteryBars" style="display:flex;flex-direction:column;gap:10px;"></div>
+              </div>
+              <div class="card clickable" onclick="goView('desempenho')">
+                <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="bar-chart-2"></i>Horas na semana</div><span class="badge primary tabular" id="hojeWeekTotal">39h 31m</span></div>
+                <div class="chart-box"><canvas id="chartHomeWeek"></canvas></div>
+                <div id="hojeWeekGoal" style="margin-top:10px;"></div>
+              </div>
+              <div class="card clickable" onclick="goView('questoes')">
+                <div class="card-header"><div class="card-title"><i data-lucide="list-checks"></i>Questões</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px;">
+                  <div><div class="kpi-big tabular" style="font-size:26px;font-weight:800;" id="hojeQTot">1.766</div><div style="font-size:11.5px;color:var(--text-muted);">resolvidas</div></div>
+                  <div style="background:var(--success-bg);color:var(--success);padding:7px 9px;border-radius:11px;text-align:center;"><div class="tabular" style="font-size:17px;font-weight:800;" id="hojeQAcc">80,4%</div><div style="font-size:10px;font-weight:600;">acertos</div></div>
+                </div>
+                <div class="prog-track surface"><div class="prog-fill" id="hojeQBar" style="width:80.4%;"></div></div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">Banco · Cadernos · Lei Seca</div>
+              </div>
+              <div class="card clickable" onclick="goView('simulados')">
+                <div class="card-header"><div class="card-title"><i data-lucide="file-text"></i>Simulados</div><i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px;">
+                  <div><div class="kpi-big tabular" style="font-size:26px;font-weight:800;" id="hojeSimTot">6</div><div style="font-size:11.5px;color:var(--text-muted);">registrados</div></div>
+                  <div style="background:var(--tint-2);padding:7px 9px;border-radius:11px;text-align:center;"><div class="tabular" style="font-size:17px;font-weight:800;" id="hojeSimAvg">73,5%</div><div style="font-size:10px;font-weight:600;">média</div></div>
+                </div>
+                <div class="prog-track surface"><div class="prog-fill" id="hojeSimBar" style="width:73.5%;"></div></div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">Provas reais + cumulativos</div>
+              </div>
+            </div>
+
+            <div class="bottom-grid-2">
+              <div class="card clickable" onclick="goView('erros')">
+                <div class="card-header">
+                  <div class="card-title"><i data-lucide="alert-circle"></i>Caderno de erros</div>
+                  <button class="btn btn-soft btn-sm" onclick="event.stopPropagation();openSessionForm();">+ Registrar / colar</button>
+                </div>
+                <div class="err-stat-row">
+                  <div class="err-stat-box" style="background:var(--surface-2);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;" id="hojeErrTot">266</div><div style="font-size:11.5px;color:var(--text-muted);">registradas</div></div>
+                  <div class="err-stat-box" style="background:var(--danger-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--danger);" id="hojeErrPend">234</div><div style="font-size:11.5px;color:var(--danger);font-weight:500;">pendentes</div></div>
+                  <div class="err-stat-box" style="background:var(--success-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--success);" id="hojeErrRev">32</div><div style="font-size:11.5px;color:var(--success);font-weight:500;">superadas</div></div>
+                </div>
+              </div>
+              <div class="card clickable" onclick="goView('desempenho')">
+                <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="trending-up"></i>Nota prevista (só questões reais)</div><span class="badge success" id="hojeEvoDays">18 dias</span></div>
+                <div class="chart-box"><canvas id="chartHomeEvo"></canvas></div>
+              </div>
             </div>
           </div>
-          <div class="card clickable" onclick="goView('desempenho')">
-            <div class="card-header" style="margin-bottom:6px;"><div class="card-title"><i data-lucide="trending-up"></i>Nota prevista (só questões reais)</div><span class="badge success" id="hojeEvoDays">18 dias</span></div>
-            <div class="chart-box"><canvas id="chartHomeEvo"></canvas></div>
-          </div>
-        </div>
+        </details>
       </section>
 
       <!-- ==================== VIEW 2: PLANO ==================== -->
@@ -1107,12 +1152,6 @@ textarea { resize: vertical; }
 
       <!-- ==================== VIEW 6: QUESTÕES & LEI SECA ==================== -->
       <section class="page-view" id="view-questoes">
-        <div class="tab-bar" id="qSubtabBar" style="align-items:center;">
-          <button class="tab-btn active" data-qtab="resolver" onclick="setQSubtab('resolver',this)">Resolver Banco (2.887)</button>
-          <button class="tab-btn" data-qtab="cadernos" onclick="setQSubtab('cadernos',this)">Meus Cadernos</button>
-          <button class="tab-btn" data-qtab="leiseca" onclick="setQSubtab('leiseca',this)">Lei Seca (Leitura &amp; Lacunas)</button>
-          <button class="btn btn-soft btn-sm" style="margin-left:auto;" onclick="goView('simulados');setTimeout(openBuildSimModal,40);"><i data-lucide="play-circle" style="width:14px;height:14px;"></i>Montar prova / simulado</button>
-        </div>
         <div id="qSubtabContent"></div>
       </section>
 
@@ -1124,7 +1163,7 @@ textarea { resize: vertical; }
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
             <h2 style="font-size:18px;font-weight:700;">Simulados e provas reais</h2>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary" onclick="openBuildSimModal()"><i data-lucide="play-circle" style="width:15px;height:15px;"></i>Montar simulado do banco</button>
+              <button class="btn btn-primary" onclick="openBuildSimModal()"><i data-lucide="play-circle" style="width:15px;height:15px;"></i>Montar prova / simulado</button>
               <button class="btn btn-outline" onclick="openAddSimModal()">+ Cadastrar simulado externo</button>
             </div>
           </div>
@@ -2262,6 +2301,7 @@ async function pullFromFirestore(manual) {
 function fmtHM(mins) { const m = Math.round(mins||0), h = Math.floor(m/60), r = m%60; return h>0?`${h}h ${String(r).padStart(2,'0')}m`:`${r} min`; }
 function fmtDateBR(ymd) { if(!ymd) return '—'; const p=ymd.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:ymd; }
 function fmtClock(sec) { sec=Math.max(0,Math.floor(sec||0)); const h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60; return h>0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
+function fmtClockHMS(sec) { sec=Math.max(0,Math.floor(sec||0)); const h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60; return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function showToast(msg) { const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(()=>t.classList.remove('show'),2800); }
 function showToastAction(msg, label, fn) { const t=document.getElementById('toast'); t.textContent=msg+' '; const b=document.createElement('button'); b.textContent=label; b.style.cssText='margin-left:8px;background:none;border:0;color:inherit;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;pointer-events:auto;'; b.onclick=()=>{ t.classList.remove('show'); fn(); }; t.appendChild(b); t.style.pointerEvents='auto'; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(()=>{ t.classList.remove('show'); t.style.pointerEvents=''; },6000); }
 function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -2376,6 +2416,13 @@ function renderThemesGrid() {
   </button>`).join('');
 }
 
+function openPraticarTab(tab) {
+  if (tab === 'simulados') { goView('simulados'); return; }
+  qSubtab = tab;
+  if (currentView !== 'questoes') goView('questoes');
+  else { setQSubtab(tab); renderLayoutChrome(); }
+}
+
 function renderLayoutChrome() {
   const layout = state.layout || 'editorial-bento';
   const topMount = document.getElementById('altNavMount');
@@ -2387,7 +2434,22 @@ function renderLayoutChrome() {
   const activeGroup = getActiveNavGroup(currentView);
   const inSettings = activeGroup === 'ajustes';
   const activePillar = NAV_PILLARS.find(p => p.id === activeGroup) || null;
-  const subViews = inSettings ? SETTINGS_VIEWS : (activePillar && activePillar.views.length > 1 ? activePillar.views : []);
+  const praticarTabs = [
+    { key: 'resolver', label: 'Questões', on: currentView === 'questoes' && qSubtab === 'resolver' },
+    { key: 'cadernos', label: 'Cadernos', on: currentView === 'questoes' && qSubtab === 'cadernos' },
+    { key: 'leiseca', label: 'Lei Seca', on: currentView === 'questoes' && qSubtab === 'leiseca' },
+    { key: 'simulados', label: 'Simulados', on: currentView === 'simulados' }
+  ];
+  const subViews = activeGroup === 'praticar'
+    ? praticarTabs
+    : (inSettings ? SETTINGS_VIEWS : (activePillar && activePillar.views.length > 1 ? activePillar.views : []));
+  const renderSubBtns = () => activeGroup === 'praticar'
+    ? praticarTabs.map(t => `<button class="alt-sub-btn ${t.on?'active':''}" data-praticar-tab="${t.key}" onclick="openPraticarTab('${t.key}')">${t.label}</button>`).join('')
+    : subViews.map(v => {
+        const on = currentView === v.id;
+        const badge = v.id === 'revisoes' && revPend > 0 ? `<span class="badge warn" style="font-size:10px;padding:1px 6px;">${revPend}</span>` : '';
+        return `<button class="alt-sub-btn ${on?'active':''}" onclick="goView('${v.id}')">${v.label}${badge}</button>`;
+      }).join('');
 
   // Destaca ícone de Ajustes no topo quando estiver em Aparência ou Configurações
   if (settingsBtn) {
@@ -2401,11 +2463,7 @@ function renderLayoutChrome() {
   if (subTabsMount) {
     if (!useTopTwoTier && subViews.length > 1) {
       subTabsMount.style.display = 'flex';
-      subTabsMount.innerHTML = subViews.map(v => {
-        const on = currentView === v.id;
-        const badge = v.id === 'revisoes' && revPend > 0 ? `<span class="badge warn" style="font-size:10px;padding:1px 6px;">${revPend}</span>` : '';
-        return `<button class="alt-sub-btn ${on?'active':''}" onclick="goView('${v.id}')">${v.label}${badge}</button>`;
-      }).join('');
+      subTabsMount.innerHTML = renderSubBtns();
     } else {
       subTabsMount.style.display = 'none';
       subTabsMount.innerHTML = '';
@@ -2436,11 +2494,7 @@ function renderLayoutChrome() {
           <div id="altTopActionsSlot" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"></div>
         </div>
         ${subViews.length > 1 ? `<div class="alt-sub-strip"><div class="alt-sub-inner">
-          ${subViews.map(v => {
-            const on = currentView === v.id;
-            const badge = v.id === 'revisoes' && revPend > 0 ? `<span class="badge warn" style="font-size:10px;padding:1px 6px;">${revPend}</span>` : '';
-            return `<button class="alt-sub-btn ${on?'active':''}" onclick="goView('${v.id}')">${v.label}${badge}</button>`;
-          }).join('')}
+          ${renderSubBtns()}
         </div></div>` : ''}`;
       const slot = document.getElementById('altTopActionsSlot');
       if (slot && actionsBar) slot.appendChild(actionsBar);
@@ -2583,8 +2637,8 @@ const VIEW_TITLES = {
   materias:['Matérias e mapa de domínio','Edital hierárquico com domínio, acertos, horas e revisões.'],
   revisoes:['Central de revisões','Atrasadas, hoje, próximas e concluídas.'],
   sessoes:['Sessões de estudo e modo foco','Cronômetro principal + cronômetro simultâneo da questão.'],
-  questoes:['Questões & Lei Seca','Banco completo de questões, filtros por matéria e assunto, cadernos personalizados e Lei Seca.'],
-  simulados:['Simulados','Provas reais, cumulativos e evolução.'],
+  questoes:['Praticar','Questões, cadernos, Lei Seca e simulados em um só lugar.'],
+  simulados:['Praticar','Questões, cadernos, Lei Seca e simulados em um só lugar.'],
   erros:['Caderno de erros','Revise, refaça dentro do banco ou cole erros em texto livre.'],
   desempenho:['Análise de desempenho','7 painéis exclusivos com gráficos distintos.'],
   calendario:['Calendário e histórico','Inspecione horas, questões e sessões por dia.'],
@@ -2631,7 +2685,7 @@ function renderExamSelectors() {
 function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); goView(currentView); }
 
 /* ==================== TIMERS (MAIN + QUESTION LAP + AUTO STUDY TIME) ==================== */
-let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0 };
+let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0, activityTopic:'', activityPlanMin:0, activityId:'', activityTid:'', _saving:false };
 function timerElapsedSec() { return timer.mode === 'stopwatch' ? timer.elapsedSec : Math.max(0, timer.totalSec - timer.leftSec); }
 function clearTimerSegments() { timer.subjSec = {}; timer.segMark = 0; }
 /* Troca a matéria sem parar o cronômetro: o tempo até aqui fica na matéria anterior */
@@ -2648,10 +2702,22 @@ function timerSubjBreakdown() { const b = Object.assign({}, timer.subjSec || {})
 let qTimer = { running:false, sec:0, interval:null };
 
 function syncTimerUI() {
-  const txt = fmtClock(timer.mode==='stopwatch'?timer.elapsedSec:timer.leftSec);
+  const txt = timer.mode==='stopwatch' ? fmtClockHMS(timer.elapsedSec) : fmtClock(timer.leftSec);
   ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock','headerLiveClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
   ['floatSubj','headerLiveSubj'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=timer.subj; });
   ['homeTimerSubj','sessSubjSelect'].forEach(id=>{ const el=document.getElementById(id); if(el && el.value!==timer.subj) el.value=timer.subj; });
+  const refEl = document.getElementById('homeTimerActivityRef');
+  if (refEl) {
+    if (timer.activityTopic) {
+      const refTxt = timer.activityPlanMin ? ` · ref. ${timer.activityPlanMin} min` : '';
+      refEl.style.display = 'block';
+      refEl.innerHTML = `<strong style="color:var(--text);">Atividade:</strong> ${escHtml(timer.activityTopic)}${refTxt}`;
+      refEl.title = `${timer.activityTopic}${refTxt}`;
+    } else {
+      refEl.style.display = 'none';
+      refEl.textContent = '';
+    }
+  }
   document.querySelectorAll('#sessModeBar .tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tmode===timer.mode));
   const hlt = document.getElementById('headerLiveTimer'); if (hlt) hlt.classList.toggle('show', !!(timer.running || qTimer.running));
   const qTxt = fmtClock(qTimer.sec);
@@ -2683,7 +2749,11 @@ function persistTimerState() {
     startedAt: timer.running ? Date.now() : null,
     subj: timer.subj,
     subjSec: timer.subjSec || {},
-    segMark: timer.segMark || 0
+    segMark: timer.segMark || 0,
+    activityTopic: timer.activityTopic || '',
+    activityPlanMin: Number(timer.activityPlanMin) || 0,
+    activityId: timer.activityId || '',
+    activityTid: timer.activityTid || ''
   };
   saveState();
 }
@@ -2723,6 +2793,10 @@ function restoreTimerFromState() {
   timer.subj = ts.subj || 'Português';
   timer.subjSec = ts.subjSec || {};
   timer.segMark = Number(ts.segMark) || 0;
+  timer.activityTopic = ts.activityTopic || '';
+  timer.activityPlanMin = Number(ts.activityPlanMin) || 0;
+  timer.activityId = ts.activityId || '';
+  timer.activityTid = ts.activityTid || '';
   const deltaSec = (ts.running && ts.startedAt) ? Math.max(0, Math.floor((Date.now() - ts.startedAt) / 1000)) : 0;
   if (timer.mode === 'stopwatch') {
     timer.elapsedSec = (Number(ts.elapsedSec) || 0) + deltaSec;
@@ -2809,7 +2883,7 @@ function openExpandedTimerModal() {
         </select>
         <span class="badge ${isFree?'success':'primary'}">${isFree?'Livre · Progressivo ↑':'Regressivo ↓'}</span>
       </div>
-      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${fmtClock(isFree?timer.elapsedSec:timer.leftSec)}</div>
+      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${isFree?fmtClockHMS(timer.elapsedSec):fmtClock(timer.leftSec)}</div>
       <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:10px;">
         <button class="btn ${isFree?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerFreeMode()">Livre (00:00 ↑)</button>
         <button class="btn ${!isFree&&timer.totalSec===1500?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(25);openExpandedTimerModal();">25m</button>
@@ -2837,22 +2911,68 @@ function openExpandedTimerModal() {
 }
 function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; persistTimerState(); syncTimerUI(); }
 function setTimerMode(mode, btn) { if (mode===timer.mode) return; if (timerElapsedSec() >= 60 && !confirm('Trocar o tipo de cronômetro zera o tempo atual. Finalize a sessão antes se quiser salvar. Trocar mesmo assim?')) return; clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; persistTimerState(); syncTimerUI(); }
-function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; clearTimerSegments(); persistTimerState(); syncTimerUI(); }
-function startActivityTimer(subj, topic, mins) { timer.subj=subj; timer.mode='countdown'; timer.totalSec=(mins||50)*60; timer.leftSec=timer.totalSec; document.getElementById('focusGoalText').textContent=topic; if(!timer.running) toggleTimer(); else syncTimerUI(); showToast(`Sessão iniciada: ${subj}`); }
+function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; timer.activityTopic=''; timer.activityPlanMin=0; timer.activityId=''; timer.activityTid=''; clearTimerSegments(); persistTimerState(); syncTimerUI(); }
+function startActivityTimer(subj, topic, mins, activityId) {
+  const cleanSubj = SUBJS.includes(subj) ? subj : 'Português';
+  const cleanTopic = String(topic || '').trim();
+  const planMin = Math.max(0, Number(mins) || 0);
+  const actId = String(activityId || '');
+  if (timer.running && timer.mode === 'stopwatch' && timer.subj === cleanSubj && timer.activityTopic === cleanTopic && (!actId || timer.activityId === actId)) {
+    showToast(`Cronômetro já está contando: ${cleanSubj}`);
+    return;
+  }
+  clearInterval(timer.interval);
+  timer.running = false;
+  clearTimerSegments();
+  timer.mode = 'stopwatch';
+  timer.elapsedSec = 0;
+  timer.subj = cleanSubj;
+  timer.activityTopic = cleanTopic;
+  timer.activityPlanMin = planMin;
+  timer.activityId = actId;
+  const matchedTopic = (typeof resolveTopicByName === 'function' && cleanTopic) ? resolveTopicByName(cleanTopic, cleanSubj) : null;
+  timer.activityTid = matchedTopic && matchedTopic.topic ? matchedTopic.topic.id : '';
+  const fg = document.getElementById('focusGoalText');
+  if (fg) fg.textContent = cleanTopic ? (planMin ? `${cleanTopic} (ref. ${planMin} min)` : cleanTopic) : cleanSubj;
+  timer.running = true;
+  startTimerIntervalOnly();
+  persistTimerState();
+  syncTimerUI();
+  showToast(`Sessão progressiva iniciada: ${cleanSubj}${planMin ? ` (ref. ${planMin} min)` : ''}`);
+}
 function openFocusMode() { document.getElementById('focusOverlay').classList.add('show'); syncTimerUI(); }
 function closeFocusMode() { document.getElementById('focusOverlay').classList.remove('show'); }
 /* Parar: salva só o tempo (uma sessão por matéria, se trocou de matéria no meio). Questões são registradas à parte. */
 function stopTimerAndSave() {
-  if (timer.running) { timerTick(); if (!timer.running) return; clearInterval(timer.interval); timer.running = false; }
-  const total = timerElapsedSec();
-  if (total < 60) { resetTimer(); showToast(total ? 'Menos de 1 minuto: nada foi salvo.' : 'O cronômetro ainda não começou.'); return; }
-  let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
-  if (!ent.length) ent = [[timer.subj, total]];
-  const date = getTodayISO(), exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + Date.now();
-  ent.forEach(([s, sec], k) => state.customSessions.unshift({ id: base + '_' + k, ts: Date.now(), date, subj: s, topic: s, tid: '', min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer' }));
-  resetTimer(); saveState();
-  renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
-  showToast('Tempo salvo: ' + ent.map(([s, sec]) => s + ' ' + fmtHM(Math.max(1, Math.round(sec / 60)))).join(' · '));
+  if (timer._saving) return;
+  timer._saving = true;
+  try {
+    if (timer.running) { timerTick(); if (!timer.running && timer.mode !== 'stopwatch') return; clearInterval(timer.interval); timer.running = false; }
+    const total = timerElapsedSec();
+    if (total < 60) { resetTimer(); showToast(total ? 'Menos de 1 minuto: nada foi salvo.' : 'O cronômetro ainda não começou.'); return; }
+    let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
+    if (!ent.length) ent = [[timer.subj, total]];
+    const date = getTodayISO(), exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + Date.now();
+    const actTopic = timer.activityTopic || '';
+    const actTid = timer.activityTid || '';
+    const actId = timer.activityId || '';
+    const actSubj = timer.subj;
+    ent.forEach(([s, sec], k) => {
+      const useAct = Boolean(actTopic && s === actSubj);
+      state.customSessions.unshift({
+        id: base + '_' + k, ts: Date.now() + k, date, subj: s,
+        topic: useAct ? actTopic : s,
+        tid: useAct ? actTid : '',
+        activityId: useAct ? actId : '',
+        min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer'
+      });
+    });
+    resetTimer();
+    renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
+    showToast('Tempo salvo: ' + ent.map(([s, sec]) => s + ' ' + fmtHM(Math.max(1, Math.round(sec / 60)))).join(' · '));
+  } finally {
+    timer._saving = false;
+  }
 }
 /* Adicionar tempo de estudo à mão (esqueci de ligar o cronômetro) */
 function openAddTimeModal(defaultSubj) {
@@ -3017,6 +3137,50 @@ function getFilteredSolverList() {
   }
   return list;
 }
+let moreFiltersOpen = false;
+function getFilteredPoolForWorkout() {
+  const savedWorkoutIds = solverFilter.workoutIds;
+  const savedPin = solverPinId;
+  solverFilter.workoutIds = null;
+  solverPinId = null;
+  const list = getFilteredSolverList();
+  solverFilter.workoutIds = savedWorkoutIds;
+  solverPinId = savedPin;
+  return list;
+}
+function launchFilteredWorkout(pool, count) {
+  const take = Math.min(count || 10, pool.length);
+  const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, take);
+  solverPinId = null;
+  const labelParts = [solverFilter.subj || 'Banco'];
+  if (solverFilter.onlyReal) labelParts.push('reais');
+  solverFilter.workoutIds = shuffled.map(q => q.id);
+  solverFilter.workoutLabel = `Treino · ${labelParts.join(' · ')} (${shuffled.length}q)`;
+  solverIdx = 0; solverCut = {}; solverAnswered = null;
+  renderQSubtab();
+  showToast(`Treino iniciado com ${shuffled.length} ${shuffled.length === 1 ? 'questão' : 'questões'}!`);
+}
+function startFilteredWorkout(count) {
+  const target = count || 10;
+  const pool = getFilteredPoolForWorkout();
+  if (!pool.length) {
+    showToast('Nenhuma questão disponível com os filtros atuais.');
+    return;
+  }
+  if (pool.length < target) {
+    window._pendingWorkoutPool = pool;
+    openModal(`
+      <h3 style="font-size:17px;margin-bottom:8px;">Iniciar treino com ${pool.length} ${pool.length === 1 ? 'questão' : 'questões'}?</h3>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">Os filtros atuais têm <strong>${pool.length} ${pool.length === 1 ? 'questão disponível' : 'questões disponíveis'}</strong> (menos que ${target}). Deseja iniciar o treino com ${pool.length === 1 ? 'essa 1 questão' : `essas ${pool.length} questões`}?</p>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-outline" onclick="window._pendingWorkoutPool=null;closeModal();">Cancelar</button>
+        <button class="btn btn-primary" onclick="const p=window._pendingWorkoutPool||[];window._pendingWorkoutPool=null;closeModal();launchFilteredWorkout(p,${pool.length});">Iniciar com ${pool.length}</button>
+      </div>
+    `);
+    return;
+  }
+  launchFilteredWorkout(pool, target);
+}
 function startWorkout(subj, count) {
   const solved = state.solvedQIds || {};
   const allPool = getAllQuestions().filter(q => (!subj || q.subj === subj) && q.opts && q.opts.length >= 2);
@@ -3024,7 +3188,7 @@ function startWorkout(subj, count) {
   const pool = unseen.length >= (count || 10) ? unseen : (unseen.length ? unseen : allPool);
   const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, count || 10);
   solverPinId = null;
-  solverFilter = { subj:'', onlyWrong:false, onlyStudied:false, onlyReview:false, onlyReal:false, showSolved:false, notebookId:null, workoutIds: shuffled.map(q=>q.id), workoutLabel: `Treino ${subj||'Misto'} (${shuffled.length}q)` };
+  solverFilter = { subj:'', tid:'', topicLabel:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, onlyReal:false, showSolved:false, notebookId:null, workoutIds: shuffled.map(q=>q.id), workoutLabel: `Treino ${subj||'Misto'} (${shuffled.length}q)` };
   solverIdx = 0; solverCut = {}; solverAnswered = null;
   renderQSubtab();
   showToast(`Treino de ${subj||'Geral'} iniciado com ${shuffled.length} questões${unseen.length ? ' inéditas' : ''}!`);
@@ -3269,6 +3433,17 @@ function formatAssocTextHtml(raw, sourceUrl) {
   });
   return out.join('');
 }
+function toggleQMoreMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById('qMoreMenu');
+  if (!menu) return;
+  const opening = !menu.classList.contains('open');
+  menu.classList.toggle('open', opening);
+  if (opening) {
+    const closeOnce = () => { menu.classList.remove('open'); document.removeEventListener('click', closeOnce); };
+    setTimeout(() => document.addEventListener('click', closeOnce), 0);
+  }
+}
 function renderSolverCardOnly() {
   const wrap = document.getElementById('solverCardWrap');
   if (!wrap) return;
@@ -3279,24 +3454,39 @@ function renderSolverCardOnly() {
   }
   const q = list[solverIdx % list.length];
   const isOk = solverAnswered === q.ans;
+  const topicClean = String(q.topic || '').trim();
+  const showTopic = topicClean && normTxt(topicClean) !== normTxt(q.subj || '');
+  const metaParts = [
+    `<strong>${escHtml(q.subj || 'Geral')}</strong>`,
+    showTopic ? escHtml(topicClean) : '',
+    escHtml(q.banca || 'Banco SETEC')
+  ].filter(Boolean);
+  const safeQid = String(q.id).replace(/'/g, "\\'");
   wrap.innerHTML = `
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-          <span class="badge primary">${q.subj}</span>
-          <span class="badge neutral">${q.topic}</span>
-          <span class="badge ${q.lv==='F'?'success':(q.lv==='D'?'danger':'warn')}">${q.lv==='F'?'Fácil':(q.lv==='D'?'Difícil':'Médio')}</span>
-          ${q.real ? '<span class="badge success">Questão real</span>' : ''}
-          ${solverFilter.showSolved && state.solvedQIds && state.solvedQIds[q.id] ? `<span class="badge ${state.solvedQIds[q.id]==='ok'?'success':'danger'}">${state.solvedQIds[q.id]==='ok'?'Já acertou':'Errou antes'}</span>` : ''}
-          <span class="badge neutral">${q.banca||'Banco SETEC'}</span>
-          <span class="badge neutral tabular">Questão ${(solverIdx%list.length)+1} de ${list.length}</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <div class="q-meta-line" style="flex:1;min-width:200px;">
+          <span class="tabular" style="font-weight:800;color:var(--primary);">Questão ${(solverIdx%list.length)+1} de ${list.length}</span>
+          <span>·</span>
+          <span>${metaParts.join(' · ')}</span>
+          ${q.real ? '<span class="badge success" style="font-size:10.5px;padding:2px 7px;">Questão real</span>' : ''}
+          ${solverFilter.showSolved && state.solvedQIds && state.solvedQIds[q.id] ? `<span class="badge ${state.solvedQIds[q.id]==='ok'?'success':'danger'}" style="font-size:10.5px;padding:2px 7px;">${state.solvedQIds[q.id]==='ok'?'Já acertou':'Errou antes'}</span>` : ''}
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <span class="badge primary tabular" title="Somado automaticamente ao seu tempo de estudo"><i data-lucide="clock" style="width:12px;height:12px;"></i><span id="solverQClock">${fmtClock(solverSec)}</span> · auto-estudo</span>
-          <select class="select-box" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="addQToNotebook('${q.id}',this.value);this.value='';">
-            <option value="">+ Caderno</option>${state.notebooks.map(n=>`<option value="${n.id}">${n.name}</option>`).join('')}
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <span class="badge primary tabular" title="Somado automaticamente ao seu tempo de estudo"><i data-lucide="clock" style="width:12px;height:12px;"></i><span id="solverQClock">${fmtClock(solverSec)}</span></span>
+          <select class="select-box" id="solverNotebookSelect" aria-label="Salvar no caderno" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="addQToNotebook('${safeQid}',this.value);this.value='';">
+            <option value="">Salvar no caderno</option>${state.notebooks.map(n=>`<option value="${n.id}">${escHtml(n.name)}</option>`).join('')}
           </select>
-          <button class="btn btn-outline btn-sm" style="padding:4px 9px;font-size:11.5px;color:var(--danger);border-color:rgba(220,38,38,.35);" title="Excluir esta questão do banco" onclick="confirmDeleteBankQuestion('${String(q.id).replace(/'/g, "\\'")}')"><i data-lucide="trash-2" style="width:12px;height:12px;"></i>Excluir</button>
+          <div class="q-more-wrap">
+            <button class="icon-btn" id="qMoreBtn" style="width:30px;height:30px;" title="Mais opções" aria-label="Mais opções da questão" onclick="toggleQMoreMenu(event)">
+              <i data-lucide="more-vertical" style="width:15px;height:15px;"></i>
+            </button>
+            <div class="q-more-menu" id="qMoreMenu" onclick="event.stopPropagation()">
+              <button class="q-more-item danger" onclick="document.getElementById('qMoreMenu')?.classList.remove('open');confirmDeleteBankQuestion('${safeQid}')">
+                <i data-lucide="trash-2" style="width:14px;height:14px;"></i>Excluir questão
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -3528,7 +3718,7 @@ function checkTabAnswer() {
 function setQSubtab(tab, btn) {
   stopSolverClock(); stopTabGame();
   qSubtab = tab;
-  document.querySelectorAll('#qSubtabBar .tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.qtab===tab));
+  document.querySelectorAll('[data-praticar-tab]').forEach(b=>b.classList.toggle('active', b.dataset.praticarTab===tab));
   renderQSubtab();
 }
 let activeNotebookId = null;
@@ -3542,48 +3732,60 @@ function renderQSubtab() {
     const solvedMap = state.solvedQIds || {};
     const solvedCnt = allQs.filter(q => !!solvedMap[q.id]).length;
     const realCnt = allQs.filter(q => q.real === true && (solverFilter.showSolved || !solvedMap[q.id])).length;
+    const wrongCnt = new Set([...state.wrongQIds, ...state.customErrors.map(e=>e.qid).filter(Boolean), ...(REAL.erros||[]).filter(e=>!e.rev&&e.qid).map(e=>e.qid)]).size;
     const topicsPool = getTopics().filter(t => !solverFilter.subj || t.subj === solverFilter.subj);
     const topicQCounts = {};
     allQs.forEach(q => { if (q.tid) topicQCounts[q.tid] = (topicQCounts[q.tid] || 0) + 1; });
     const topicsWithQ = topicsPool.filter(t => topicQCounts[t.id] > 0);
+    const currentList = getFilteredSolverList();
+    const extraActiveCnt = (solverFilter.lv ? 1 : 0) + (solverFilter.onlyStudied ? 1 : 0) + (solverFilter.onlyReview ? 1 : 0) + (solverFilter.showSolved ? 1 : 0);
+    const countLabel = solverFilter.workoutIds
+      ? `Treino ativo: ${currentList.length} ${currentList.length === 1 ? 'questão' : 'questões'}`
+      : solverFilter.notebookId
+        ? `No caderno: ${currentList.length.toLocaleString('pt-BR')} ${currentList.length === 1 ? 'questão' : 'questões'}`
+        : solverFilter.onlyWrong
+          ? `${currentList.length.toLocaleString('pt-BR')} erradas para refazer`
+          : `${currentList.length.toLocaleString('pt-BR')} ${currentList.length === 1 ? 'questão disponível' : 'questões disponíveis'} neste filtro`;
     box.innerHTML = `
-      <div class="card" style="padding:12px 16px;margin-bottom:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:12px;font-weight:700;color:var(--text-muted);margin-right:4px;">Treinos rápidos (10q):</span>
-            <button class="btn btn-soft btn-sm" onclick="startWorkout('Português',10)">Treino Português</button>
-            <button class="btn btn-soft btn-sm" onclick="startWorkout('Matemática',10)">Treino Matemática</button>
-            <button class="btn btn-soft btn-sm" onclick="startWorkout('Específicos',10)">Treino Específicos</button>
-            <button class="btn btn-soft btn-sm" onclick="startWorkout('Informática',10)">Treino Informática</button>
-            ${solverFilter.workoutIds ? `<button class="btn btn-danger btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.workoutLabel='';solverIdx=0;renderQSubtab();">Sair: ${solverFilter.workoutLabel} ✕</button>` : ''}${solverFilter.tid ? `<button class="btn btn-primary btn-sm" onclick="solverPinId=null;solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;renderQSubtab();">Assunto: ${solverFilter.topicLabel} ✕</button>` : ''}
+      <div class="card" style="padding:12px 14px;margin-bottom:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select class="select-box" id="solverSubjSelect" aria-label="Matéria" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.subj=this.value;solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
+              <option value="" ${!solverFilter.subj?'selected':''}>Todas as matérias</option>
+              <option ${solverFilter.subj==='Português'?'selected':''}>Português</option>
+              <option ${solverFilter.subj==='Matemática'?'selected':''}>Matemática</option>
+              <option ${solverFilter.subj==='Específicos'?'selected':''}>Específicos</option>
+              <option ${solverFilter.subj==='Informática'?'selected':''}>Informática</option>
+            </select>
+            <select class="select-box" id="solverTopicSelect" aria-label="Assunto" style="width:auto;max-width:240px;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.tid=this.value;const opt=this.options[this.selectedIndex];solverFilter.topicLabel=this.value?(opt.dataset.tname||opt.textContent):'';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
+              <option value="" ${!solverFilter.tid?'selected':''}>Todos os assuntos</option>
+              ${topicsWithQ.map(t => `<option value="${t.id}" data-tname="${escHtml(t.name)}" ${solverFilter.tid===t.id?'selected':''}>${!solverFilter.subj ? t.subj + ' · ' : ''}${escHtml(t.name)} (${topicQCounts[t.id]})</option>`).join('')}
+            </select>
+            <button class="btn ${solverFilter.onlyReal?'btn-success':'btn-outline'} btn-sm" id="btnOnlyReal" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReal=!solverFilter.onlyReal;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só questões reais (${realCnt})</button>
+            <button class="btn ${moreFiltersOpen || extraActiveCnt ? 'btn-soft' : 'btn-outline'} btn-sm" id="btnMoreFilters" onclick="moreFiltersOpen=!moreFiltersOpen;renderQSubtab();"><i data-lucide="sliders-horizontal" style="width:13px;height:13px;"></i>Mais filtros${!moreFiltersOpen && extraActiveCnt ? ` (${extraActiveCnt})` : ''}</button>
           </div>
-          <span class="badge success">${(allQs.length - solvedCnt).toLocaleString('pt-BR')} inéditas · ${realCnt} reais</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span class="badge ${solverFilter.workoutIds ? 'primary' : 'success'} tabular" id="solverFilterCountBadge">${countLabel}</span>
+            <button class="btn btn-primary btn-sm" id="btnStartWorkout10" onclick="startFilteredWorkout(10)"><i data-lucide="zap" style="width:13px;height:13px;"></i>Treinar 10 questões</button>
+            <button class="btn ${solverFilter.onlyWrong?'btn-danger':'btn-outline'} btn-sm" id="btnRedoWrong" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyWrong=!solverFilter.onlyWrong;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Refazer erradas (${wrongCnt})</button>
+            ${solverFilter.workoutIds ? `<button class="btn btn-danger btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.workoutLabel='';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Sair do treino ✕</button>` : ''}
+            ${solverFilter.notebookId ? `<button class="btn btn-soft btn-sm" onclick="solverPinId=null;solverFilter.notebookId=null;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Sair do caderno ✕</button>` : ''}
+          </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.subj=this.value;solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
-            <option value="" ${!solverFilter.subj?'selected':''}>Todas as matérias (${(solverFilter.showSolved ? allQs.length : allQs.length - solvedCnt).toLocaleString('pt-BR')})</option>
-            <option ${solverFilter.subj==='Português'?'selected':''}>Português</option>
-            <option ${solverFilter.subj==='Matemática'?'selected':''}>Matemática</option>
-            <option ${solverFilter.subj==='Específicos'?'selected':''}>Específicos</option>
-            <option ${solverFilter.subj==='Informática'?'selected':''}>Informática</option>
-          </select>
-          <select class="select-box" id="solverTopicSelect" style="width:auto;max-width:260px;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.tid=this.value;const opt=this.options[this.selectedIndex];solverFilter.topicLabel=this.value?(opt.dataset.tname||opt.textContent):'';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
-            <option value="" ${!solverFilter.tid?'selected':''}>Todos os assuntos (${topicsWithQ.length})</option>
-            ${topicsWithQ.map(t => `<option value="${t.id}" data-tname="${escHtml(t.name)}" ${solverFilter.tid===t.id?'selected':''}>${!solverFilter.subj ? t.subj + ' · ' : ''}${escHtml(t.name)} (${topicQCounts[t.id]})</option>`).join('')}
-          </select>
-          <select class="select-box" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.lv=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
-            <option value="" ${!solverFilter.lv?'selected':''}>Todos os níveis</option>
-            <option value="F" ${solverFilter.lv==='F'?'selected':''}>Fácil</option>
-            <option value="M" ${solverFilter.lv==='M'?'selected':''}>Médio</option>
-            <option value="D" ${solverFilter.lv==='D'?'selected':''}>Difícil</option>
-          </select>
-          <button class="btn ${solverFilter.onlyReal?'btn-success':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReal=!solverFilter.onlyReal;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só questões reais (${realCnt})</button>
-          <button class="btn ${solverFilter.onlyStudied?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyStudied=!solverFilter.onlyStudied;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só assuntos estudados</button>
-          <button class="btn ${solverFilter.onlyReview?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReview=!solverFilter.onlyReview;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Para revisar</button>
-          <button class="btn ${solverFilter.onlyWrong?'btn-danger':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyWrong=!solverFilter.onlyWrong;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Refazer erradas (${new Set([...state.wrongQIds, ...state.customErrors.map(e=>e.qid).filter(Boolean), ...(REAL.erros||[]).filter(e=>!e.rev&&e.qid).map(e=>e.qid)]).size})</button>
-          <button class="btn ${solverFilter.showSolved?'btn-soft':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.showSolved=!solverFilter.showSolved;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">${solverFilter.showSolved ? 'Ocultar já resolvidas' : `Mostrar já resolvidas (${solvedCnt})`}</button>
-          ${solverFilter.notebookId ? `<button class="btn btn-soft btn-sm" onclick="solverPinId=null;solverFilter.notebookId=null;solverIdx=0;renderQSubtab();">Sair do caderno ✕</button>` : ''}
-        </div>
+        ${moreFiltersOpen ? `
+          <div class="praticar-extra-filters" id="praticarExtraFilters">
+            <select class="select-box" id="solverLevelSelect" aria-label="Nível" style="width:auto;padding:5px 10px;font-size:12.5px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.lv=this.value;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
+              <option value="" ${!solverFilter.lv?'selected':''}>Todos os níveis</option>
+              <option value="F" ${solverFilter.lv==='F'?'selected':''}>Fácil</option>
+              <option value="M" ${solverFilter.lv==='M'?'selected':''}>Médio</option>
+              <option value="D" ${solverFilter.lv==='D'?'selected':''}>Difícil</option>
+            </select>
+            <button class="btn ${solverFilter.onlyStudied?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyStudied=!solverFilter.onlyStudied;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Só assuntos estudados</button>
+            <button class="btn ${solverFilter.onlyReview?'btn-primary':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.onlyReview=!solverFilter.onlyReview;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Para revisar</button>
+            <button class="btn ${solverFilter.showSolved?'btn-soft':'btn-outline'} btn-sm" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.showSolved=!solverFilter.showSolved;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">${solverFilter.showSolved ? 'Ocultar já resolvidas' : `Mostrar já resolvidas (${solvedCnt})`}</button>
+            ${extraActiveCnt ? `<button class="btn btn-outline btn-sm" style="margin-left:auto;" onclick="solverPinId=null;solverFilter.workoutIds=null;solverFilter.lv='';solverFilter.onlyStudied=false;solverFilter.onlyReview=false;solverFilter.showSolved=false;solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">Limpar extras</button>` : ''}
+          </div>
+        ` : ''}
       </div>
       <div id="solverCardWrap"></div>`;
     renderSolverCardOnly();
@@ -4831,6 +5033,51 @@ function renderHome() {
     }
   }
 
+  // Card Próxima atividade recomendada (largura inteira na Linha 2)
+  const nextCard = document.getElementById('hojeNextActivityCard');
+  if (nextCard) {
+    const nextItem = todayItems.find(it => !it.done) || null;
+    if (nextItem) {
+      const isPrioNext = prios.includes(nextItem.id);
+      const safeNextTopic = String(nextItem.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
+      const safeNextId = String(nextItem.id || '').replace(/'/g, '');
+      const nextBadges = [`<span class="badge primary">${escHtml(nextItem.subj)}</span>`];
+      if (isPrioNext) nextBadges.push('<span class="badge warn">★ Prioridade</span>');
+      if (nextItem.overdue) nextBadges.push(`<span class="badge danger">Atrasado · Dia ${nextItem.dayNum}</span>`);
+      else if (nextItem.kind === 'plan') nextBadges.push(`<span class="badge neutral">Dia ${nextItem.dayNum} do plano</span>`);
+      else if (nextItem.isReview) nextBadges.push('<span class="badge primary">Revisão</span>');
+      nextBadges.push(`<span class="badge neutral tabular">Ref. ${nextItem.min} min</span>`);
+      nextCard.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--primary);display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+              <i data-lucide="compass" style="width:14px;height:14px;"></i>
+              <span>Próxima atividade recomendada</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">${nextBadges.join('')}</div>
+            <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nextItem.topic)}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-primary" id="btnStartNextActivity" onclick="startActivityTimer('${escHtml(nextItem.subj)}','${safeNextTopic}',${nextItem.min},'${safeNextId}')"><i data-lucide="play" style="width:15px;height:15px;"></i>Começar estudo</button>
+            <button class="btn btn-outline" id="btnReplanDay" onclick="goView('plano')"><i data-lucide="calendar-cog" style="width:15px;height:15px;"></i>Replanejar dia</button>
+          </div>
+        </div>`;
+    } else {
+      nextCard.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--success);margin-bottom:4px;">Próxima atividade recomendada</div>
+            <div style="font-size:15.5px;font-weight:700;">Todas as atividades de hoje foram concluídas!</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">Adicione um novo estudo ou revise o plano dos próximos dias.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button>
+            <button class="btn btn-outline btn-sm" onclick="goView('plano')">Replanejar dia</button>
+          </div>
+        </div>`;
+    }
+  }
+
   document.getElementById('hojeChecklist').innerHTML = todayItems.length ? todayItems.map(item => {
     const isPrio = prios.includes(item.id);
     const checkAction = item.kind === 'plan'
@@ -4856,7 +5103,7 @@ function renderHome() {
       </div>
       <button class="icon-btn" style="width:28px;height:28px;${isPrio ? 'color:#D97706;' : ''}" title="${isPrio ? 'Remover prioridade' : 'Priorizar no topo de hoje'}" onclick="toggleTodayPriority('${item.id}')"><i data-lucide="star" style="width:13px;height:13px;${isPrio ? 'fill:#F59E0B;' : ''}"></i></button>
       <button class="icon-btn" style="width:28px;height:28px;" title="${editTitle}" onclick="${editAction}"><i data-lucide="${item.kind === 'plan' ? 'arrow-left-right' : 'pencil'}" style="width:13px;height:13px;"></i></button>
-      <button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${escHtml(item.subj)}','${safeTopic}',${item.min})"><i data-lucide="play" style="width:13px;height:13px;"></i></button>
+      <button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${escHtml(item.subj)}','${safeTopic}',${item.min},'${String(item.id||'').replace(/'/g,'')}')"><i data-lucide="play" style="width:13px;height:13px;"></i></button>
     </div>`;
   }).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Tudo concluído por hoje! Clique em + Atividade para adicionar um estudo ou revisão.</div>';
   const dn = todayItems.filter(t => t.done).length;
@@ -5080,7 +5327,7 @@ function redoErrorsOfTopic(i) {
   goView('questoes');
   solverFilter = { subj:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds: qids, workoutLabel: `Refazendo erros: ${x.topic.slice(0, 30)} (${qids.length})` };
   solverIdx = 0; solverCut = {}; solverAnswered = null;
-  if (typeof setQSubtab === 'function') { const b = document.querySelector('#qSubtabBar .tab-btn[data-qtab="resolver"]'); setQSubtab('resolver', b); } else renderQSubtab();
+  if (typeof setQSubtab === 'function') setQSubtab('resolver'); else renderQSubtab();
   showToast(`Refazendo ${qids.length} erro(s) de ${x.topic.slice(0, 40)}`);
 }
 
