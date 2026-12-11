@@ -4134,15 +4134,35 @@ function sessReadInputs() {
   a = a === '' ? (parsed.a != null ? parsed.a : (parsed.questions.length && parsed.n == null ? parsed.questions.filter(q => !q.wrong).length : 0)) : Math.max(0, Math.round(Number(a) || 0));
   return { raw, parsed, n, a, date: document.getElementById('sfDate').value || getTodayISO() };
 }
+function resolveTopicByName(name, fallbackSubj) {
+  const clean = String(name || '').trim();
+  if (!clean) return { subj: fallbackSubj || null, topic: null, name: fallbackSubj || '' };
+  const t = normTxt(clean);
+  let best = null, bs = 0;
+  getTopics().filter(x => x.exam !== 'CETESB').forEach(tp => {
+    const s = topicScore(tp.name, t) + (fallbackSubj && tp.subj === fallbackSubj ? 0.5 : 0);
+    if (s > bs) { bs = s; best = tp; }
+  });
+  if (best && bs >= 3) return { subj: best.subj, topic: best, name: best.name };
+  const sc = {}; Object.entries(SUBJ_KW).forEach(([s, kws]) => { sc[s] = kws.reduce((n, k) => n + (t.split(k).length - 1), 0); });
+  const kwTop = Object.entries(sc).sort((a, b) => b[1] - a[1])[0];
+  const subj = (kwTop && kwTop[1] > 0) ? kwTop[0] : (fallbackSubj || null);
+  return { subj, topic: null, name: clean };
+}
 function sessPreview() {
   sessParsed = null;
   sessParseNow();
   const raw = document.getElementById('sfPaste')?.value || ''; if (!raw.trim()) return;
   const m = detectSessionMeta(raw), box = document.getElementById('sfPreview');
   const cl = { ambos: 'Ambos os cargos', adm: 'Só Agente Administrativo', sup: 'Só Agente de Suporte Técnico' };
+  const byT = (sessParsed && sessParsed.byTopic) || [];
+  const topicBadgeTxt = byT.length > 1
+    ? byT.map(x => escHtml(x.topicName)).join(' + ')
+    : (byT.length === 1 ? escHtml(byT[0].topicName) : (m.topic ? escHtml(m.topic.name) : 'não identifiquei'));
+  const hasTopic = byT.length > 0 || Boolean(m.topic);
   if (box) box.insertAdjacentHTML('afterbegin', `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">
     <span class="badge ${m.subj ? 'primary' : 'warn'}">Matéria: ${m.subj || 'não identifiquei'}</span>
-    <span class="badge ${m.topic ? 'primary' : 'neutral'}">Assunto: ${m.topic ? escHtml(m.topic.name) : 'não identifiquei'}</span>
+    <span class="badge ${hasTopic ? 'primary' : 'neutral'}">Assunto${byT.length > 1 ? 's' : ''}: ${topicBadgeTxt}</span>
     <span class="badge ${m.cargo ? 'primary' : 'warn'}">Cargo: ${m.cargo ? cl[m.cargo] : 'não identifiquei'}</span></div>`);
 }
 /* Passo 2: confirma "são questões reais?" e o que não foi identificado */
@@ -4160,6 +4180,10 @@ function sessAskSave() {
   const warn = [];
   if (!m.subj) warn.push('Não identifiquei a <strong>matéria</strong> pelo texto. Escolha abaixo.');
   if (!m.cargo) warn.push('Não identifiquei se é conteúdo de <strong>ambos os cargos</strong> ou de um cargo só. Escolha abaixo.');
+  const byT = (v.parsed && v.parsed.byTopic) || [];
+  const topicSummaryHtml = byT.length > 1
+    ? byT.map(x => `<span class="badge primary" style="margin:2px 4px 2px 0;">${escHtml(x.topicName)}: ${x.a}/${x.n}</span>`).join('')
+    : (byT.length === 1 ? escHtml(byT[0].topicName) : (m.topic ? escHtml(m.topic.name) : '<span style="color:var(--text-muted);">não identificado (fica só a matéria)</span>'));
   const s2 = document.getElementById('sfStep2');
   s2.innerHTML = `
     <h3 style="font-size:18px;margin-bottom:10px;">${hasQ ? 'São questões reais?' : 'Salvar'}</h3>
@@ -4167,7 +4191,7 @@ function sessAskSave() {
     ${warn.length ? `<div style="padding:9px 12px;border-radius:10px;background:var(--warning-bg, #FEF3C7);color:#92400E;font-size:12.5px;margin-bottom:10px;">⚠ ${warn.join('<br>⚠ ')}</div>` : ''}
     <div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;font-size:12.5px;margin-bottom:14px;">
       <span style="font-weight:600;">Matéria</span><div>${subjSel}</div>
-      <span style="font-weight:600;">Assunto</span><div>${m.topic ? escHtml(m.topic.name) : '<span style="color:var(--text-muted);">não identificado (fica só a matéria)</span>'}</div>
+      <span style="font-weight:600;">Assunto${byT.length > 1 ? 's' : ''}</span><div>${topicSummaryHtml}</div>
       <span style="font-weight:600;">Cargo</span><div>${cargoSel}</div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
@@ -4184,23 +4208,58 @@ function sessMetaSubj(s) { const c = document.getElementById('sfCargo2'); if (c 
 /* Lê o texto colado: contagem de questões/acertos, pontos de atenção e questões (com alternativas, gabarito, o que marquei) */
 function parseSessionText(raw) {
   const text = String(raw || '').replace(/\r/g, '');
-  const res = { points: [], questions: [], n: null, a: null, type: null };
+  const res = { points: [], questions: [], byTopic: [], date: null, n: null, a: null, type: null };
   const t = text.toLowerCase();
-  let m;
-  if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)\s*(?:\/|de)\s*(\d+)/))) { res.a = +m[1]; res.n = +m[2]; }
-  else if ((m = t.match(/(\d+)\s*\/\s*(\d+)\s*(?:quest|acert)/))) { res.a = +m[1]; res.n = +m[2]; }
-  else {
-    if ((m = t.match(/(\d+)\s*quest(?:õ|o)es/))) res.n = +m[1];
-    else if ((m = t.match(/quest(?:õ|o)es\s*(?:feitas|resolvidas)?\s*:\s*(\d+)/))) res.n = +m[1];
-    else if ((m = t.match(/\b(?:fiz|resolvi|feitas?)\s*:?\s*(\d+)/))) res.n = +m[1];
-    if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*acertos?/))) res.a = +m[1];
-    else if (res.n != null && ((m = t.match(/err(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*erros?\b/)))) res.a = Math.max(0, res.n - (+m[1]));
-  }
-  if (/simulado/.test(t)) res.type = 'simulado';
-  else if (/quest(?:õ|o)es reais|provas? anteriores|prova real|quest(?:õ|o)es de prova|prova da banca/.test(t)) res.type = 'real';
-  else if (/\b(?:gemini|chatgpt|gpt|apostila|inventad|geradas? por ia)\b/.test(t)) res.type = 'treino';
-
   const lines = text.split('\n');
+
+  // Data no padrão "Data: 11/12/2026"
+  const dm = text.match(/^\s*(?:\*\*)?data(?:\*\*)?\s*:\s*(\d{2})\/(\d{2})\/(\d{4})\b/im);
+  if (dm) res.date = `${dm[3]}-${dm[2]}-${dm[1]}`;
+
+  // Seção "QUESTÕES POR ASSUNTO" (padrão Gemini com 1 ou vários assuntos)
+  const Q_BY_TOPIC_HDR = /^\s*[#*\-•]*\s*(?:\*\*)?\s*quest(?:õ|o)es\s+por\s+assunto\b/i;
+  const SECTION_HDR = /^\s*[#*\-•]*\s*(?:\*\*)?\s*(?:estudado\s+hoje|revis(?:õ|o)es\s+feitas|erros\b|pontos?\s+de\s+aten(?:ç|c)(?:ã|a)o|resumo|observa(?:ç|c)(?:õ|o)es|pr(?:ó|o)ximos?\s+passos?)\b/i;
+  let inQByTopic = false;
+  lines.forEach(l => {
+    const trimmed = l.trim();
+    if (Q_BY_TOPIC_HDR.test(trimmed)) { inQByTopic = true; return; }
+    if (!inQByTopic) return;
+    if (!trimmed) return;
+    if (SECTION_HDR.test(trimmed) || (/^[A-ZÀ-Ú0-9\s\(\)\-–]{5,}$/.test(trimmed) && !/^\s*[-•*]/.test(l) && !/^\(/.test(trimmed))) {
+      inQByTopic = false;
+      return;
+    }
+    if (/^\(?total\b/i.test(trimmed)) return;
+    const clean = trimmed.replace(/^\s*[-•*·]\s*/, '').replace(/\*\*/g, '').trim();
+    // Ex.: "Substantivo, adjetivo e numeral: 3 acertos de 3 questões" ou "Pronomes: 9/11" ou "Pronomes: 9 de 11"
+    let tm = clean.match(/^(.+?)\s*:\s*(\d+)\s*(?:acertos?|certas?)?\s*(?:de|\/|em)\s*(\d+)\b/i);
+    if (tm) {
+      const topicName = tm[1].trim(), aVal = +tm[2], nVal = +tm[3];
+      if (nVal > 0 && aVal <= nVal) res.byTopic.push({ topicName, a: aVal, n: nVal });
+    }
+  });
+
+  if (res.byTopic.length) {
+    res.a = res.byTopic.reduce((s, x) => s + x.a, 0);
+    res.n = res.byTopic.reduce((s, x) => s + x.n, 0);
+  } else {
+    let m;
+    if ((m = t.match(/\btotal\s*:\s*(\d+)\s*(?:de|\/)\s*(\d+)/))) { res.a = +m[1]; res.n = +m[2]; }
+    else if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)\s*(?:\/|de)\s*(\d+)/))) { res.a = +m[1]; res.n = +m[2]; }
+    else if ((m = t.match(/(\d+)\s*acertos?\s*(?:de|\/|em)\s*(\d+)/))) { res.a = +m[1]; res.n = +m[2]; }
+    else if ((m = t.match(/(\d+)\s*\/\s*(\d+)\s*(?:quest|acert)/))) { res.a = +m[1]; res.n = +m[2]; }
+    else {
+      if ((m = t.match(/(\d+)\s*quest(?:õ|o)es/))) res.n = +m[1];
+      else if ((m = t.match(/quest(?:õ|o)es\s*(?:feitas|resolvidas)?\s*:\s*(\d+)/))) res.n = +m[1];
+      else if ((m = t.match(/\b(?:fiz|resolvi|feitas?)\s*:?\s*(\d+)/))) res.n = +m[1];
+      if ((m = t.match(/acert(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*acertos?/))) res.a = +m[1];
+      else if (res.n != null && ((m = t.match(/err(?:ei|os?)\s*:?\s*(\d+)/)) || (m = t.match(/(\d+)\s*erros?\b/)))) res.a = Math.max(0, res.n - (+m[1]));
+    }
+  }
+  if (/tipo\s+de\s+quest(?:õ|o)es\s*:\s*.*simulado|\bsimulado\b/.test(t)) res.type = 'simulado';
+  else if (/tipo\s+de\s+quest(?:õ|o)es\s*:\s*.*reai?s?|quest(?:õ|o)es reais|provas? anteriores|prova real|quest(?:õ|o)es de prova|prova da banca/.test(t)) res.type = 'real';
+  else if (/tipo\s+de\s+quest(?:õ|o)es\s*:\s*.*treino|\b(?:gemini|chatgpt|gpt|apostila|inventad|geradas? por ia)\b/.test(t)) res.type = 'treino';
+
   const OPT = /^\s*\(?([A-Ea-e])\s*[\)\.\-–:]\s+(.+)/;
   const isOpt = l => OPT.test(l);
   const isNamedQStart = l => /^\s*[-•*]*\s*(?:\*\*)?\s*(?:quest(?:ã|a)o(?:\s*\d+)?\s*(?:\*\*)?\s*[\.\:\-\)]|quest(?:ã|a)o\s+\d+\b|q\s*\d+\s*[\.\:\-\)])/i.test(l);
@@ -4209,15 +4268,27 @@ function parseSessionText(raw) {
     for (let k = i + 1; k < Math.min(lines.length, i + 14); k++) { if (isOpt(lines[k])) return true; if (isNamedQStart(lines[k]) || /^\s*\d{1,3}\s*[\)\.\-]\s+\S/.test(lines[k])) return false; }
     return false;
   };
-  const isAssuntoBreak = l => /^\s*[-•*]\s*(?:\*\*)?\s*assunto\s*(?:\*\*)?\s*:/i.test(l);
+  const ASSUNTO_LINE = /^\s*[-•*]*\s*(?:\*\*)?\s*assunto\s*(?:\*\*)?\s*:\s*(.+)$/i;
   const POINTS_HDR = /^\s*[#*\-•]*\s*(?:\*\*)?\s*(?:pontos?\s+de\s+aten(?:ç|c)(?:ã|a)o|pontos?\s+fracos?|o\s+que\s+(?:eu\s+)?errei|li(?:ç|c)(?:õ|o)es(?:\s+do\s+dia)?|aten(?:ç|c)(?:ã|a)o)\b\s*(?:\*\*)?\s*:?\s*(?:\*\*)?\s*(.*)$/i;
   const isOtherHeader = l => /^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l) || (/:\s*$/.test(l) && l.trim().length < 60 && !/^\s*[-•*]/.test(l));
   const stripBullet = l => l.replace(/^\s*(?:[-•*·]|\d{1,2}[\)\.])\s*/, '').replace(/\*\*/g, '').trim();
 
-  let mode = 'none', cur = null;
+  let mode = 'none', cur = null, pendingAssunto = '';
   const blocks = [];
   lines.forEach((l, i) => {
-    if (isNamedQStart(l) || (mode !== 'points' && isNumberedStart(i))) { cur = [l]; blocks.push(cur); mode = 'q'; return; }
+    const am = l.match(ASSUNTO_LINE);
+    if (am && !isOpt(l)) {
+      pendingAssunto = am[1].replace(/\*\*/g, '').trim();
+      if (mode === 'q') mode = 'none';
+      return;
+    }
+    if (isNamedQStart(l) || (mode !== 'points' && isNumberedStart(i))) {
+      cur = { lines: [l], topicName: pendingAssunto };
+      pendingAssunto = '';
+      blocks.push(cur);
+      mode = 'q';
+      return;
+    }
     const ph = l.match(POINTS_HDR);
     if (ph && !isOpt(l)) {
       mode = 'points';
@@ -4232,14 +4303,15 @@ function parseSessionText(raw) {
       return;
     }
     if (mode === 'q') {
-      if (/^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l) || isAssuntoBreak(l)) { mode = 'none'; return; }
-      cur.push(l);
+      if (/^\s*#+\s+\S/.test(l) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(l)) { mode = 'none'; return; }
+      cur.lines.push(l);
       return;
     }
     if (/^\s*(?:⚠️?|❗)/.test(l)) res.points.push(stripBullet(l.replace(/^\s*(?:⚠️?|❗)\s*/, '')));
   });
 
-  blocks.forEach(b => {
+  blocks.forEach(blk => {
+    const b = blk.lines;
     const opts = [], stem = [];
     let gab = null, marked = null, exp = '', mot = '', saysOk = false, saysErr = false, inMeta = false;
     b.forEach((l, idx) => {
@@ -4261,7 +4333,7 @@ function parseSessionText(raw) {
         saysErr = saysErr || /errei/i.test(s);
         return;
       }
-      if ((mm = s.match(/^(?:\*\*)?\s*(?:gabarito|certo|certa|resposta\s+correta|resposta\s+certa|alternativa\s+correta|correta)\s*(?:\*\*)?\s*(?:é|e|:|-|=)?\s*(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–:]?\s*(.*)$/i))) {
+      if ((mm = s.match(/^(?:\*\*)?\s*(?:gabarito|certo|certa|resposta\s+correta|resposta\s+certa|alternativa\s+correta|correta)\s*(?:\*\*)?\s*(?:é|e|:|-|=)?\s*(?:letra\s*)?\(?([A-Ea-e])\b\)?\s*[\.\-–—:]?\s*(.*)$/i))) {
         inMeta = true;
         gab = mm[1].toUpperCase();
         if (mm[2] && mm[2].trim()) exp = (exp ? exp + ' ' : '') + mm[2].trim();
@@ -4286,7 +4358,7 @@ function parseSessionText(raw) {
     if (!stem.length && !opts.length) return;
     const ans = gab ? gab.charCodeAt(0) - 65 : -1;
     const wrong = saysOk ? false : (marked && gab ? marked !== gab : true) || saysErr;
-    res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, mot, wrong });
+    res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, mot, wrong, topicName: blk.topicName || '' });
   });
   return res;
 }
@@ -4296,11 +4368,13 @@ function sessParseNow() {
   const box = document.getElementById('sfPreview');
   if (!raw.trim()) { sessParsed = null; if (box) box.innerHTML = ''; showToast('Cole o texto primeiro.'); return; }
   sessParsed = parseSessionText(raw);
-  const nIn = document.getElementById('sfN'), aIn = document.getElementById('sfA'), tIn = document.getElementById('sfType');
-  if (sessParsed.n != null && !nIn.value) nIn.value = sessParsed.n;
-  if (sessParsed.a != null && !aIn.value) aIn.value = sessParsed.a;
+  const nIn = document.getElementById('sfN'), aIn = document.getElementById('sfA'), tIn = document.getElementById('sfType'), dIn = document.getElementById('sfDate');
+  if (sessParsed.n != null && nIn) nIn.value = sessParsed.n;
+  if (sessParsed.a != null && aIn) aIn.value = sessParsed.a;
   if (sessParsed.type && tIn) tIn.value = sessParsed.type;
+  if (sessParsed.date && dIn) dIn.value = sessParsed.date;
   const qs = sessParsed.questions, wrongN = qs.filter(q => q.wrong).length;
+  const byT = sessParsed.byTopic || [];
   box.innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;">
     <div style="font-weight:700;margin-bottom:6px;">Encontrei no texto:</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
@@ -4310,16 +4384,18 @@ function sessParseNow() {
       <span class="badge danger">${wrongN} questões erradas → Banco + Caderno de erros + Revisões</span>
       ${qs.length - wrongN ? `<span class="badge neutral">${qs.length - wrongN} certas → só Banco</span>` : ''}
     </div>
+    ${byT.length ? `<div style="margin-bottom:8px;"><strong>Questões por assunto (${byT.length})</strong><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">${byT.map(x => `<span class="badge neutral">${escHtml(x.topicName)}: <strong>${x.a}/${x.n}</strong></span>`).join('')}</div></div>` : ''}
     ${sessParsed.points.length ? `<div style="margin-bottom:8px;"><strong>Pontos de atenção</strong><ul style="margin:4px 0 0 18px;">${sessParsed.points.map(p => `<li>${escHtml(p)}</li>`).join('')}</ul></div>` : ''}
     ${qs.map((q, i) => `<div style="padding:8px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--border);margin-top:6px;">
       <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:4px;">
         <span class="badge ${q.wrong ? 'danger' : 'success'}">${q.wrong ? 'Errei' : 'Acertei'}</span>
+        ${q.topicName ? `<span class="badge primary">${escHtml(q.topicName)}</span>` : ''}
         ${q.opts.length >= 2 ? `<span class="badge neutral">${q.opts.length} alternativas</span>` : '<span class="badge warn">sem alternativas → responder e conferir</span>'}
         ${q.gab ? `<span class="badge success">Gabarito ${q.gab}</span>` : (q.opts.length >= 2 ? '<span class="badge warn">sem gabarito no texto</span>' : '')}
         ${q.marked ? `<span class="badge neutral">Marquei ${q.marked}</span>` : ''}
       </div>
       <div>${escHtml(q.q.slice(0, 160))}${q.q.length > 160 ? '…' : ''}</div></div>`).join('')}
-    ${!qs.length && !sessParsed.points.length ? '<div style="color:var(--text-muted);">Não achei questões nem pontos de atenção. Dica: comece cada questão com "Questão 1", as alternativas com "A)", e escreva "Gabarito: B" e "Marquei: C".</div>' : ''}
+    ${!qs.length && !sessParsed.points.length && !byT.length ? '<div style="color:var(--text-muted);">Não achei questões nem pontos de atenção. Dica: comece cada questão com "Questão 1", as alternativas com "A)", e escreva "Gabarito: B" e "Marquei: C".</div>' : ''}
   </div>`;
   if (window.lucide) lucide.createIcons();
 }
@@ -4334,30 +4410,51 @@ function saveSessionForm(isReal) {
   const type = isReal ? 'real' : 'treino';
   const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
   const sid = 'ss' + Date.now();
+  const byT = Array.isArray(parsed.byTopic) ? parsed.byTopic : [];
+  const byTSumN = byT.reduce((s, x) => s + x.n, 0), byTSumA = byT.reduce((s, x) => s + x.a, 0);
   if (n > 0) {
-    state.customSessions.unshift({ id: sid, ts: Date.now(), date, subj, topic, tid, min: 0, exam, n, a, qType: type, cargo });
-    state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid, cargo, n, a, real: !!isReal, type, src: 'sessao', exam });
+    if (byT.length > 0 && n === byTSumN && a === byTSumA) {
+      byT.forEach((item, idx) => {
+        const rt = resolveTopicByName(item.topicName, subj);
+        const itemSubj = rt.subj || subj;
+        const itemTid = rt.topic ? rt.topic.id : '';
+        const itemTopic = rt.name || item.topicName || itemSubj;
+        const itemCargo = rt.topic ? normCargo(rt.topic.cargo) : cargo;
+        const entryId = byT.length > 1 ? `${sid}_t${idx}` : sid;
+        state.customSessions.unshift({ id: entryId, ts: Date.now() + idx, date, subj: itemSubj, topic: itemTopic, tid: itemTid, min: 0, exam, n: item.n, a: item.a, qType: type, cargo: itemCargo });
+        state.qLog.push({ id: entryId, d: date, ts: Date.now() + idx, subj: itemSubj, tid: itemTid, cargo: itemCargo, n: item.n, a: item.a, real: !!isReal, type, src: 'sessao', exam });
+      });
+    } else {
+      state.customSessions.unshift({ id: sid, ts: Date.now(), date, subj, topic, tid, min: 0, exam, n, a, qType: type, cargo });
+      state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid, cargo, n, a, real: !!isReal, type, src: 'sessao', exam });
+    }
   }
   parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, d: date, subj, topic, tid, txt: p }));
 
   let wrongN = 0;
+  const revScheduled = new Set();
   parsed.questions.forEach((pq, i) => {
     const qid = 'sq_' + sid + '_' + i;
+    const rt = pq.topicName ? resolveTopicByName(pq.topicName, subj) : { subj, topic: topicObj, name: topic };
+    const qSubj = rt.subj || subj;
+    const qTid = rt.topic ? rt.topic.id : tid;
+    const qTopic = rt.name || topic;
     const selfCheck = pq.opts.length < 2 || pq.ans < 0;
     const gabTxt = pq.gab ? `Gabarito ${pq.gab}${pq.opts[pq.ans] ? ' — ' + pq.opts[pq.ans] : ''}` : '';
     const expFull = [gabTxt, pq.exp].filter(Boolean).join(' · ') || 'Resposta não informada no texto colado.';
-    state.customQuestions.unshift({ id: qid, subj, topic, tid, banca: 'Sessão ' + fmtDateBR(date), ano: Number(date.slice(0, 4)), lv: 'M',
+    state.customQuestions.unshift({ id: qid, subj: qSubj, topic: qTopic, tid: qTid, banca: 'Sessão ' + fmtDateBR(date), ano: Number(date.slice(0, 4)), lv: 'M',
       q: pq.q, opts: selfCheck ? (pq.opts.length >= 2 ? pq.opts.map((o, k) => String.fromCharCode(65 + k) + ') ' + o) : []) : pq.opts,
       ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: !!isReal });
     if (selfCheck && pq.opts.length >= 2) { const cq = state.customQuestions[0]; cq.q = cq.q + '\n\n' + cq.opts.join('\n'); cq.opts = []; }
     if (pq.wrong) {
       wrongN++;
-      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj, topic, tid, mot: pq.mot || 'Falta de conhecimento', rev: false,
+      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj: qSubj, topic: qTopic, tid: qTid, mot: pq.mot || 'Falta de conhecimento', rev: false,
         txt: pq.q + (pq.marked ? `\nMarquei: ${pq.marked}${pq.opts[pq.marked.charCodeAt(0) - 65] ? ' — ' + pq.opts[pq.marked.charCodeAt(0) - 65] : ''}` : ''), ok: expFull });
       if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
+      const rk = qSubj + '|' + (qTid || qTopic);
+      if (!revScheduled.has(rk)) { revScheduled.add(rk); scheduleErrorReviews(qSubj, qTopic, qTid); }
     }
   });
-  if (wrongN) scheduleErrorReviews(subj, topic, tid);
 
   sessParsed = null; sessMeta = null;
   saveState(); closeModal();
