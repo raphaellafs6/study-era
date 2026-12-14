@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "StudyEra — Captura Passiva de Questões",
+  "name": "StudyEra — Assistente Pessoal",
   "version": "1.1.0",
-  "description": "Registra passivamente questões respondidas no Gran Questões, avisa questões já realizadas e sincroniza com seu StudyEra (Firebase).",
+  "description": "Assistente pessoal de estudos sincronizado com o StudyEra.",
   "permissions": [
     "storage",
     "activeTab",
