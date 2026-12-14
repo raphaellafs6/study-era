@@ -41,7 +41,7 @@
     }
 
     const meta = C.extractHeaderMeta(headerTxt);
-    const bancaEl = card.querySelector(".questao-cabecalho-informacoes-banca, [class*='informacoes-banca']");
+    const bancaEl = card.querySelector(".questao-cabecalho-informacoes-banca, [class*='informacoes-banca'], a[href*='/bancas/']");
     if (bancaEl && !meta.banca) {
       const bt = C.cleanText(bancaEl);
       const bm = bt.match(/^([^\-\/\n(]{2,40})/);
@@ -70,9 +70,14 @@
   }
 
   function extractAlternatives(card) {
-    let items = Array.from(
-      card.querySelectorAll(".questao-enunciado-alternativa, [class*='enunciado-alternativa']")
-    ).filter((el) => !el.className.includes("alternativa-texto") && !el.className.includes("alternativa-letra"));
+    let items = Array.from(card.querySelectorAll(".questao-enunciado-alternativa"));
+    if (items.length < 2) {
+      items = Array.from(card.querySelectorAll("[class*='enunciado-alternativa']")).filter(
+        (el) => !/alternativa-(?:texto|letra|marcacao|radio|botao|conteudo)/i.test(el.className || "")
+      );
+    }
+    // Remove filhos aninhados caso um container pai já esteja na lista
+    items = items.filter((el) => !items.some((other) => other !== el && other.contains(el)));
 
     if (items.length < 2) {
       const labels = Array.from(card.querySelectorAll("label[for^='alternativa-']"));
@@ -85,10 +90,12 @@
     let markedIdx = -1;
     let correctIdx = -1;
 
-    items.forEach((item, i) => {
+    items.forEach((item) => {
       const textEl = item.querySelector(".questao-enunciado-alternativa-texto, [class*='alternativa-texto']");
       let txt = C.cleanText(textEl || item);
       txt = txt.replace(/^\(?[A-E]\)?[\.\)\-:\s]+/i, "").trim();
+      if (!txt || /^[A-E]$/i.test(txt)) return;
+      const i = opts.length;
       opts.push(txt);
 
       const cls = C.norm(item.className || "");

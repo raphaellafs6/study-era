@@ -887,7 +887,10 @@ textarea { resize: vertical; }
               <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
               <div class="hero-sub">Meta diária: 6h 00m</div>
               <div id="heroTodayQ" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px;"></div>
-              <button class="btn btn-soft btn-sm" style="margin-top:6px;padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openAddTimeModal()">+ Adicionar tempo</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openAddTimeModal()">+ Adicionar tempo</button>
+                <button class="btn btn-primary btn-sm" style="padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openSessionForm()">+ Registrar questões</button>
+              </div>
               <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
                 <div class="prog-track"><div class="prog-fill green" id="heroGoalBar" style="width:14%;"></div></div>
                 <span class="tabular" id="heroGoalPct" style="font-size:12px;font-weight:700;">14%</span>
@@ -1184,12 +1187,13 @@ textarea { resize: vertical; }
             <input class="input" id="errSearch" oninput="renderErrors()" placeholder="Buscar enunciado ou assunto..." style="max-width:250px;" />
             <select class="select-box" id="errSubjFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
             <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Não classificado</option></select>
-            <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="pend">Pendentes</option><option value="rev">Superados</option></select>
+            <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="open">Fila ativa (não superados)</option><option value="pend">Pendentes</option><option value="trat">Em tratamento</option><option value="cons">Em consolidação</option><option value="rev">Superados</option></select>
             <select class="select-box" id="errSortOrder" onchange="renderErrors()" style="width:auto;" title="Ordenar por data"><option value="new">Mais novos primeiro</option><option value="old">Mais antigos primeiro</option></select>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <span class="badge primary" id="errCountBadge">266 erros</span>
             <button class="btn btn-soft" onclick="startFilteredErrorsSession()"><i data-lucide="play-circle" style="width:14px;height:14px;"></i>Refazer erros filtrados</button>
+            <button class="btn btn-outline" onclick="startSimFromFilteredErrors()" title="Montar simulado com os erros filtrados"><i data-lucide="file-check-2" style="width:14px;height:14px;"></i>Simulado dos erros</button>
             <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i>Registrar sessão / colar texto</button>
           </div>
         </div>
@@ -1513,10 +1517,17 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
     if (!state.mapaFinalChecks) state.mapaFinalChecks = {};
     if (!state.errorRevOverrides) state.errorRevOverrides = {};
     if (!state.errorMotOverrides) state.errorMotOverrides = {};
+    if (!state.errorStageOverrides || typeof state.errorStageOverrides !== 'object') state.errorStageOverrides = {};
+    if (!state.errorNoteOverrides || typeof state.errorNoteOverrides !== 'object') state.errorNoteOverrides = {};
+    if (!state.errorAttempts || typeof state.errorAttempts !== 'object') state.errorAttempts = {};
     if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
     if (!Array.isArray(state.recHistory)) state.recHistory = [];
     if (typeof restoreTimerFromState === 'function') restoreTimerFromState();
 if (!state.errorRevOverrides) state.errorRevOverrides = {};
+if (!state.errorMotOverrides || typeof state.errorMotOverrides !== 'object') state.errorMotOverrides = {};
+if (!state.errorStageOverrides || typeof state.errorStageOverrides !== 'object') state.errorStageOverrides = {};
+if (!state.errorNoteOverrides || typeof state.errorNoteOverrides !== 'object') state.errorNoteOverrides = {};
+if (!state.errorAttempts || typeof state.errorAttempts !== 'object') state.errorAttempts = {};
 if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
 if (!state.timerState) state.timerState = null;
 
@@ -2044,6 +2055,10 @@ if (!state.topicOverrides) state.topicOverrides = {};
 if (!state.mapaChecks) state.mapaChecks = {};
 if (!state.mapaFinalChecks) state.mapaFinalChecks = {};
 if (!state.errorRevOverrides) state.errorRevOverrides = {};
+if (!state.errorMotOverrides || typeof state.errorMotOverrides !== 'object') state.errorMotOverrides = {};
+if (!state.errorStageOverrides || typeof state.errorStageOverrides !== 'object') state.errorStageOverrides = {};
+if (!state.errorNoteOverrides || typeof state.errorNoteOverrides !== 'object') state.errorNoteOverrides = {};
+if (!state.errorAttempts || typeof state.errorAttempts !== 'object') state.errorAttempts = {};
 if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
 if (!state.timerState) state.timerState = null;
 if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
@@ -2202,14 +2217,78 @@ function getTopics() {
 function getTopicById(tid) {
   return getTopics().find(t => t.id === tid) || null;
 }
+function getErrorStage(e) {
+  if (!e) return 'pend';
+  const ov = state.errorStageOverrides && state.errorStageOverrides[e.id];
+  if (ov === 'pend' || ov === 'trat' || ov === 'cons' || ov === 'rev') return ov;
+  if (e.stage === 'pend' || e.stage === 'trat' || e.stage === 'cons' || e.stage === 'rev') return e.stage;
+  const ovRev = state.errorRevOverrides && state.errorRevOverrides[e.id];
+  const isRev = ovRev !== undefined ? ovRev : e.rev;
+  return isRev ? 'rev' : 'pend';
+}
+function buildAutoErrorNote(e) {
+  if (!e) return '';
+  const tema = String(e.topic || e.subj || 'Geral').trim();
+  const okRaw = String(e.ok || '').replace(/\s+/g, ' ').trim();
+  const txtRaw = String(e.txt || '');
+  const mMarq = txtRaw.match(/Marquei\s*:\s*([^\n]+)/i);
+  const marcada = mMarq ? mMarq[1].replace(/\s+/g, ' ').trim() : '';
+
+  let certa = okRaw, regra = '';
+  const dashIdx = okRaw.indexOf(' — ');
+  if (dashIdx > 0) {
+    certa = okRaw.slice(0, dashIdx).trim();
+    regra = okRaw.slice(dashIdx + 3).trim();
+  } else {
+    const dotIdx = okRaw.indexOf('. ');
+    if (dotIdx > 8 && dotIdx < 90) {
+      certa = okRaw.slice(0, dotIdx).trim();
+      regra = okRaw.slice(dotIdx + 2).trim();
+    }
+  }
+  const clip = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+  const parts = [`📌 ${tema}`];
+  if (certa) {
+    const comp = marcada && clip(marcada, 55) !== clip(certa, 55) ? ` (e não "${clip(marcada, 55)}")` : '';
+    parts.push(`Certo: ${clip(certa, 85)}${comp}`);
+  } else if (marcada) {
+    parts.push(`Evitar: "${clip(marcada, 65)}"`);
+  }
+  if (regra) parts.push(`💡 ${clip(regra, 150)}`);
+  return parts.join(' · ');
+}
+function getErrorNoteInfo(e) {
+  if (!e) return { text: '', isAuto: false };
+  const ov = state.errorNoteOverrides && state.errorNoteOverrides[e.id];
+  if (ov !== undefined) {
+    const s = String(ov || '').trim();
+    if (s) return { text: s, isAuto: false };
+  }
+  if (!e.noteAuto && e.note && String(e.note).trim()) return { text: String(e.note).trim(), isAuto: false };
+  const auto = buildAutoErrorNote(e);
+  return { text: auto, isAuto: Boolean(auto) };
+}
+function getErrorNote(e) {
+  return getErrorNoteInfo(e).text;
+}
+function getErrorAttempts(e) {
+  if (!e) return 1;
+  const ov = state.errorAttempts && state.errorAttempts[e.id];
+  return Math.max(1, Number(ov !== undefined ? ov : (e.attempts || 1)) || 1);
+}
 function getAllErrors() {
   return [...(state.customErrors || []), ...(REAL.erros || [])].map(e => {
     const ovRev = state.errorRevOverrides && state.errorRevOverrides[e.id];
     const ovMot = state.errorMotOverrides && state.errorMotOverrides[e.id];
-    const patch = {};
+    const stage = getErrorStage(e);
+    const ni = getErrorNoteInfo(e);
+    const note = ni.text;
+    const attempts = getErrorAttempts(e);
+    const patch = { stage, note, noteAuto: ni.isAuto, attempts };
     if (ovRev !== undefined) patch.rev = ovRev;
+    else if (stage === 'rev' && !e.rev) patch.rev = true;
     if (ovMot !== undefined) patch.mot = ovMot;
-    return Object.keys(patch).length ? Object.assign({}, e, patch) : e;
+    return Object.assign({}, e, patch);
   });
 }
 function getAllReviews() {
@@ -3138,8 +3217,12 @@ function getFilteredSolverList() {
     list = list.filter(q => q.tid && stIds.has(q.tid));
   }
   if (solverFilter.onlyReview) {
-    const revTids = new Set(getAllReviews().filter(r=>r.status==='overdue'||r.status==='today').map(r=>r.tid));
-    list = list.filter(q => q.tid && revTids.has(q.tid));
+    const dueRevs = getAllReviews().filter(r=>r.status==='overdue'||r.status==='today');
+    const revTids = new Set(dueRevs.map(r=>r.tid).filter(Boolean));
+    const revTopics = new Set(dueRevs.map(r=>normTxt(r.topic)).filter(Boolean));
+    const idSet = new Set(getAllQuestions().map(x => x.id));
+    const activeErrQids = new Set([...state.wrongQIds, ...getAllErrors().filter(e => getErrorStage(e) !== 'rev').map(e => errorQuestionId(e, idSet))]);
+    list = list.filter(q => activeErrQids.has(q.id) || (q.tid && revTids.has(q.tid)) || (q.topic && revTopics.has(normTxt(q.topic))));
   }
   if (solverFilter.onlyWrong) {
     const idSet = new Set(getAllQuestions().map(x => x.id));
@@ -3266,13 +3349,15 @@ function submitSolverAnswer(oi) {
   // AUTO-LOG time to subject & today's study time!
   creditAutoStudyTime(q.subj, Math.max(5, solverSec), `Questões · ${q.subj} (tempo automático)`);
   const linked = getErrorsForQid(q.id);
+  let promotedConcept = 0;
   if (!isOk) {
     if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
-    if (linked.length) linked.forEach(e => setErrorRev(e.id, false));
-    else {
+    if (linked.length) {
+      linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'trat'); });
+    } else {
       state.customErrors.unshift({
         id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
-        mot:'Falta de conhecimento', rev:false,
+        mot:'Falta de conhecimento', rev:false, stage:'pend', attempts:1, note:'',
         txt: q.q + (q.opts && q.opts[oi] ? `\nMarquei: ${q.opts[oi]}` : ''),
         ok: `${(q.opts && q.opts[q.ans]) || ''}${q.exp ? ' — ' + q.exp : ''}`
       });
@@ -3280,11 +3365,26 @@ function submitSolverAnswer(oi) {
     scheduleErrorReviews(q.subj, q.topic, q.tid);
   } else {
     state.wrongQIds = state.wrongQIds.filter(id=>id!==q.id);
-    linked.forEach(e => setErrorRev(e.id, true));
+    linked.forEach(e => {
+      const curSt = getErrorStage(e);
+      if (curSt === 'pend' || curSt === 'trat') setErrorStage(e.id, 'cons');
+    });
+    promotedConcept = promoteConceptErrorsOnOtherQuestion(q);
   }
   saveState();
   renderSolverCardOnly();
-  showToast(isOk ? (linked.length ? 'Acertou! Erro marcado como superado (revisado).' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`) : `Errou (${solverSec}s). Salva para refazer, no Caderno de Erros e nas revisões!`);
+  const okMsg = promotedConcept > 0
+    ? `Conceito consolidado! ${promotedConcept} erro(s) superado(s) em ${q.topic || q.subj}!`
+    : (linked.length ? 'Acertou! Erro em consolidação — acerte outra questão do assunto em outro dia para superar.' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`);
+  showToast(isOk ? okMsg : (linked.length ? `Errou de novo (${solverSec}s). Marcado Em tratamento — revise seu lembrete!` : `Errou (${solverSec}s). Salvo no Caderno de Erros!`));
+}
+function saveSolverErrorNote(errId) {
+  const inp = document.getElementById('solverErrNoteInp');
+  if (!inp) return;
+  saveErrorNote(errId, inp.value);
+  saveState();
+  renderSolverCardOnly();
+  showToast(inp.value.trim() ? 'Lembrete conceitual salvo!' : 'Lembrete removido.');
 }
 function prevSolverQ() {
   solverPinId = null;
@@ -3552,11 +3652,32 @@ function renderSolverCardOnly() {
           </div>` : ''}
       </div>
 
-      ${solverAnswered !== null && (q.selfCheck || q.ans >= 0) ? `
+      ${(() => {
+        if (solverAnswered === null || (!q.selfCheck && q.ans < 0)) return '';
+        const linkedErrs = getErrorsForQid(q.id);
+        const primaryErr = linkedErrs[0] || null;
+        const stLabels = { pend:'Pendente', trat:'Em tratamento', cons:'Em consolidação', rev:'Superado' };
+        const errStage = primaryErr ? getErrorStage(primaryErr) : '';
+        const noteInfo = primaryErr ? getErrorNoteInfo(primaryErr) : { text: '', isAuto: false };
+        const errNote = noteInfo.text;
+        const errAtt = primaryErr ? getErrorAttempts(primaryErr) : 1;
+        return `
         <div style="margin-top:14px;padding:13px 15px;border-radius:12px;background:${isOk?'var(--success-bg)':'var(--danger-bg)'};font-size:13px;">
-          <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
+            ${primaryErr ? `<span class="badge ${errStage==='rev'?'success':(errStage==='cons'?'primary':'warn')}" style="font-size:11px;">${stLabels[errStage]||'Pendente'}${errAtt>1?' · '+errAtt+'x':''}</span>` : ''}
+          </div>
           ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${q.exp}</div>` : ''}
-        </div>` : ''}
+          ${primaryErr ? `
+            <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--border);">
+              ${errNote ? `<div style="margin-bottom:6px;padding:7px 10px;border-radius:8px;background:${!isOk?'var(--warn-bg)':'var(--surface)'};color:var(--text);font-size:12px;line-height:1.45;"><strong>${noteInfo.isAuto ? '✨ Lembrete automático:' : '💡 Seu lembrete:'}</strong> ${escHtml(errNote)}</div>` : ''}
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <input class="input" id="solverErrNoteInp" value="${escHtml(errNote)}" placeholder="Editar ou complementar lembrete conceitual..." style="flex:1;min-width:200px;font-size:12px;padding:6px 10px;" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSolverErrorNote('${primaryErr.id}');}" />
+                <button type="button" class="btn btn-soft btn-sm" onclick="saveSolverErrorNote('${primaryErr.id}')">Salvar ajuste</button>
+              </div>
+            </div>` : ''}
+        </div>`;
+      })()}
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px;">
         <div style="font-size:12px;color:var(--text-muted);">Use a <strong>tesourinha</strong> para eliminar alternativas · o tempo vai automático para <strong>${q.subj}</strong>.</div>
@@ -4154,7 +4275,7 @@ function startFilteredErrorsSession() {
   const sf = document.getElementById('errSubjFilter')?.value||'';
   const mf = document.getElementById('errMotFilter')?.value||'';
   const stf = document.getElementById('errStatusFilter')?.value||'';
-  const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
+  const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
   const qids = matched.map(e => errorQuestionId(e, idSet));
   if (!qids.length) { showToast('Nenhum erro encontrado nos filtros atuais.'); return; }
   goView('questoes');
@@ -4285,11 +4406,36 @@ function syncExternalLinks() {
 const SUBJS = ['Português','Matemática','Específicos','Informática'];
 let sessParsed = null;
 let sessOpts = {}, sessMeta = null;
+let sessPastedImgs = [];
 
 function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
 
+function _compressPastedImage(blob, cb) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 900;
+      const scale = img.width > maxW ? (maxW / img.width) : 1;
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      cb(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => cb(String(reader.result || ''));
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(blob);
+}
+function _renderSessImgStrip() {
+  const box = document.getElementById('sfImgStrip');
+  if (!box) return;
+  if (!sessPastedImgs.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${sessPastedImgs.map((u, i) => `<div style="position:relative;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff;"><img src="${u}" style="height:54px;display:block;" /><button type="button" onclick="sessPastedImgs.splice(${i},1);_renderSessImgStrip();if(typeof sessRead==='function')sessRead();" style="position:absolute;top:2px;right:2px;border:none;background:rgba(0,0,0,.65);color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;cursor:pointer;line-height:1;">×</button></div>`).join('')}</div>`;
+}
 function openSessionForm(opts) {
-  sessOpts = opts || {}; sessParsed = null;
+  sessOpts = opts || {}; sessParsed = null; sessPastedImgs = [];
   const lbl = 'font-size:12px;font-weight:600;';
   openModal(`
     <div id="sfStep1">
@@ -4297,7 +4443,7 @@ function openSessionForm(opts) {
       <h3 style="font-size:18px;">Registrar questões da sessão</h3>
       <label style="font-size:11.5px;color:var(--text-muted);display:flex;align-items:center;gap:5px;white-space:nowrap;">Data <input class="input" type="date" id="sfDate" value="${getTodayISO()}" style="padding:4px 6px;font-size:12px;width:auto;" /></label>
     </div>
-    <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Cole o texto da sessão: o site identifica a matéria, o assunto e o cargo. Ou só preencha quantas questões fez e acertou. O tempo de estudo fica no cronômetro.</p>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Cole o resumo da sessão ou copie e cole questões direto do <strong>Tec Concursos</strong> (Ctrl+C / Ctrl+V — inclusive prints/imagens!). O site limpa o texto e separa as questões automaticamente.</p>
     <textarea class="textarea" id="sfPaste" rows="8" style="font-size:12.5px;" placeholder="Cole aqui o resumo da sessão. Exemplo:
 
 Sessão de Português – Crase. Fiz 30 questões, acertei 24.
@@ -4321,6 +4467,25 @@ Gabarito: B"></textarea>
     </div>
     <div id="sfStep2" style="display:none;"></div>
   `);
+  const pasteEl = document.getElementById('sfPaste');
+  if (pasteEl) {
+    pasteEl.insertAdjacentHTML('afterend', '<div id="sfImgStrip"></div>');
+    pasteEl.addEventListener('paste', (ev) => {
+      const items = ev.clipboardData && ev.clipboardData.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          const blob = it.getAsFile();
+          if (blob) _compressPastedImage(blob, (dataUrl) => {
+            sessPastedImgs.push(dataUrl);
+            _renderSessImgStrip();
+            if (typeof sessRead === 'function') sessRead();
+            showToast('Imagem colada e anexada à questão!');
+          });
+        }
+      }
+    });
+  }
 }
 
 /* ---- Identifica matéria / assunto / cargo pelo texto ---- */
@@ -4593,7 +4758,119 @@ function parseSessionText(raw) {
     const wrong = saysOk ? false : (marked && gab ? marked !== gab : true) || saysErr;
     res.questions.push({ q: stem.join('\n'), opts, gab, ans: (ans >= 0 && ans < opts.length) ? ans : -1, marked, exp, mot, wrong, topicName: blk.topicName || '' });
   });
+  if (!res.questions.length) {
+    res.questions = parseRawTecQuestions(text);
+    if (res.questions.length && res.n == null) {
+      res.n = res.questions.length;
+      const known = res.questions.filter(q => q.gab || q.wrong);
+      if (known.length && res.a == null) res.a = res.questions.filter(q => !q.wrong && q.gab).length;
+    }
+  }
+  if (sessPastedImgs.length && res.questions.length) {
+    res.questions.forEach((q, idx) => {
+      const imgUrl = sessPastedImgs[idx] || (res.questions.length === 1 ? sessPastedImgs[0] : '');
+      if (imgUrl && !String(q.q || '').includes(imgUrl)) q.q = `${q.q}\n[img:${imgUrl}]`;
+    });
+  }
   return res;
+}
+function parseRawTecQuestions(raw) {
+  const TEC_NOISE = /^(?:comentar|estat[ií]sticas|anota[cç][oõ]es|caderno|cadernos|reportar\s+erro|marcar\s+como\s+revisada|resolu[cç][aã]o|coment[aá]rios(?:\s+do\s+professor)?|filtro|favoritar|compartilhar|pr[oó]xima|anterior|quest[aã]o\s+anterior|pr[oó]xima\s+quest[aã]o|ver\s+coment[aá]rios|ver\s+resolu[cç][aã]o|gabarito\s+comentado|responder|limpar|enviar|pular|texto|texto\s+associado|\d+\s+coment[aá]rios?)$/i;
+  const rawStr = String(raw || '').replace(/\r/g, '');
+  const cleanedLines = rawStr.split('\n').map(l => {
+    let s = l.trim();
+    // Converte links markdown [texto](url) preservando url se for da questão
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1');
+    return s.trim();
+  }).filter(l => l && !TEC_NOISE.test(l));
+  const cleaned = cleanedLines.join('\n');
+  if (!cleaned) return [];
+
+  // Divide em blocos quando houver várias questões coladas (#2491227, Q123456, Questão 1, etc.)
+  const chunks = cleaned.split(/\n(?=(?:#\d{4,}\b|Q\d{4,}\b|Quest[aã]o\s+\d+\b))/i).filter(Boolean);
+  const out = [];
+  chunks.forEach(chunk => {
+    const ls = chunk.split('\n').map(l => l.trim()).filter(Boolean);
+    const stem = [], opts = [], expLines = [];
+    let gab = '', marked = '', wrong = false, inExp = false, pendingOptLetter = '', banca = '', ano = 0;
+    ls.forEach(l => {
+      // Cabeçalho do Tec: "#2491227 VUNESP - 2023 - Auxiliar..." ou "2491227 VUNESP..." ou "Banca: ..."
+      if (/^(?:#?\d{5,}|Q\d{4,})\b/i.test(l) || /^(?:Banca|Órgão|Orgao|Ano|Prova|Disciplina|Assunto)\s*:/i.test(l)) {
+        const bmLabel = l.match(/Banca\s*[:\-–]\s*([^\|\n•·\/]{2,40})/i);
+        if (bmLabel && !banca) banca = bmLabel[1].trim();
+        const bmHdr = l.match(/^(?:#?\d{4,}|Q\d{4,})\s+([A-ZÀ-Ú0-9][A-ZÀ-Úa-zà-ú0-9\s\.\-\/]{1,35}?)\s*[-–]\s*(199\d|20[0-3]\d)\b/);
+        if (bmHdr) {
+          if (!banca) banca = bmHdr[1].trim();
+          if (!ano) ano = Number(bmHdr[2]);
+        }
+        if (!banca) {
+          const kb = l.match(/\b(INDEPAC|VUNESP|FGV|FCC|CESPE|CEBRASPE|IBFC|IDECAN|QUADRIX|INSTITUTO\s+AOCP|AOCP|CONSULPLAN|FUNDATEC|FEPESE|INSTITUTO\s+MAIS|IBAM|FUNCAB|IADES|CESGRANRIO|FUVEST)\b/i);
+          if (kb) banca = kb[1].toUpperCase();
+        }
+        if (!ano) {
+          const am = l.match(/\b(199\d|20[0-3]\d)\b/);
+          if (am) ano = Number(am[1]);
+        }
+        return;
+      }
+
+      // Linha de resultado/gabarito do Tec (pode ter tudo na mesma linha)
+      const hasResultLine = /(?:voc[eê]\s+selecionou|gabarito|alternativa\s+(?:in)?correta|a\s+correta\s+[eé]|voc[eê]\s+(?:errou|acertou)|sua\s+resposta|voc[eê]\s+marcou|marquei)\b/i.test(l);
+      if (hasResultLine) {
+        const gm = l.match(/(?:gabarito|a\s+correta\s+[eé]|resposta\s+correta|alternativa\s+correta)\s*[:\-–]?\s*\(?([A-E])\)?\b/i);
+        if (gm) gab = gm[1].toUpperCase();
+        const mm = l.match(/(?:voc[eê]\s+selecionou|sua\s+resposta|voc[eê]\s+marcou|marquei)\s*[:\-–]?\s*\(?([A-E])\)?\b/i);
+        if (mm) marked = mm[1].toUpperCase();
+        if (/(?:alternativa\s+incorreta|voc[eê]\s+errou)/i.test(l)) wrong = true;
+        else if (/(?:alternativa\s+correta|voc[eê]\s+acertou)/i.test(l)) wrong = false;
+        const emInline = l.match(/(?:coment[aá]rio|explica[cç][aã]o|justificativa)\s*[:\-–]\s*(.+)$/i);
+        if (emInline && emInline[1]) expLines.push(emInline[1].trim());
+        pendingOptLetter = '';
+        return;
+      }
+
+      const em = l.match(/^(?:coment[aá]rio|explica[cç][aã]o|justificativa)\s*[:\-–]\s*(.*)$/i);
+      if (em) { inExp = true; pendingOptLetter = ''; if (em[1]) expLines.push(em[1].trim()); return; }
+
+      // Letra da alternativa sozinha na linha (padrão padrão do Tec: "A\nTexto da A")
+      const soloOpt = l.match(/^\(?([A-Ea-e])\)?$/);
+      if (soloOpt && !inExp) {
+        pendingOptLetter = soloOpt[1].toUpperCase();
+        return;
+      }
+      if (pendingOptLetter && !inExp) {
+        opts.push(l);
+        pendingOptLetter = '';
+        return;
+      }
+
+      // Alternativa na mesma linha: "A) texto", "A. texto", "(A) texto"
+      const om = l.match(/^\(?([A-Ea-e])\s*[\)\.\-–:]\s+(.+)$/);
+      if (om && !inExp) { opts.push(om[2].trim()); return; }
+
+      if (inExp) expLines.push(l);
+      else if (opts.length) opts[opts.length - 1] += ' ' + l;
+      else stem.push(l);
+    });
+    if (stem.length && opts.length >= 2) {
+      const ans = gab ? (gab.charCodeAt(0) - 65) : -1;
+      if (marked && gab && marked !== gab) wrong = true;
+      out.push({
+        q: stem.join('\n'),
+        opts,
+        gab,
+        ans: (ans >= 0 && ans < opts.length) ? ans : -1,
+        marked,
+        exp: expLines.join(' '),
+        banca,
+        ano,
+        mot: 'Falta de conhecimento',
+        wrong,
+        topicName: ''
+      });
+    }
+  });
+  return out;
 }
 
 function sessParseNow() {
@@ -4672,13 +4949,12 @@ function saveSessionForm(isReal) {
     const qSubj = rt.subj || subj;
     const qTid = rt.topic ? rt.topic.id : tid;
     const qTopic = rt.name || topic;
-    const selfCheck = pq.opts.length < 2 || pq.ans < 0;
+    const selfCheck = pq.opts.length < 2;
     const gabTxt = pq.gab ? `Gabarito ${pq.gab}${pq.opts[pq.ans] ? ' — ' + pq.opts[pq.ans] : ''}` : '';
     const expFull = [gabTxt, pq.exp].filter(Boolean).join(' · ') || 'Resposta não informada no texto colado.';
-    state.customQuestions.unshift({ id: qid, subj: qSubj, topic: qTopic, tid: qTid, banca: 'Sessão ' + fmtDateBR(date), ano: Number(date.slice(0, 4)), lv: 'M',
-      q: pq.q, opts: selfCheck ? (pq.opts.length >= 2 ? pq.opts.map((o, k) => String.fromCharCode(65 + k) + ') ' + o) : []) : pq.opts,
+    state.customQuestions.unshift({ id: qid, subj: qSubj, topic: qTopic, tid: qTid, banca: pq.banca || ('Sessão ' + fmtDateBR(date)), ano: pq.ano || Number(date.slice(0, 4)), lv: 'M',
+      q: pq.q, opts: selfCheck ? [] : pq.opts,
       ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: !!isReal });
-    if (selfCheck && pq.opts.length >= 2) { const cq = state.customQuestions[0]; cq.q = cq.q + '\n\n' + cq.opts.join('\n'); cq.opts = []; }
     if (pq.wrong) {
       wrongN++;
       state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj: qSubj, topic: qTopic, tid: qTid, mot: pq.mot || 'Falta de conhecimento', rev: false,
@@ -4703,6 +4979,47 @@ function saveSessionForm(isReal) {
 let solverRevealId = null;
 function getErrorsForQid(qid) { return getAllErrors().filter(e => e.qid === qid || ('errq_' + e.id) === qid); }
 function setErrorRev(id, v) { state.errorRevOverrides[id] = v; const ce = (state.customErrors || []).find(x => x.id === id); if (ce) ce.rev = v; }
+function setErrorStage(id, stage) {
+  const valid = (stage === 'pend' || stage === 'trat' || stage === 'cons' || stage === 'rev') ? stage : 'pend';
+  if (!state.errorStageOverrides) state.errorStageOverrides = {};
+  state.errorStageOverrides[id] = valid;
+  setErrorRev(id, valid === 'rev');
+  const ce = (state.customErrors || []).find(x => x.id === id);
+  if (ce) ce.stage = valid;
+}
+function saveErrorNote(id, note) {
+  const clean = String(note || '').trim();
+  if (!state.errorNoteOverrides) state.errorNoteOverrides = {};
+  state.errorNoteOverrides[id] = clean;
+  const ce = (state.customErrors || []).find(x => x.id === id);
+  if (ce) ce.note = clean;
+  if (clean) {
+    const errObj = getAllErrors().find(x => x.id === id);
+    if (errObj && getErrorStage(errObj) === 'pend') setErrorStage(id, 'trat');
+  }
+}
+function recordErrorAttempt(id) {
+  if (!state.errorAttempts) state.errorAttempts = {};
+  const errObj = getAllErrors().find(x => x.id === id);
+  state.errorAttempts[id] = getErrorAttempts(errObj) + 1;
+}
+function promoteConceptErrorsOnOtherQuestion(q) {
+  if (!q) return 0;
+  const today = getTodayISO();
+  const qNormTopic = q.topic ? normTxt(q.topic) : '';
+  let promoted = 0;
+  getAllErrors().forEach(e => {
+    if (getErrorStage(e) !== 'cons') return;
+    if (e.qid === q.id || ('errq_' + e.id) === q.id) return;
+    const sameTid = Boolean(e.tid && q.tid && e.tid === q.tid);
+    const sameTopic = Boolean(!sameTid && qNormTopic && e.topic && normTxt(e.topic) === qNormTopic && e.subj === q.subj);
+    if (!sameTid && !sameTopic) return;
+    if (e.date && today <= e.date) return;
+    setErrorStage(e.id, 'rev');
+    promoted++;
+  });
+  return promoted;
+}
 function errorQuestionId(e, idSet) { return (e.qid && idSet.has(e.qid)) ? e.qid : 'errq_' + e.id; }
 /* Garante que cada erro tenha uma questão no banco (erros sem alternativas viram "responder e conferir") */
 function ensureAllErrorQuestions() {
@@ -6937,6 +7254,10 @@ function getSimBuilderPool(opts) {
     }
     if (modality === 'ineditas' && solved[q.id]) return false;
     if (modality === 'erros' && solved[q.id] !== 'err' && !errQids.has(q.id)) return false;
+    if (modality === 'erros_revisados') {
+      const revErrQids = new Set(typeof getAllErrors === 'function' ? getAllErrors().filter(e => { const st = getErrorStage(e); return st === 'trat' || st === 'cons' || st === 'rev'; }).map(e => e.qid).filter(Boolean) : []);
+      if (!revErrQids.has(q.id)) return false;
+    }
     if (modality === 'revisao' && (!q.tid || !revTids.has(q.tid)) && !errQids.has(q.id)) return false;
     if (modality === 'dificuldades' && (!q.tid || !lowPerfTids.has(q.tid)) && solved[q.id] !== 'err') return false;
     return true;
@@ -7020,6 +7341,7 @@ function openBuildSimModal() {
             <option value="oficial_setec">Simulado Completo SETEC (40q oficiais)</option>
             <option value="dificuldades">Treino de dificuldades (prioridades)</option>
             <option value="erros">Treino de erros recorrentes</option>
+            <option value="erros_revisados">Erros já revisados / em tratamento</option>
             <option value="revisao">Revisão cumulativa (pendentes)</option>
             <option value="ineditas">Somente questões inéditas</option>
           </select>
@@ -7477,21 +7799,102 @@ function exitCustomSimExam(skipConfirm) {
   setTimeout(buildSimCharts, 30);
 }
 
+function matchesErrStatusFilter(e, stf) {
+  if (!stf) return true;
+  const st = getErrorStage(e);
+  if (stf === 'open') return st !== 'rev';
+  return st === stf;
+}
+function saveInlineErrorNote(id) {
+  const inp = document.getElementById('errNote_' + id);
+  if (!inp) return;
+  saveErrorNote(id, inp.value);
+  saveState();
+  renderErrors();
+  showToast(inp.value.trim() ? 'Lembrete conceitual salvo!' : 'Lembrete removido.');
+}
+function startSimFromFilteredErrors() {
+  if (ensureAllErrorQuestions()) saveState();
+  const allE = getAllErrors();
+  const q = (document.getElementById('errSearch')?.value||'').toLowerCase();
+  const sf = document.getElementById('errSubjFilter')?.value||'';
+  const mf = document.getElementById('errMotFilter')?.value||'';
+  const stf = document.getElementById('errStatusFilter')?.value||'';
+  const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
+  if (!matched.length) { showToast('Nenhum erro encontrado com esses filtros.'); return; }
+  const idSet = new Set(matched.map(e => e.qid).filter(Boolean));
+  const tidSet = new Set(matched.map(e => e.tid).filter(Boolean));
+  const topicSet = new Set(matched.map(e => _normStr(e.topic)).filter(Boolean));
+  const allQ = getAllQuestions().filter(x => x && !x.selfCheck && Array.isArray(x.opts) && x.opts.length >= 2 && Number.isInteger(x.ans) && x.ans >= 0 && x.ans < x.opts.length);
+  const direct = allQ.filter(x => idSet.has(x.id));
+  const related = allQ.filter(x => !idSet.has(x.id) && ((!sf || x.subj === sf) && ((x.tid && tidSet.has(x.tid)) || (x.topic && topicSet.has(_normStr(x.topic))))));
+  const pool = [..._shuffleArr(direct), ..._shuffleArr(related)];
+  if (!pool.length) { showToast('Sem questões de múltipla escolha para esses erros. Use "Assistente IA" para gerar questões inéditas deles!'); return; }
+  pauseSimExamClock();
+  simExam = {
+    id: 'sim_err_' + Date.now(),
+    title: `Simulado de Erros${sf ? ' · ' + sf : ''} (${Math.min(40, pool.length)}q)`,
+    isReal: false,
+    mode: 'active',
+    questions: pool.slice(0, 40),
+    answers: {},
+    cuts: {},
+    curIdx: 0,
+    limitSec: Math.min(40, pool.length) * 180,
+    elapsedSec: 0,
+    startedAt: Date.now(),
+    interval: null,
+    result: null
+  };
+  goView('simulados');
+}
 function renderErrors(){
   renderAttentionPoints();
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
   const so=document.getElementById('errSortOrder')?.value||'new';
-  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&(!stf||(stf==='rev'?e.rev:!e.rev))&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
+  let cPend=0, cTrat=0, cCons=0, cRev=0;
+  allE.forEach(e=>{ const s=getErrorStage(e); if(s==='pend')cPend++; else if(s==='trat')cTrat++; else if(s==='cons')cCons++; else cRev++; });
+  const stageStrip = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">
+    ${[
+      ['pend','Pendentes',cPend,'var(--danger)','Questões erradas ainda sem tratamento'],
+      ['trat','Em tratamento',cTrat,'var(--warn)','Reincidências ou com lembrete em revisão'],
+      ['cons','Em consolidação',cCons,'var(--primary)','Acertou a mesma questão; falta confirmar em outra'],
+      ['rev','Superados',cRev,'var(--success)','Conceito confirmado em outra questão/dia']
+    ].map(([k,lbl,cnt,col,tip])=>`<button type="button" title="${tip}" onclick="document.getElementById('errStatusFilter').value=(document.getElementById('errStatusFilter').value==='${k}'?'':'${k}');renderErrors();" style="text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface);border:${stf===k?'2px solid '+col:'1px solid var(--border)'};cursor:pointer;">
+      <div style="font-size:11px;color:var(--text-muted);font-weight:600;">${lbl}</div>
+      <div class="tabular" style="font-size:20px;font-weight:800;color:${col};line-height:1.2;margin-top:2px;">${cnt}</div>
+    </button>`).join('')}
+  </div>`;
+  const muralPool = allE.filter(e => (!sf || e.subj === sf) && (getErrorStage(e) !== 'rev' || !getErrorNoteInfo(e).isAuto) && getErrorNote(e).trim());
+  const bySubjNotes = {};
+  muralPool.forEach(e => { (bySubjNotes[e.subj] = bySubjNotes[e.subj] || []).push(e); });
+  const muralHtml = `<details style="padding:10px 13px;border-radius:12px;background:var(--surface);border:1px solid var(--border);">
+    <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <span>💡 Mural de Lições Conceituais (${muralPool.length} ativo${muralPool.length===1?'':'s'})</span>
+      <span style="font-size:11px;font-weight:500;color:var(--text-muted);">Gerados automaticamente + seus ajustes</span>
+    </summary>
+    <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+      ${muralPool.length ? Object.entries(bySubjNotes).map(([s, items]) => `<div><div style="font-size:11.5px;font-weight:700;color:var(--primary);margin-bottom:4px;">${escHtml(s)} (${items.length})</div><div style="display:flex;flex-direction:column;gap:4px;">${items.slice(0,12).map(e=>{ const ni=getErrorNoteInfo(e); return `<div style="font-size:12px;padding:6px 9px;border-radius:8px;background:var(--surface-2);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><span><span class="badge ${ni.isAuto?'neutral':'primary'}" style="font-size:10px;margin-right:4px;">${ni.isAuto?'Auto':'Editado'}</span>${escHtml(ni.text)}</span><button class="btn btn-soft btn-sm" style="padding:1px 7px;font-size:10.5px;" onclick="redoErrorInBank('${e.id}')">Refazer</button></div>`; }).join('')}</div></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);">Nenhum lembrete ativo para este filtro.</div>'}
+    </div>
+  </details>`;
+  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
     .map((e,i)=>[e,i]).sort((x,y)=>{ const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
   const pat = getErrorPatterns();
   const patBanner = pat.totalPend ? `<div style="padding:10px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
     <span><strong>Padrões detectados:</strong> ${pat.topTopics.slice(0,3).map(([t,c])=>`${escHtml(t)} (${c})`).join(' · ')}${pat.oldPend ? ` · <span style="color:var(--danger);">${pat.oldPend} antigos (&gt;14d)</span>` : ''}</span>
-    <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="openAiAssistantModal()">✨ Diagnosticar com IA</button>
+    <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="openAiAssistantModal()">✨ Diagnosticar / Gerar questões</button>
   </div>` : '';
-  document.getElementById('errorsList').innerHTML = patBanner + list.slice(0,25).map(e=>{
+  const stMeta = { pend:['Pendente','danger'], trat:['Em tratamento','warn'], cons:['Em consolidação','primary'], rev:['Superado','success'] };
+  document.getElementById('errorsList').innerHTML = stageStrip + muralHtml + patBanner + list.slice(0,25).map(e=>{
     const cInfo = getErrorCauseInfo(e);
     const cause = cInfo.cause;
+    const st = getErrorStage(e);
+    const [stLbl, stCls] = stMeta[st] || stMeta.pend;
+    const note = getErrorNote(e);
+    const att = getErrorAttempts(e);
+    const cleanErrTxt = String(e.txt || '').replace(/\n?\s*Marquei\s*:[^\n]*/gi, '').trim();
+    const marqMatch = String(e.txt || '').match(/Marquei\s*:\s*([^\n]+)/i);
     return `
     <div class="card" style="padding:15px;">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
@@ -7502,19 +7905,30 @@ function renderErrors(){
           <select class="select-box" style="width:auto;padding:2px 8px;font-size:11px;" title="Classificar causa do erro" onchange="setErrorCause('${e.id}',this.value)">
             ${ERROR_CAUSES.map(c => `<option ${cause===c?'selected':''}>${c}</option>`).join('')}
           </select>
-          <span class="badge ${e.rev?'success':'danger'}">${e.rev?'Superado':'Pendente'}</span>
+          <span class="badge ${stCls}">${stLbl}</span>
+          ${att > 1 ? `<span class="badge warn" style="font-size:10.5px;">Reincidente ${att}x</span>` : ''}
         </div>
         <span class="tabular" style="font-size:12px;color:var(--text-soft);">${fmtDateBR(e.date)}</span>
       </div>
-      <div style="font-size:13.5px;margin-bottom:8px;white-space:pre-line;">${formatRichQuestionHtml(e.txt, e.sourceUrl, false)}</div>
-      <div style="font-size:12.5px;padding:9px 12px;border-radius:10px;background:var(--surface-2);color:var(--text-muted);margin-bottom:10px;"><strong style="color:var(--success);">Gabarito / Explicação:</strong> ${e.ok}</div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-soft btn-sm" onclick="toggleErr('${e.id}')">${e.rev?'Reabrir':'Marcar como superado'}</button>
+      <div style="font-size:13.5px;margin-bottom:10px;white-space:pre-line;">${formatRichQuestionHtml(cleanErrTxt, e.sourceUrl, false)}</div>
+      <details style="margin-bottom:10px;padding:8px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-muted);">👁️ Ver gabarito, explicação e lembrete (oculto para não dar spoiler)</summary>
+        <div style="margin-top:8px;">
+          ${marqMatch ? `<div style="font-size:12px;color:var(--danger);margin-bottom:5px;"><strong>Você marcou:</strong> ${escHtml(marqMatch[1])}</div>` : ''}
+          <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;"><strong style="color:var(--success);">Gabarito / Explicação:</strong> ${e.ok}</div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input class="input" id="errNote_${e.id}" value="${escHtml(note)}" placeholder="💡 Lembrete conceitual em 1 linha..." style="flex:1;min-width:190px;font-size:12px;padding:5px 10px;" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineErrorNote('${e.id}');}" />
+            <button type="button" class="btn btn-soft btn-sm" onclick="saveInlineErrorNote('${e.id}')">Salvar lembrete</button>
+          </div>
+        </div>
+      </details>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-soft btn-sm" onclick="toggleErr('${e.id}')">${st==='rev'?'Reabrir tratamento':'Marcar como superado'}</button>
         <button class="btn btn-outline btn-sm" onclick="redoErrorInBank('${e.id}')">Refazer no banco →</button>
       </div>
     </div>`;}).join('');
 }
-function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; state.errorRevOverrides[id]=!e.rev; const ce=(state.customErrors||[]).find(x=>x.id===id); if(ce) ce.rev=!e.rev; saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
+function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; const cur=getErrorStage(e); setErrorStage(id, cur==='rev'?'trat':'rev'); saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
 
 let calYear = new Date().getFullYear(), calMonth = new Date().getMonth();
 function switchCalMonth(m){ calMonth = m; renderFullCalendar(); }
@@ -7620,6 +8034,7 @@ let aiState = {
   refCount: 8,
   batchMode: false,
   lv: 'M',
+  errorPool: 'open',
   showImport: false,
   previewItems: null,
   importExamId: 'SETEC',
@@ -7949,13 +8364,26 @@ function selectOfficialBancaExamples(count) {
   return { picked, totalMatching: scored.length };
 }
 
-function selectPersonalDifficultyExamples(count) {
-  const limit = Math.max(1, Math.min(15, Number(count) || 6));
+function selectPersonalDifficultyExamples(count, poolMode) {
+  const limit = Math.max(1, Math.min(20, Number(count) || 10));
   const errs = typeof getAllErrors === 'function' ? getAllErrors() : [];
-  const filtered = errs.filter(e => !e.rev && (!aiState.subj || aiState.subj === 'Todas' || e.subj === aiState.subj) && (!aiState.tid || e.tid === aiState.tid));
+  const mode = poolMode || aiState.errorPool || 'open';
+  const filtered = errs.filter(e => {
+    const st = typeof getErrorStage === 'function' ? getErrorStage(e) : (e.rev ? 'rev' : 'pend');
+    if (mode === 'pend' && st !== 'pend') return false;
+    if (mode === 'open' && st === 'rev') return false;
+    if (mode === 'trat_cons' && st !== 'trat' && st !== 'cons') return false;
+    if (mode === 'reviewed' && st === 'pend') return false;
+    if (aiState.subj && aiState.subj !== 'Todas' && e.subj !== aiState.subj) return false;
+    if (aiState.tid && e.tid !== aiState.tid) return false;
+    return true;
+  });
   return filtered.slice(0, limit).map(e => ({
     subj: e.subj,
     topic: e.topic,
+    stage: typeof getErrorStage === 'function' ? getErrorStage(e) : (e.rev ? 'rev' : 'pend'),
+    note: typeof getErrorNote === 'function' ? getErrorNote(e) : '',
+    attempts: typeof getErrorAttempts === 'function' ? getErrorAttempts(e) : 1,
     causeInfo: getErrorCauseInfo(e),
     txt: String(e.txt || ''),
     ok: String(e.ok || '')
@@ -7998,12 +8426,12 @@ function buildAiContextXml() {
   }
 
   if (d.errors && typeof getAllErrors === 'function') {
-    const diffs = selectPersonalDifficultyExamples(10);
+    const diffs = selectPersonalDifficultyExamples(15, aiState.errorPool);
     const pat = getErrorPatterns();
     if (diffs.length) {
-      blocks.push(`<dificuldades_pessoais pendentes_filtrados="${diffs.length}" antigos_mais_14d="${pat.oldPend}" repetidos="${pat.repeatedQids}">\n  <padroes_principais>${pat.topTopics.map(([t, c]) => `${_xmlEsc(t)} (${c})`).join('; ')}</padroes_principais>\n${diffs.map(e => `  <erro materia="${_xmlEsc(e.subj)}" assunto="${_xmlEsc(e.topic)}" causa="${_xmlEsc(e.causeInfo.isHypothesis ? 'Hipótese: ' + e.causeInfo.cause : e.causeInfo.cause)}">\n    <texto>${_xmlEsc(e.txt.slice(0, 420))}</texto>\n    <gabarito>${_xmlEsc(e.ok.slice(0, 320))}</gabarito>\n  </erro>`).join('\n')}\n</dificuldades_pessoais>`);
+      blocks.push(`<dificuldades_pessoais filtro_erros="${_xmlEsc(aiState.errorPool || 'open')}" selecionados="${diffs.length}" antigos_mais_14d="${pat.oldPend}" repetidos="${pat.repeatedQids}">\n  <padroes_principais>${pat.topTopics.map(([t, c]) => `${_xmlEsc(t)} (${c})`).join('; ')}</padroes_principais>\n${diffs.map(e => `  <erro materia="${_xmlEsc(e.subj)}" assunto="${_xmlEsc(e.topic)}" estagio="${_xmlEsc(e.stage)}" reincidencias="${e.attempts}" causa="${_xmlEsc(e.causeInfo.isHypothesis ? 'Hipótese: ' + e.causeInfo.cause : e.causeInfo.cause)}">${e.note ? `\n    <lembrete_usuario>${_xmlEsc(e.note)}</lembrete_usuario>` : ''}\n    <texto>${_xmlEsc(e.txt.slice(0, 420))}</texto>\n    <gabarito>${_xmlEsc(e.ok.slice(0, 320))}</gabarito>\n  </erro>`).join('\n')}\n</dificuldades_pessoais>`);
     } else {
-      blocks.push(`<dificuldades_pessoais><!-- Sem erros pendentes para este filtro --></dificuldades_pessoais>`);
+      blocks.push(`<dificuldades_pessoais filtro_erros="${_xmlEsc(aiState.errorPool || 'open')}"><!-- Nenhum erro encontrado para este filtro --></dificuldades_pessoais>`);
     }
   }
 
@@ -8425,6 +8853,18 @@ function openAiAssistantModal(forceImport) {
           </div>
         </div>
         ${aiState.qty > 15 ? `<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:8px;cursor:pointer;"><input type="checkbox" ${aiState.batchMode?'checked':''} onchange="aiState.batchMode=this.checked;_refreshAiPromptBox();" style="accent-color:var(--primary);" />Dividir geração em lotes de 15 questões (evita corte na resposta da IA)</label>` : ''}
+        ${(aiState.goalId === 'train_weaknesses' || aiState.goalId === 'err_exercises' || aiState.selectedData.errors) ? `
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Base de erros:</span>
+            <select class="select-box" style="width:auto;padding:4px 8px;font-size:12px;" onchange="aiState.errorPool=this.value;aiState.selectedData.errors=true;aiState._manualDataTouched=true;_refreshAiPromptBox();">
+              <option value="open" ${(aiState.errorPool||'open')==='open'?'selected':''}>Fila ativa (não superados)</option>
+              <option value="pend" ${aiState.errorPool==='pend'?'selected':''}>Somente Pendentes</option>
+              <option value="trat_cons" ${aiState.errorPool==='trat_cons'?'selected':''}>Em tratamento / consolidação</option>
+              <option value="reviewed" ${aiState.errorPool==='reviewed'?'selected':''}>Já revisados / superados</option>
+              <option value="all" ${aiState.errorPool==='all'?'selected':''}>Todos os erros</option>
+            </select>
+            <span style="font-size:11px;color:var(--text-muted);">${selectPersonalDifficultyExamples(15, aiState.errorPool).length} erro(s) selecionado(s) no filtro atual</span>
+          </div>` : ''}
       ` : ''}
       <details style="margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
         <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text);">Personalizar dados do contexto &amp; visualizar prompt</summary>

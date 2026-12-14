@@ -161,7 +161,7 @@
   }
 
   function startPassiveViewTracking() {
-    if (!enabled) return;
+    if (!enabled || platform === "tec") return;
     if (!passiveDomObserver && document.body) {
       try {
         passiveDomObserver = new MutationObserver(() => {
