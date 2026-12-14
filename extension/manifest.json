@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "StudyEra — Captura Passiva de Questões",
   "version": "1.1.0",
-  "description": "Registra passivamente questões respondidas no Gran Questões e Tec Concursos, avisa questões já realizadas e sincroniza com seu StudyEra (Firebase).",
+  "description": "Registra passivamente questões respondidas no Gran Questões, avisa questões já realizadas e sincroniza com seu StudyEra (Firebase).",
   "permissions": [
     "storage",
     "activeTab",
@@ -35,14 +35,11 @@
   "content_scripts": [
     {
       "matches": [
-        "https://questoes.grancursosonline.com.br/*",
-        "https://www.tecconcursos.com.br/*",
-        "https://tecconcursos.com.br/*"
+        "https://questoes.grancursosonline.com.br/*"
       ],
       "js": [
         "src/content/common.js",
         "src/content/gran.js",
-        "src/content/tec.js",
         "src/content/observer.js"
       ],
       "run_at": "document_idle",
