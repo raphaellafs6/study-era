@@ -1758,21 +1758,25 @@ function importExternalQuestions(itemsMap) {
       const expFull = expParts.join('\n') || 'Resposta registrada pela extensão.';
       const bancaLabel = [plat, raw.banca].filter(Boolean).join(' · ');
 
-      if (!state.customQuestions.some(q => q.id === qid)) {
-        const cq = {
-          id: qid, subj, topic, tid,
-          banca: bancaLabel,
-          ano: Number(raw.ano) || Number(date.slice(0, 4)),
-          lv: 'M',
-          q: qStem,
-          assocText: String(raw.assocText || '').trim(),
-          opts: selfCheck ? [] : opts,
-          ans,
-          exp: expFull,
-          selfCheck,
-          real: true,
-          sourceUrl: raw.url || ''
-        };
+      const existingCq = state.customQuestions.find(q => q.id === qid);
+      const cqData = {
+        id: qid, subj, topic, tid,
+        banca: bancaLabel,
+        ano: Number(raw.ano) || Number(date.slice(0, 4)),
+        lv: 'M',
+        q: qStem,
+        assocText: String(raw.assocText || '').trim(),
+        opts: selfCheck ? [] : opts,
+        ans,
+        exp: expFull,
+        selfCheck,
+        real: true,
+        sourceUrl: raw.url || ''
+      };
+      if (existingCq) {
+        Object.assign(existingCq, cqData);
+      } else {
+        const cq = cqData;
         state.customQuestions.unshift(cq);
       }
 
