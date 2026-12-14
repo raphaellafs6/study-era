@@ -3462,10 +3462,15 @@ function formatRichQuestionHtml(raw, sourceUrl, compact) {
   const blockRe = /\[\[TABLE\]\]([\s\S]*?)\[\[\/TABLE\]\]|\[\[IMG:([^\]]+)\]\]/g;
   let lastIdx = 0;
   let m;
+  const fmtTextChunk = (txt) => {
+    if (compact) return escHtml(txt.replace(/\n{2,}/g, '\n'));
+    const paras = txt.split(/\n+/).map(p => p.trim()).filter(Boolean);
+    return paras.map(p => `<p style="margin:0 0 8px 0;line-height:1.6;">${escHtml(p)}</p>`).join('');
+  };
   while ((m = blockRe.exec(cleaned)) !== null) {
     if (m.index > lastIdx) {
-      const txt = cleaned.slice(lastIdx, m.index).replace(/\n{2,}/g, '\n');
-      if (txt) parts.push(escHtml(txt));
+      const txt = cleaned.slice(lastIdx, m.index);
+      if (txt.trim()) parts.push(fmtTextChunk(txt));
     }
     if (m[1] !== undefined) {
       const rows = m[1].split(/\n+/).map(l => l.trim()).filter(Boolean);
@@ -3476,10 +3481,38 @@ function formatRichQuestionHtml(raw, sourceUrl, compact) {
     lastIdx = blockRe.lastIndex;
   }
   if (lastIdx < cleaned.length) {
-    const tail = cleaned.slice(lastIdx).replace(/\n{2,}/g, '\n');
-    if (tail) parts.push(escHtml(tail));
+    const tail = cleaned.slice(lastIdx);
+    if (tail.trim()) parts.push(fmtTextChunk(tail));
   }
   return parts.join('');
+}
+function splitInlineAssocFromStem(qObj) {
+  const rawAssoc = String((qObj && qObj.assocText) || '').trim();
+  let rawStem = String((qObj && qObj.q) || '').trim();
+  if (rawAssoc) {
+    if (rawStem.startsWith(rawAssoc)) rawStem = rawStem.slice(rawAssoc.length).trim();
+    return { assoc: rawAssoc, stem: rawStem || String(qObj.q || '') };
+  }
+  const lines = rawStem.split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const hasMarker = lines.some(l => /^(?:texto\s+associado|aten[cç][aã]o\s*:\s*leia\s+o\s+texto)/i.test(l));
+  if (lines.length >= 5 && rawStem.length >= 450 && (hasMarker || lines.length >= 6)) {
+    let splitAt = -1;
+    for (let i = lines.length - 1; i >= Math.max(2, lines.length - 3); i--) {
+      if (/[?:]$/.test(lines[i]) || /^(?:assinale|considerando|de acordo|com base|observe|a partir|sobre o|quanto a|no trecho|em rela[cç][aã]o)/i.test(lines[i])) {
+        splitAt = i;
+      } else if (splitAt !== -1) {
+        break;
+      }
+    }
+    if (splitAt > 2) {
+      const assocLines = lines.slice(0, splitAt).filter(l => !/^(?:texto\s+associado|aten[cç][aã]o\s*:\s*leia\s+o\s+texto.*)$/i.test(l));
+      const stemLines = lines.slice(splitAt);
+      if (assocLines.length >= 2 && stemLines.length >= 1) {
+        return { assoc: assocLines.join('\n'), stem: stemLines.join('\n') };
+      }
+    }
+  }
+  return { assoc: '', stem: rawStem };
 }
 
 function formatAssocTextHtml(raw, sourceUrl) {
@@ -3616,8 +3649,12 @@ function renderSolverCardOnly() {
         </div>
       </div>
 
-      ${q.assocText ? `<details style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);"><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--primary);">📄 Texto associado (clique para abrir/fechar)</summary><div style="margin-top:10px;font-size:13.5px;max-height:460px;overflow-y:auto;padding-right:8px;">${formatAssocTextHtml(q.assocText, q.sourceUrl)}</div></details>` : ''}
-      <div style="font-size:14.5px;font-weight:500;line-height:1.55;margin-bottom:16px;white-space:pre-line;">${formatRichQuestionHtml(q.q, q.sourceUrl, false)}</div>
+      ${(() => {
+        const sp = splitInlineAssocFromStem(q);
+        return `
+          ${sp.assoc ? `<details style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);"><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--primary);">📄 Texto associado (clique para abrir/fechar)</summary><div style="margin-top:10px;font-size:13.5px;max-height:460px;overflow-y:auto;padding-right:8px;">${formatAssocTextHtml(sp.assoc, q.sourceUrl)}</div></details>` : ''}
+          <div style="font-size:14.5px;font-weight:500;line-height:1.6;margin-bottom:14px;">${formatRichQuestionHtml(sp.stem, q.sourceUrl, false)}</div>`;
+      })()}
 
       <div>
         ${q.selfCheck ? renderSelfCheckBlock(q) : (q.opts||[]).map((o, oi) => {

@@ -66,7 +66,13 @@
 
   function extractStem(card) {
     const main = card.querySelector(".questao-enunciado-texto, [class*='enunciado-texto'], .questao-enunciado > p");
-    return main ? C.cleanText(main) : "";
+    if (!main) return "";
+    if (typeof main.cloneNode === "function") {
+      const clone = main.cloneNode(true);
+      clone.querySelectorAll(".questao-enunciado-texto-associado, [class*='texto-associado'], button").forEach((el) => el.remove());
+      return C.cleanText(clone);
+    }
+    return C.cleanText(main);
   }
 
   function extractAlternatives(card) {
@@ -171,8 +177,10 @@
 
     if (correct === null && !allowUnanswered) return null;
 
-    const q = extractStem(target);
+    let q = extractStem(target);
     const assocText = extractAssociatedText(target);
+    if (assocText && q.startsWith(assocText)) q = q.slice(assocText.length).trim();
+    q = q.replace(/^(?:aten[cç][aã]o\s*:\s*leia\s+o\s+texto[^\n]*\n+|texto\s+associado\s*\n+)+/i, "").trim();
     if (allowUnanswered && (!q || opts.length < 2)) return null;
 
     let markedIdx = domMarkedIdx;
