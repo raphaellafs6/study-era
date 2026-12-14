@@ -110,6 +110,29 @@
       const tbl = readTableMarkup(node);
       if (tbl) return tbl;
     }
+    if (tag === "INPUT") {
+      const t = String(node.getAttribute && node.getAttribute("type") || "text").toLowerCase();
+      if (!["hidden", "radio", "checkbox", "button", "submit", "reset", "file", "image"].includes(t)) {
+        return " _____ ";
+      }
+    }
+    if (["SPAN", "U", "INS", "MARK"].includes(tag)) {
+      const rawTxt = String(node.textContent || "").replace(/\u00a0/g, " ").trim();
+      if (!rawTxt && !node.querySelector("img, table, svg")) {
+        const cls = String(node.className || "");
+        const inlineStyle = String((node.getAttribute && node.getAttribute("style")) || "");
+        let isBlank = tag === "U" || /lacuna|blank|gap|fill/i.test(cls) || /border-bottom|underline/i.test(inlineStyle);
+        if (!isBlank && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+          try {
+            const cs = window.getComputedStyle(node);
+            const hasBorderBottom = cs.borderBottomStyle && cs.borderBottomStyle !== "none" && parseFloat(cs.borderBottomWidth) > 0;
+            const hasUnderline = String(cs.textDecorationLine || cs.textDecoration || "").includes("underline");
+            if (hasBorderBottom || hasUnderline) isBlank = true;
+          } catch (_) {}
+        }
+        if (isBlank) return " _____ ";
+      }
+    }
     let out = "";
     const children = node.childNodes;
     for (let i = 0; i < children.length; i++) {
