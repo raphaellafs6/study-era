@@ -2581,9 +2581,9 @@ function getTodayPlanItems(isC) {
     }
   });
 
-  // 2) Dia agendado para hoje OU próximo dia pendente do plano (ex: Dia 19)
+  // 2) Dia agendado para hoje OU próximo dia pendente do plano (ex: Dia 19), ignorando dias explicitamente agendados para o futuro
   const scheduledToday = days.find(d => d.date === todayISO);
-  const nextPending = scheduledToday || days.find(d => !d.done && !usedDays.has(d.dayNum));
+  const nextPending = scheduledToday || days.find(d => !d.done && !usedDays.has(d.dayNum) && !(d.date && d.date > todayISO));
   if (nextPending && !usedDays.has(nextPending.dayNum)) {
     usedDays.add(nextPending.dayNum);
     pushBlock(nextPending, 'b1', false);
@@ -2597,8 +2597,8 @@ function getTodayPlanItems(isC) {
     const tDay = Number(t.dayNum) || activeDayNum;
     // Se já foi concluída em um dia anterior, não polui mais o Plano de hoje
     if (t.done && t.doneAt && t.doneAt !== todayISO) return;
-    // Se está agendada para um dia futuro do plano, só aparece quando chegar esse dia
-    if (t.dayNum && tDay > activeDayNum && (!t.date || t.date > todayISO)) return;
+    // Se está agendada para um dia futuro do plano ou data futura, só aparece quando chegar esse dia
+    if ((t.dayNum && tDay > activeDayNum) || (t.date && t.date > todayISO)) return;
     const isOverdueCustom = Boolean(!t.done && ((t.date && t.date < todayISO) || (t.dayNum && tDay < activeDayNum)));
     items.push({
       id: t.id || ('custom_' + idx),
@@ -7076,13 +7076,17 @@ function executeMovePlanBlock(fromDayNum) {
   }
   saveState();
   closeModal();
-  renderPlan();
+  renderHome();
+  if (currentView === 'plano') renderPlan();
+  if (window.lucide) lucide.createIcons();
 }
 
 function openEditTodayTaskModal(idx) {
   const t = state.todayTasks[idx];
   if (!t) return;
   const days = getPlanDays();
+  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
+  const defaultTargetDay = Math.min(days.length || activeDayNum + 1, activeDayNum + 1);
   const esc = s => String(s||'').replace(/"/g, '&quot;');
   openModal(`
     <h3 style="font-size:17px;margin-bottom:4px;">Editar ou adiar atividade de hoje</h3>
@@ -7107,7 +7111,7 @@ function openEditTodayTaskModal(idx) {
       <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Não vai fazer hoje? Mova para outro dia do plano:</div>
       <div style="display:flex;gap:8px;align-items:center;">
         <select class="select-box" id="etMoveDay" style="flex:1;">
-          ${days.map(d=>`<option value="${d.dayNum}" ${d.dayNum===20?'selected':''}>Dia ${d.dayNum} (${d.done?'Concluído':'Pendente'}) — ${d.b1.slice(0,22)}</option>`).join('')}
+          ${days.map(d=>`<option value="${d.dayNum}" ${d.dayNum===defaultTargetDay?'selected':''}>Dia ${d.dayNum} (${d.done?'Concluído':'Pendente'}) — ${d.b1.slice(0,22)}</option>`).join('')}
         </select>
         <button class="btn btn-soft btn-sm" onclick="moveTodayTaskToPlanDay(${idx})">⇄ Mover para este dia</button>
       </div>
@@ -7129,12 +7133,14 @@ function moveTodayTaskToPlanDay(idx) {
   const days = getPlanDays();
   const dst = days.find(d => d.dayNum === targetDayNum);
   if (!dst) return;
+  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
   t.dayNum = targetDayNum;
-  t.date = dst.date || getTodayISO();
+  t.date = dst.date ? dst.date : (targetDayNum > activeDayNum ? null : getTodayISO());
   saveState();
   closeModal();
   renderHome();
   if (currentView === 'plano') renderPlan();
+  if (window.lucide) lucide.createIcons();
   showToast(`Atividade movida para o Dia ${targetDayNum} do plano!`);
 }
 
