@@ -6909,7 +6909,11 @@ function renderMastery(){
         <td class="tabular">${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}</td>
         <td class="tabular">${t.min?fmtHM(t.min):'—'}</td>
         <td style="white-space:nowrap;">
-          <button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;" title="Ir para Questões" onclick="goToTopicQuestions('${t.id}')">Q (${qc})</button>
+          <div style="display:inline-flex;gap:4px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;" title="Ir para Questões" onclick="goToTopicQuestions('${t.id}')">Q (${qc})</button>
+            <button class="btn btn-soft btn-sm" style="padding:4px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForTopic({subj:'${escHtml(t.subj)}',topic:'${escHtml(t.name).replace(/'/g,"\\'")}',tid:'${t.id}',stage:'Domínio: ${escHtml(t.nivel||'Sem nível')}'},'review')">✨ Revisar</button>
+            <button class="btn btn-primary btn-sm" style="padding:4px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForTopic({subj:'${escHtml(t.subj)}',topic:'${escHtml(t.name).replace(/'/g,"\\'")}',tid:'${t.id}',stage:'Domínio: ${escHtml(t.nivel||'Sem nível')}'},'questions')">✨ Questões</button>
+          </div>
         </td>
       </tr>`;
     }).join('')}</tbody></table></div></div>`;
@@ -7116,6 +7120,8 @@ function renderMapaEdital() {
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="badge ${allDone?'success':'warn'}">${allDone ? '✓ Completo' : `${doneCnt}/${b.cai.length} marcados · ${b.cai.length-doneCnt} lacuna(s)`}</span>
                 <button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;" onclick="mapaGoQuestions('${b.code}')">🎯 Questões</button>
+                <button class="btn btn-soft btn-sm" style="padding:4px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForTopic({subj:'${escHtml(b.subj)}',topic:'${escHtml(b.title).replace(/'/g,"\\'")}',tid:'',stage:'Mapa ${b.code}'},'review')">✨ Revisar</button>
+                <button class="btn btn-primary btn-sm" style="padding:4px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForTopic({subj:'${escHtml(b.subj)}',topic:'${escHtml(b.title).replace(/'/g,"\\'")}',tid:'',stage:'Mapa ${b.code}'},'questions')">✨ Questões</button>
               </div>
             </div>
 
@@ -7168,24 +7174,26 @@ function renderReviews(){
   const sf=document.getElementById('revSubjFilter').value, list=getAllReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
   document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>Avaliar / Concluir</th><th>IA</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;">${r.status!=='done'?`<div style="display:inline-flex;gap:4px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" style="padding:3px 7px;font-size:11px;color:var(--danger);" onclick="rateReviewItem('${r.id}','errei')">Errei</button><button class="btn btn-outline btn-sm" style="padding:3px 7px;font-size:11px;color:var(--warn);" onclick="rateReviewItem('${r.id}','dificil')">Difícil</button><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" onclick="rateReviewItem('${r.id}','bom')">Bom</button><button class="btn btn-soft btn-sm" style="padding:3px 7px;font-size:11px;color:var(--success);" onclick="rateReviewItem('${r.id}','facil')">Fácil</button></div>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}${r.lastRating ? ' · ' + r.lastRating : ''}</span>`}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
 }
-function openAiForReview(revId, mode) {
-  const r = getAllReviews().find(x => x.id === revId);
-  if (!r) return;
-  const normT = normTxt(r.topic || '');
+function openAiForTopic(info, mode) {
+  if (!info) return;
+  const subj = info.subj || 'Português';
+  const topic = info.topic || '';
+  const tid = info.tid || '';
+  const normT = normTxt(topic);
   const relErrors = getAllErrors().filter(e =>
-    (e.subj === r.subj || !r.subj) &&
-    ((r.tid && e.tid === r.tid) || (normT && normTxt(e.topic || '').includes(normT)))
+    (e.subj === subj || !subj) &&
+    ((tid && e.tid === tid) || (normT && normTxt(e.topic || '').includes(normT)))
   ).slice(0, 8);
   const relWrongQs = getAllQuestions().filter(q =>
     state.wrongQIds.includes(q.id) &&
-    (q.subj === r.subj || !r.subj) &&
-    ((r.tid && q.tid === r.tid) || (normT && normTxt(q.topic || '').includes(normT)))
+    (q.subj === subj || !subj) &&
+    ((tid && q.tid === tid) || (normT && normTxt(q.topic || '').includes(normT)))
   ).slice(0, 5);
   aiState.customErrorFocus = null;
   aiState.customReviewFocus = {
-    subj: r.subj || '',
-    topic: r.topic || '',
-    stage: r.stage || '',
+    subj,
+    topic,
+    stage: info.stage || '',
     errors: relErrors.map(e => ({
       txt: String(e.txt || '').replace(/\n?\s*Marquei\s*:[^\n]*/gi, '').trim().slice(0, 260),
       ok: String(e.ok || '').slice(0, 200),
@@ -7193,12 +7201,17 @@ function openAiForReview(revId, mode) {
     })),
     wrongQuestions: relWrongQs.map(q => String(q.q || '').trim().slice(0, 220))
   };
-  aiState.subj = r.subj || 'Português';
-  aiState.tid = r.tid || '';
-  aiState.customTopic = r.topic || '';
+  aiState.subj = subj;
+  aiState.tid = tid;
+  aiState.customTopic = topic;
   aiState.goalId = mode === 'questions' ? 'rev_questions' : 'rev_material';
   aiState.showImport = false;
   openAiAssistantModal();
+}
+function openAiForReview(revId, mode) {
+  const r = getAllReviews().find(x => x.id === revId);
+  if (!r) return;
+  openAiForTopic({ subj: r.subj, topic: r.topic, tid: r.tid || '', stage: r.stage || '' }, mode);
 }
 
 
