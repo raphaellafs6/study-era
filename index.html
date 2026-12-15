@@ -4813,6 +4813,8 @@ function parseSessionText(raw) {
       if (imgUrl && !String(q.q || '').includes(imgUrl)) q.q = `${q.q}\n[img:${imgUrl}]`;
     });
   }
+  const mastery = typeof parseAiMasteryJson === 'function' ? parseAiMasteryJson(text) : null;
+  if (mastery && mastery.items.length) res.masteryItems = mastery.items;
   return res;
 }
 function parseRawTecQuestions(raw) {
@@ -4934,6 +4936,7 @@ function sessParseNow() {
       <span class="badge warn">${sessParsed.points.length} pontos de atenção</span>
       <span class="badge danger">${wrongN} questões erradas → Banco + Caderno de erros + Revisões</span>
       ${qs.length - wrongN ? `<span class="badge neutral">${qs.length - wrongN} certas → só Banco</span>` : ''}
+      ${(sessParsed.masteryItems || []).map(m => `<span class="badge success">✨ Domínio: ${escHtml(m.topic)} → ${m.nivel === 'Domino' ? 'Dominado' : m.nivel}</span>`).join('')}
     </div>
     ${byT.length ? `<div style="margin-bottom:8px;"><strong>Questões por assunto (${byT.length})</strong><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">${byT.map(x => `<span class="badge neutral">${escHtml(x.topicName)}: <strong>${x.a}/${x.n}</strong></span>`).join('')}</div></div>` : ''}
     ${sessParsed.points.length ? `<div style="margin-bottom:8px;"><strong>Pontos de atenção</strong><ul style="margin:4px 0 0 18px;">${sessParsed.points.map(p => `<li>${escHtml(p)}</li>`).join('')}</ul></div>` : ''}
@@ -5006,6 +5009,10 @@ function saveSessionForm(isReal) {
     }
   });
 
+  let masteryApplied = 0;
+  if (Array.isArray(parsed.masteryItems) && parsed.masteryItems.length && typeof applyAiMasteryItems === 'function') {
+    masteryApplied = applyAiMasteryItems(parsed.masteryItems);
+  }
   sessParsed = null; sessMeta = null;
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
@@ -5013,6 +5020,7 @@ function saveSessionForm(isReal) {
   if (n) bits.push(`${a}/${n} questões${isReal ? ' reais' : ' (fora da nota)'}`);
   if (parsed.points.length) bits.push(parsed.points.length + ' pontos de atenção');
   if (parsed.questions.length) bits.push(`${parsed.questions.length} questões no banco (${wrongN} no caderno de erros)`);
+  if (masteryApplied) bits.push(`domínio atualizado (${masteryApplied} assunto${masteryApplied > 1 ? 's' : ''})`);
   showToast('Sessão salva: ' + bits.join(' · '));
 }
 
@@ -8628,7 +8636,15 @@ function buildAiPromptText() {
     rev_material: 'Elabore uma revisão OBJETIVA, porém BEM DESCRITIVA do assunto em <focused_review_topic> (ou do tema selecionado), estruturada para estudo ativo: 1) Conceitos principais e regras essenciais; 2) Exceções importantes e o que NÃO pode esquecer de jeito nenhum; 3) Pontos de atenção e possíveis pegadinhas da banca; 4) Análise direta dos erros e dificuldades do usuário listados no contexto (se houver).'
   };
 
-  return `<role>\nVocê é um mentor estratégico de estudos para concursos e analista pedagógico sênior, especialista no perfil ${prof.banca} (${prof.inst}).\n</role>\n\n<objective>\n${goalObj.label}\n</objective>\n\n${securityRule}\n\n<instructions>\n${taskPrompts[aiState.goalId] || goalObj.desc}\nBaseie sua análise exclusivamente nas evidências presentes em <context_data>. Seja direto e prático.\n</instructions>\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<quality_criteria>\n- Cite números, matérias e assuntos reais do contexto.\n- Considere o tamanho da amostra (confiabilidade estatística).\n- Apresente 3 a 5 ações imediatas ordenadas por impacto.\n</quality_criteria>\n\n<output_format>\nResponda em português do Brasil usando seções curtas em Markdown: 1) Diagnóstico objetivo, 2) Evidências e lacunas principais, 3) Plano de ação imediato.\n</output_format>`;
+  const isRevGoal = aiState.goalId === 'rev_material' || aiState.goalId === 'err_review_mat';
+  const focusSubjVal = (focusRev && focusRev.subj) || (topicObj && topicObj.subj) || (aiState.subj !== 'Todas' ? aiState.subj : 'Português');
+  const focusTopicVal = (focusRev && focusRev.topic) || (topicObj && topicObj.name) || (aiState.customTopic || 'Assunto revisado');
+  const focusTidVal = (focusRev && focusRev.tid) || (topicObj && topicObj.id) || '';
+  const masteryFeedInstr = isRevGoal
+    ? `\n\n4) Bloco de atualização automática para o StudyEra (OBRIGATÓRIO ao final):\nInclua um bloco \`\`\`json ... \`\`\` exato para que o usuário possa colar no StudyEra (em "Importar JSON da IA" ou "Registrar sessão / colar texto") e atualizar automaticamente o domínio:\n\`\`\`json\n{\n  "studyera_mastery": true,\n  "subj": "${focusSubjVal}",\n  "topic": "${focusTopicVal}",\n  "tid": "${focusTidVal}",\n  "nivel": "Fraco | Médio | Bom | Domino",\n  "studied": true,\n  "motivo": "Resumo curto do nível de domínio com base nos acertos/erros",\n  "pontos_atencao": ["Regra ou pegadinha essencial 1", "Regra ou pegadinha essencial 2"],\n  "recomendacao": "Próximo passo prático"\n}\n\`\`\`\nUse em "nivel" exatamente um destes 4 valores: "Fraco", "Médio", "Bom" ou "Domino". Se o usuário responder às perguntas da revisão depois na conversa, gere um novo bloco JSON atualizado ao final.`
+    : '';
+
+  return `<role>\nVocê é um mentor estratégico de estudos para concursos e analista pedagógico sênior, especialista no perfil ${prof.banca} (${prof.inst}).\n</role>\n\n<objective>\n${goalObj.label}\n</objective>\n\n${securityRule}\n\n<instructions>\n${taskPrompts[aiState.goalId] || goalObj.desc}\nBaseie sua análise exclusivamente nas evidências presentes em <context_data>. Seja direto e prático.\n</instructions>\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<quality_criteria>\n- Cite números, matérias e assuntos reais do contexto.\n- Considere o tamanho da amostra (confiabilidade estatística).\n- Apresente 3 a 5 ações imediatas ordenadas por impacto.\n</quality_criteria>\n\n<output_format>\nResponda em português do Brasil usando seções curtas em Markdown: 1) Diagnóstico objetivo, 2) Evidências e lacunas principais, 3) Plano de ação imediato.${masteryFeedInstr}\n</output_format>`;
 }
 
 function _normAiSubj(s) {
@@ -8730,12 +8746,147 @@ function updateAiPreviewField(idx, field, val) {
   }
 }
 
+function _normAiNivel(nv) {
+  const n = normTxt(nv).trim();
+  if (!n) return 'Médio';
+  if (n.includes('frac')) return 'Fraco';
+  if (n.includes('domin')) return 'Domino';
+  if (n.includes('bom') || n.includes('alt')) return 'Bom';
+  return 'Médio';
+}
+function parseAiMasteryJson(rawText) {
+  const raw = String(rawText || '').trim();
+  if (!raw) return null;
+  const candidates = [];
+  const fences = [...raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  fences.forEach(m => { if (m[1]) candidates.push(m[1].trim()); });
+  candidates.push(raw);
+  const firstBrace = raw.indexOf('{'), lastBrace = raw.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) candidates.push(raw.slice(firstBrace, lastBrace + 1));
+
+  let parsed = null;
+  for (const cand of candidates) {
+    try {
+      const obj = JSON.parse(cand);
+      if (obj && (obj.studyera_mastery || (Array.isArray(obj) && obj.some(x => x && x.studyera_mastery)) || (obj.nivel && obj.topic && !obj.opts && !obj.q))) {
+        parsed = obj;
+        break;
+      }
+    } catch (_) {}
+  }
+  if (!parsed) return null;
+  const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.updates) ? parsed.updates : [parsed]);
+  const items = arr.filter(x => x && typeof x === 'object' && (x.topic || x.tid || x.nivel)).map(x => {
+    const byId = x.tid && typeof getTopicById === 'function' ? getTopicById(x.tid) : null;
+    const resolved = byId ? { subj: byId.subj, topic: byId, name: byId.name } : (typeof resolveTopicByName === 'function' ? resolveTopicByName(x.topic || '', x.subj || '') : { subj: _normAiSubj(x.subj), topic: null, name: x.topic || '' });
+    return {
+      tid: (resolved.topic && resolved.topic.id) || x.tid || '',
+      subj: resolved.subj || _normAiSubj(x.subj),
+      topic: resolved.name || String(x.topic || 'Assunto'),
+      nivel: _normAiNivel(x.nivel),
+      studied: x.studied !== false,
+      motivo: String(x.motivo || x.reason || '').trim(),
+      recomendacao: String(x.recomendacao || '').trim(),
+      pontos_atencao: Array.isArray(x.pontos_atencao) ? x.pontos_atencao.map(p => String(p || '').trim()).filter(Boolean) : []
+    };
+  });
+  return items.length ? { items } : null;
+}
+function applyAiMasteryItems(items) {
+  if (!Array.isArray(items) || !items.length) return 0;
+  let updated = 0;
+  const today = typeof getTodayISO === 'function' ? getTodayISO() : new Date().toISOString().slice(0, 10);
+  if (!state.topicOverrides) state.topicOverrides = {};
+  if (!Array.isArray(state.attentionPoints)) state.attentionPoints = [];
+  const existingPa = new Set(state.attentionPoints.map(p => normTxt(p.txt)));
+
+  items.forEach(it => {
+    const tid = it.tid;
+    if (tid) {
+      const cur = state.topicOverrides[tid] || {};
+      state.topicOverrides[tid] = Object.assign({}, cur, {
+        nivel: it.nivel,
+        studied: Boolean(it.studied),
+        lastStudy: it.studied ? today : cur.lastStudy,
+        aiNote: it.motivo || cur.aiNote || ''
+      });
+      if (state.reviewNivel && typeof getAllReviews === 'function') {
+        getAllReviews().filter(r => r.tid === tid).forEach(r => { delete state.reviewNivel[r.id]; });
+      }
+      updated++;
+    } else if (it.topic && typeof getAllReviews === 'function') {
+      const nt = normTxt(it.topic);
+      state.reviewNivel = state.reviewNivel || {};
+      getAllReviews().filter(r => normTxt(r.topic) === nt).forEach(r => { state.reviewNivel[r.id] = it.nivel; });
+      updated++;
+    }
+    (it.pontos_atencao || []).forEach((pt, idx) => {
+      if (!existingPa.has(normTxt(pt))) {
+        existingPa.add(normTxt(pt));
+        state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, d: today, subj: it.subj, topic: it.topic, tid: tid || '', txt: pt });
+      }
+    });
+  });
+  return updated;
+}
+function confirmImportAiMastery() {
+  const items = aiState.previewMastery;
+  if (!Array.isArray(items) || !items.length) return;
+  const n = applyAiMasteryItems(items);
+  aiState.previewMastery = null;
+  saveState();
+  closeModal();
+  if (typeof renderMastery === 'function') renderMastery();
+  if (typeof renderReviews === 'function') renderReviews();
+  if (typeof renderHome === 'function') renderHome();
+  showToast(`Domínio atualizado automaticamente para ${n} assunto(s)!`);
+}
+
 function previewAiJsonImport(textOverride) {
   const txt = textOverride !== undefined ? textOverride : (document.getElementById('aiJsonInput')?.value || '');
   const selExam = document.getElementById('aiImportExamSel')?.value || aiState.importExamId || aiState.examId;
   aiState.importExamId = selExam;
   const box = document.getElementById('aiImportPreviewBox');
   if (!box) return;
+  const mastery = parseAiMasteryJson(txt);
+  if (mastery) {
+    aiState.previewItems = null;
+    aiState.previewMastery = mastery.items;
+    box.innerHTML = `
+      <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          <span class="badge success">✨ Atualização de Domínio detectada</span>
+          <span class="badge neutral">${mastery.items.length} assunto(s)</span>
+        </div>
+        ${mastery.items.map((it, i) => `
+          <div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--border);font-size:12px;margin-bottom:8px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+              <span class="badge primary">${escHtml(it.subj)}</span>
+              <strong>${escHtml(it.topic)}</strong>
+              ${it.tid ? '<span class="badge success" style="font-size:10px;">Vinculado ao edital ✓</span>' : '<span class="badge warn" style="font-size:10px;">Sem ID exato no edital</span>'}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+              <label style="font-size:11.5px;font-weight:700;">Domínio:
+                <select class="select-box" style="width:auto;padding:2px 8px;font-size:11.5px;" onchange="aiState.previewMastery[${i}].nivel=this.value;">
+                  ${[['Fraco','Fraco'],['Médio','Médio'],['Bom','Bom'],['Domino','Dominado']].map(([v,l])=>`<option value="${v}" ${it.nivel===v?'selected':''}>${l}</option>`).join('')}
+                </select>
+              </label>
+              <label style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;">
+                <input type="checkbox" ${it.studied?'checked':''} onchange="aiState.previewMastery[${i}].studied=this.checked;" style="accent-color:var(--primary);" />
+                Marcar como estudado
+              </label>
+            </div>
+            ${it.motivo ? `<div style="color:var(--text-muted);margin-bottom:4px;"><strong>Diagnóstico:</strong> ${escHtml(it.motivo)}</div>` : ''}
+            ${it.pontos_atencao.length ? `<div style="color:var(--text-muted);"><strong>Pontos de atenção (+${it.pontos_atencao.length}):</strong> ${it.pontos_atencao.map(p => escHtml(p)).join(' · ')}</div>` : ''}
+          </div>`).join('')}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="confirmImportAiMastery()">Aplicar no StudyEra ✓</button>
+          <button class="btn btn-outline btn-sm" onclick="aiState.previewMastery=null;document.getElementById('aiImportPreviewBox').innerHTML='';">Cancelar</button>
+        </div>
+      </div>`;
+    return;
+  }
+  aiState.previewMastery = null;
   const res = parseAiQuestionsJson(txt, selExam);
   if (res.error) {
     aiState.previewItems = null;
