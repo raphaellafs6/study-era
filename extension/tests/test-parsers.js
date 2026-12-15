@@ -365,6 +365,7 @@ globalThis.detectSessionMeta = (txt) => {
 };
 globalThis.scheduleErrorReviews = () => { reviewsScheduled++; return true; };
 globalThis.notaGroup = (s) => (s === "Informática" ? "Específicos" : s);
+globalThis.CLOUD_DOCS = { col: "studyera_users", main: "rapha_main", inbox: "rapha_inbox", qinbox: "rapha_questions_inbox" };
 
 eval(importBlock);
 

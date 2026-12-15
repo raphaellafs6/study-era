@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "StudyEra — Assistente Pessoal",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Assistente pessoal de estudos sincronizado com o StudyEra.",
   "permissions": [
     "storage",
@@ -35,11 +35,13 @@
   "content_scripts": [
     {
       "matches": [
-        "https://questoes.grancursosonline.com.br/*"
+        "https://questoes.grancursosonline.com.br/*",
+        "https://www.tecconcursos.com.br/*"
       ],
       "js": [
         "src/content/common.js",
         "src/content/gran.js",
+        "src/content/tec.js",
         "src/content/observer.js"
       ],
       "run_at": "document_idle",

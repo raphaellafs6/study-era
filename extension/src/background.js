@@ -96,6 +96,91 @@ function fromFirestoreValue(val) {
   return null;
 }
 
+/* ==================== LOGIN (mesma conta do StudyEra) ====================
+   Entra com e-mail e senha uma vez; a extensão guarda só o token de renovação (nunca a senha). */
+const FIRESTORE_DOCS_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents`;
+async function getAuthRecord() {
+  const r = await chrome.storage.local.get("auth");
+  return r.auth && r.auth.refreshToken ? r.auth : null;
+}
+async function authSignIn(email, password) {
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_CONFIG.apiKey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, returnSecureToken: true })
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const code = (j && j.error && j.error.message) || `HTTP ${res.status}`;
+    const msg = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(code) ? "E-mail ou senha incorretos."
+      : /TOO_MANY_ATTEMPTS/.test(code) ? "Muitas tentativas. Espere alguns minutos." : `Não deu certo (${code}).`;
+    throw new Error(msg);
+  }
+  const rec = { email: j.email, uid: j.localId, idToken: j.idToken, refreshToken: j.refreshToken, expiresAt: Date.now() + (Number(j.expiresIn) || 3600) * 1000 };
+  await chrome.storage.local.set({ auth: rec });
+  return rec;
+}
+async function authSignOut() { await chrome.storage.local.remove("auth"); }
+async function getIdToken() {
+  const rec = await getAuthRecord();
+  if (!rec) return null;
+  if (rec.idToken && Date.now() < (Number(rec.expiresAt) || 0) - 60000) return rec.idToken;
+  const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_CONFIG.apiKey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(rec.refreshToken)}`
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.id_token) {
+    if (res.status === 400) await authSignOut(); // token revogado/expirado: precisa entrar de novo
+    return null;
+  }
+  const upd = Object.assign({}, rec, { idToken: j.id_token, refreshToken: j.refresh_token || rec.refreshToken, expiresAt: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
+  await chrome.storage.local.set({ auth: upd });
+  return upd.idToken;
+}
+async function authHeaders(extra) {
+  const t = await getIdToken();
+  return Object.assign({}, extra || {}, t ? { Authorization: `Bearer ${t}` } : {});
+}
+
+/* Caixa de questões em 32 gavetas (rapha_questions_inbox/b/00..31) para nunca passar de 1 MB por documento */
+const INBOX_BUCKETS = 32;
+function inboxBucketPath(eventId) {
+  let h = 2166136261;
+  const s = String(eventId || "");
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return `${PRIMARY_INBOX_DOC}/b/${String((h >>> 0) % INBOX_BUCKETS).padStart(2, "0")}`;
+}
+async function listCollectionDocs(colPath, maskField) {
+  const out = [];
+  let pageToken = "";
+  for (let guard = 0; guard < 10; guard++) {
+    const params = new URLSearchParams();
+    params.append("pageSize", "100");
+    if (maskField) params.append("mask.fieldPaths", maskField);
+    if (pageToken) params.append("pageToken", pageToken);
+    params.append("key", FIREBASE_CONFIG.apiKey);
+    const res = await fetch(`${FIRESTORE_DOCS_URL}/${FIRESTORE_COLLECTION}/${colPath}?${params.toString()}`, { method: "GET", headers: await authHeaders() });
+    if (res.status === 404 || res.status === 403 || res.status === 401) return out;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const j = await res.json();
+    (j.documents || []).forEach((d) => out.push(d));
+    if (!j.nextPageToken) break;
+    pageToken = j.nextPageToken;
+  }
+  return out;
+}
+async function fetchInboxBucketsMap() {
+  const docs = await listCollectionDocs(`${PRIMARY_INBOX_DOC}/b`, "items");
+  const out = {};
+  for (const d of docs) {
+    const f = d.fields && d.fields.items ? fromFirestoreValue(d.fields.items) : null;
+    if (f && typeof f === "object") Object.assign(out, f);
+  }
+  return out;
+}
+
 function sanitizeEventId(platform, sourceId) {
   const safeSrc = String(sourceId || "q").replace(/[^a-zA-Z0-9]/g, "").slice(0, 28) || "q";
   const stamp = Date.now().toString(36);
@@ -104,7 +189,7 @@ function sanitizeEventId(platform, sourceId) {
 }
 
 async function patchFirestoreEvent(docName, mapField, updatedField, eventObj) {
-  const baseUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/(default)/documents/${FIRESTORE_COLLECTION}/${docName}`;
+  const baseUrl = `${FIRESTORE_DOCS_URL}/${FIRESTORE_COLLECTION}/${docName}`;
   const params = new URLSearchParams();
   params.append("updateMask.fieldPaths", `${mapField}.${eventObj.id}`);
   params.append("updateMask.fieldPaths", updatedField);
@@ -125,7 +210,7 @@ async function patchFirestoreEvent(docName, mapField, updatedField, eventObj) {
 
   const res = await fetch(`${baseUrl}?${params.toString()}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body)
   });
 
@@ -139,14 +224,15 @@ async function patchFirestoreEvent(docName, mapField, updatedField, eventObj) {
 }
 
 async function sendEventToFirestore(eventObj) {
+  const path = inboxBucketPath(eventObj.id);
   try {
-    await patchFirestoreEvent(PRIMARY_INBOX_DOC, "items", "updatedAt", eventObj);
-    return { ok: true, doc: PRIMARY_INBOX_DOC };
+    await patchFirestoreEvent(path, "items", "updatedAt", eventObj);
+    return { ok: true, doc: path };
   } catch (err) {
-    // Se as regras do Firestore só liberarem rapha_inbox, faz fallback automático sem tocar em entries/attention/weak
-    if (err && err.status === 403) {
-      await patchFirestoreEvent(FALLBACK_INBOX_DOC, "extQuestions", "extQuestionsUpdatedAt", eventObj);
-      return { ok: true, doc: FALLBACK_INBOX_DOC };
+    if (err && (err.status === 401 || err.status === 403)) {
+      const e2 = new Error(await getAuthRecord() ? "Sem permissão na nuvem (confira o login)." : "Entre na sua conta na extensão para enviar.");
+      e2.status = err.status;
+      throw e2;
     }
     throw err;
   }
@@ -158,8 +244,8 @@ async function fetchFirestoreDocMap(docName, mapField) {
   params.append("mask.fieldPaths", mapField);
   params.append("key", FIREBASE_CONFIG.apiKey);
 
-  const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET" });
-  if (res.status === 404 || res.status === 403) {
+  const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET", headers: await authHeaders() });
+  if (res.status === 404 || res.status === 403 || res.status === 401) {
     return {};
   }
   if (!res.ok) {
@@ -348,12 +434,22 @@ async function fetchMainStateQuestionsFallback() {
     const params = new URLSearchParams();
     params.append("mask.fieldPaths", "payload");
     params.append("key", FIREBASE_CONFIG.apiKey);
-    const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET" });
+    const res = await fetch(`${baseUrl}?${params.toString()}`, { method: "GET", headers: await authHeaders() });
     if (!res.ok) return {};
     const json = await res.json();
     const rawPayload = json && json.fields && json.fields.payload && json.fields.payload.stringValue;
     if (!rawPayload) return {};
     const st = JSON.parse(rawPayload);
+    // Formato novo: questões ficam nas gavetas rapha_main/shards/q00..q31
+    if (!Array.isArray(st.customQuestions)) {
+      st.customQuestions = [];
+      const shardDocs = await listCollectionDocs(`${MAIN_STATE_DOC}/shards`, "items").catch(() => []);
+      for (const d of shardDocs) {
+        const name = String(d.name || "").split("/").pop();
+        if (!/^q\d\d$/.test(name)) continue;
+        try { st.customQuestions.push(...JSON.parse((d.fields && d.fields.items && d.fields.items.stringValue) || "[]")); } catch (_) {}
+      }
+    }
     const out = {};
     // Recupera questões já importadas pela extensão em customQuestions (id começa com extq_)
     if (Array.isArray(st.customQuestions)) {
@@ -434,13 +530,14 @@ async function syncSolvedIndexFromCloud(force = false) {
   }
 
   try {
-    const [primaryMap, fallbackMap, mainFallbackMap] = await Promise.all([
+    const [primaryMap, fallbackMap, mainFallbackMap, bucketsMap] = await Promise.all([
       fetchFirestoreDocMap(PRIMARY_INBOX_DOC, "items"),
       fetchFirestoreDocMap(FALLBACK_INBOX_DOC, "extQuestions"),
-      fetchMainStateQuestionsFallback()
+      fetchMainStateQuestionsFallback(),
+      fetchInboxBucketsMap()
     ]);
 
-    const mergedRaw = Object.assign({}, mainFallbackMap, fallbackMap, primaryMap);
+    const mergedRaw = Object.assign({}, mainFallbackMap, fallbackMap, primaryMap, bucketsMap);
     // Inclui itens ainda na fila pendente local
     for (const p of store.pendingQueue) {
       if (p && p.id) mergedRaw[p.id] = p;
@@ -528,6 +625,8 @@ function buildCloudPayload(fullEvent, includeFull) {
     correct: Boolean(fullEvent.correct),
     doubt: Boolean(fullEvent.doubt),
     savedOnly: Boolean(fullEvent.savedOnly),
+    recapture: Boolean(fullEvent.recapture),
+    countedId: fullEvent.countedId ? String(fullEvent.countedId).slice(0, 80) : "",
     rawSubj: String(fullEvent.rawSubj || "").slice(0, 120),
     rawTopic: String(fullEvent.rawTopic || "").slice(0, 160),
     rawHeader: String(fullEvent.rawHeader || "").slice(0, 260),
@@ -581,7 +680,8 @@ async function flushPendingQueue() {
   return { sent, remaining: remaining.length };
 }
 
-async function handleQuestionAnswered(raw) {
+const RECAPTURE_WINDOW_MS = 12 * 60 * 60 * 1000;
+async function handleQuestionAnswered(raw, manual) {
   const store = await getStore();
   const { settings } = store;
 
@@ -595,7 +695,24 @@ async function handleQuestionAnswered(raw) {
     cargoOverride: settings.cargoOverride || ""
   });
 
-  const includeFull = Boolean(fullEvent.savedOnly) || !fullEvent.correct || fullEvent.doubt || Boolean(settings.captureAllText);
+  // "Capturar respondida" de uma questão que JÁ foi contada quando você respondeu:
+  // vai só para o Banco (e Caderno de Erros se for erro), sem contar de novo nas questões/acertos.
+  if (manual && !fullEvent.savedOnly) {
+    const now = Date.now();
+    const prior = (store.history || []).find((h) =>
+      h && !h.savedOnly && !h.recapture && h.platform === fullEvent.platform &&
+      ((fullEvent.sourceId && String(h.sourceId) === String(fullEvent.sourceId)) || (stemHash && h.stemHash === stemHash)) &&
+      now - (Number(h.ts) || 0) < RECAPTURE_WINDOW_MS
+    );
+    if (prior) {
+      fullEvent.recapture = true;
+      fullEvent.countedId = prior.id;
+      fullEvent.correct = Boolean(prior.correct);
+      fullEvent.doubt = Boolean(prior.doubt);
+    }
+  }
+
+  const includeFull = Boolean(fullEvent.savedOnly) || Boolean(fullEvent.recapture) || !fullEvent.correct || fullEvent.doubt || Boolean(settings.captureAllText);
   const payload = buildCloudPayload(fullEvent, includeFull);
 
   let synced = false;
@@ -618,6 +735,7 @@ async function handleQuestionAnswered(raw) {
     correct: fullEvent.correct,
     doubt: fullEvent.doubt,
     savedOnly: Boolean(fullEvent.savedOnly),
+    recapture: Boolean(fullEvent.recapture),
     rawSubj: fullEvent.subjOverride || fullEvent.rawSubj || "Sem matéria",
     rawTopic: fullEvent.rawTopic || "",
     banca: fullEvent.banca || "",
@@ -640,7 +758,7 @@ async function handleQuestionAnswered(raw) {
   const nextMeta = Object.assign({}, store.solvedIndexMeta);
   let nextView = store.currentView;
 
-  if (!fullEvent.savedOnly) {
+  if (!fullEvent.savedOnly && !fullEvent.recapture) {
     const pKey = makePlatformKey(fullEvent.platform, fullEvent.sourceId);
     const sKey = makeStemKey(stemHash);
     const wasNew = Boolean(pKey && !nextIndex[pKey]);
@@ -692,7 +810,7 @@ async function handleQuestionAnswered(raw) {
 
   if (!synced) {
     await flashBadge("...", "#D97706");
-  } else if (fullEvent.savedOnly) {
+  } else if (fullEvent.savedOnly || fullEvent.recapture) {
     await flashBadge("+", "#6554CF");
   } else if (fullEvent.correct && !fullEvent.doubt) {
     await flashBadge("✓", "#16A34A");
@@ -927,7 +1045,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return;
 
   if (msg.type === "QUESTION_ANSWERED" && msg.data) {
-    handleQuestionAnswered(msg.data)
+    handleQuestionAnswered(msg.data, Boolean(msg.manual))
       .then((res) => sendResponse(res))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
@@ -965,6 +1083,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     flushPendingQueue()
       .then((res) => sendResponse({ ok: true, ...res }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "AUTH_STATUS") {
+    getAuthRecord()
+      .then((rec) => sendResponse({ ok: true, email: rec ? rec.email : "" }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "AUTH_LOGIN") {
+    authSignIn(String(msg.email || "").trim(), String(msg.password || ""))
+      .then(async (rec) => {
+        const fl = await flushPendingQueue().catch(() => ({ sent: 0 }));
+        syncSolvedIndexFromCloud(true).catch(() => {});
+        sendResponse({ ok: true, email: rec.email, flushed: fl.sent || 0 });
+      })
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (msg.type === "AUTH_LOGOUT") {
+    authSignOut().then(() => sendResponse({ ok: true }));
     return true;
   }
 

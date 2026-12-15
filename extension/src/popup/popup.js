@@ -48,6 +48,36 @@ if (uiMode === "sidepanel") {
   els.modeBar.classList.add("hidden");
 }
 
+/* ==================== LOGIN ==================== */
+const authEls = {
+  out: document.getElementById("authOut"), inn: document.getElementById("authIn"), form: document.getElementById("authForm"),
+  email: document.getElementById("authEmail"), pass: document.getElementById("authPass"), btn: document.getElementById("authBtn"),
+  msg: document.getElementById("authMsg"), emailTxt: document.getElementById("authEmailTxt"), logout: document.getElementById("authLogout")
+};
+function renderAuth(email) {
+  authEls.out.classList.toggle("hidden", Boolean(email));
+  authEls.inn.classList.toggle("hidden", !email);
+  authEls.emailTxt.textContent = email || "";
+}
+chrome.runtime.sendMessage({ type: "AUTH_STATUS" }, (res) => renderAuth(res && res.ok ? res.email : ""));
+authEls.form.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  authEls.msg.textContent = "";
+  authEls.btn.disabled = true;
+  authEls.btn.textContent = "Entrando...";
+  chrome.runtime.sendMessage({ type: "AUTH_LOGIN", email: authEls.email.value, password: authEls.pass.value }, (res) => {
+    authEls.btn.disabled = false;
+    authEls.btn.textContent = "Entrar";
+    authEls.pass.value = "";
+    if (res && res.ok) { renderAuth(res.email); showToast(res.flushed ? `Conectada! ${res.flushed} questão(ões) da fila enviada(s).` : "Conectada!"); }
+    else authEls.msg.textContent = (res && res.error) || "Não deu certo.";
+  });
+});
+authEls.logout.addEventListener("click", () => {
+  if (!confirm("Sair da conta nesta extensão? As próximas questões ficam na fila até você entrar de novo.")) return;
+  chrome.runtime.sendMessage({ type: "AUTH_LOGOUT" }, () => renderAuth(""));
+});
+
 let toastTimer = null;
 function showToast(msg) {
   els.toast.textContent = msg;
@@ -253,7 +283,7 @@ async function loadState() {
     els.statOk.textContent = String(Number(dailyStats.ok) || 0);
     els.statErr.textContent = String(Number(dailyStats.err) || 0);
   } else {
-    const todayItems = history.filter((h) => h.date === today && !h.savedOnly);
+    const todayItems = history.filter((h) => h.date === today && !h.savedOnly && !h.recapture);
     const okCount = todayItems.filter((h) => h.correct && !h.doubt).length;
     const errCount = todayItems.filter((h) => !h.correct || h.doubt).length;
     els.statTotal.textContent = String(todayItems.length);
@@ -277,8 +307,8 @@ async function loadState() {
     els.historyList.innerHTML = history
       .slice(0, 15)
       .map((h) => {
-        const badgeCls = h.savedOnly ? "doubt" : h.doubt ? "doubt" : h.correct ? "ok" : "err";
-        const badgeTxt = h.savedOnly ? "Banco" : h.doubt ? "Dúvida" : h.correct ? "Acerto" : "Erro";
+        const badgeCls = (h.savedOnly || h.recapture) ? "doubt" : h.doubt ? "doubt" : h.correct ? "ok" : "err";
+        const badgeTxt = h.savedOnly ? "Banco" : h.recapture ? "→ Banco" : h.doubt ? "Dúvida" : h.correct ? "Acerto" : "Erro";
         const plat = h.platform === "gran" ? "Gran" : h.platform === "tec" ? "Tec" : "Ext";
         const time = h.ts ? new Date(h.ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
         const sub = [plat, h.rawTopic || h.banca || h.sourceId, time].filter(Boolean).join(" · ");
