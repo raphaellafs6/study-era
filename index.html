@@ -6930,7 +6930,7 @@ function renderAnalytics() {
 function rebuildVisibleCharts() { if(currentView==='hoje') buildHomeCharts(); if(currentView==='simulados') buildSimCharts(); if(currentView==='desempenho') renderAnalytics(); }
 
 let planMode='diaria';
-let selectedPlanDay = 19;
+let selectedPlanDay = null;
 function setPlanMode(m,btn){ planMode=m; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderPlan(); }
 
 function updatePlanDay(dayNum, patch) {
@@ -7157,10 +7157,12 @@ function getTasksForPlanDay(dayNum, activeDayNum) {
 function renderPlan(){
   const box=document.getElementById('planContent');
   const days = getPlanDays();
-  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
+  const todayPlan = getTodayPlanItems(state.activeExam === 'CETESB');
+  const activeDayNum = todayPlan.activeDayNum;
   if(planMode==='diaria'){
     const c = days.find(d=>d.dayNum===selectedPlanDay) || days.find(d=>d.dayNum===activeDayNum) || days[0];
     const extraTasks = getTasksForPlanDay(c.dayNum, activeDayNum);
+    const migratedItems = c.dayNum === activeDayNum ? todayPlan.items.filter(it => it.dayNum !== c.dayNum) : [];
     const todayISO = getTodayISO();
     box.innerHTML=`
       <div class="card">
@@ -7168,7 +7170,7 @@ function renderPlan(){
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm" ${c.dayNum<=1?'disabled':''} onclick="selectedPlanDay=Math.max(1,${c.dayNum}-1);renderPlan();">← Anterior</button>
             <select class="select-box" style="width:auto;font-weight:700;" onchange="selectedPlanDay=Number(this.value);renderPlan();">
-              ${days.map(d=>`<option value="${d.dayNum}" ${d.dayNum===c.dayNum?'selected':''}>Dia ${d.dayNum} de ${days.length} · ${d.done?'✓ Concluído':'Pendente'}</option>`).join('')}
+              ${days.map(d=>`<option value="${d.dayNum}" ${d.dayNum===c.dayNum?'selected':''}>Dia ${d.dayNum} de ${days.length} · ${d.done?'✓ Concluído':'Pendente'}${d.dayNum===activeDayNum?' · Hoje':''}</option>`).join('')}
             </select>
             <button class="btn btn-outline btn-sm" ${c.dayNum>=days.length?'disabled':''} onclick="selectedPlanDay=Math.min(${days.length},${c.dayNum}+1);renderPlan();">Próximo →</button>
           </div>
@@ -7178,6 +7180,26 @@ function renderPlan(){
             <button class="btn ${c.done?'btn-soft':'btn-primary'} btn-sm" onclick="togglePlanDayDone(${c.dayNum})">${c.done?'✓ Concluído (Reabrir)':'Marcar dia concluído'}</button>
           </div>
         </div>
+        ${migratedItems.length ? `
+          <div style="margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+            <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-bottom:8px;text-transform:uppercase;letter-spacing:.03em;">Atrasados de dias anteriores (no Plano de hoje)</div>
+            ${migratedItems.map(it => {
+              const safeTop = String(it.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
+              const checkAct = it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}')` : `toggleTask(${it.customIdx})`;
+              const editBtn = it.kind === 'plan'
+                ? `<button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${it.dayNum},'${it.slot}')">⇄ Mudar dia</button>`
+                : `<button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${it.customIdx})">✎ Editar / Mover</button>`;
+              const statusTxt = it.done ? 'Concluído hoje' : '<strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>';
+              return `<div class="task-item" style="background:var(--surface);margin-bottom:6px;flex-wrap:wrap;${!it.done && it.overdue ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
+                <button class="task-check ${it.done?'done':''}" onclick="${checkAct}">${it.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
+                <div style="flex:1;min-width:200px;"><div class="task-title ${it.done?'done':''}">${escHtml(it.subj)} · ${escHtml(it.topic)}</div><div class="task-meta">${it.min || 90} min · Dia ${it.dayNum}${it.isReview ? ' · Revisão' : ''} · ${statusTxt}</div></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${editBtn}
+                  <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(it.subj)}','${safeTop}',${it.min||90},'${String(it.id||'').replace(/'/g,'')}')">▶ Iniciar</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>` : ''}
         <div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;">
           <button class="task-check ${c.b1Done?'done':''}" onclick="togglePlanBlockDone(${c.dayNum},'b1')">${c.b1Done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
           <div style="flex:1;min-width:200px;"><div class="task-title ${c.b1Done?'done':''}">Bloco 1 · ${c.b1}</div><div class="task-meta">Dia ${c.dayNum} · ${c.date?fmtDateBR(c.date):'Data flexível'}${c.isOverdue && !c.b1Done ? ' · <strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>' : ''}</div></div>
