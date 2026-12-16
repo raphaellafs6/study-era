@@ -3061,19 +3061,6 @@ function getTodayISO(d) {
   const day = String(dt.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
-let _lastKnownTodayISO = getTodayISO();
-setInterval(() => {
-  const nowISO = getTodayISO();
-  if (nowISO !== _lastKnownTodayISO) {
-    _lastKnownTodayISO = nowISO;
-    if (typeof renderHome === 'function' && currentView === 'hoje') {
-      renderHome();
-      if (typeof buildHomeCharts === 'function') setTimeout(buildHomeCharts, 30);
-    } else if (typeof goView === 'function') {
-      goView(currentView);
-    }
-  }
-}, 30000);
 function formatHeaderDateBR(d) {
   const dt = d ? new Date(d) : new Date();
   return `${PT_WEEKDAYS[dt.getDay()]}, ${dt.getDate()} de ${PT_MONTHS[dt.getMonth()]} de ${dt.getFullYear()}`;
