@@ -1698,7 +1698,9 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
     stripDropped(state);
     ensureAllErrorQuestions();
     migrateBankLog();
-    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!Array.isArray(state.hiddenQIds)) state.hiddenQIds = []; if (!Array.isArray(state.todayTasks)) state.todayTasks = []; if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = []; if (!Array.isArray(state.notebooks)) state.notebooks = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
+    if (typeof splitMidnightSessions === 'function') splitMidnightSessions();
+    if (!Array.isArray(state.customReviews)) state.customReviews = []; if (!Array.isArray(state.qLog)) state.qLog = []; if (!Array.isArray(state.attentionPoints)) state.attentionPoints = []; if (!Array.isArray(state.hiddenQIds)) state.hiddenQIds = []; if (!Array.isArray(state.todayTasks)) state.todayTasks = []; if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
+splitMidnightSessions(); if (!Array.isArray(state.notebooks)) state.notebooks = []; if (!state.hiddenPA || typeof state.hiddenPA !== 'object') state.hiddenPA = {}; if (!state.reviewNivel || typeof state.reviewNivel !== 'object') state.reviewNivel = {}; if (!state.sessionOverrides || typeof state.sessionOverrides !== 'object') state.sessionOverrides = {};
     if (!state.weeklyGoalMin) state.weeklyGoalMin = 36*60;
     state.syncRev = Math.max(locRev, remRev);
     state.updatedAt = Math.max(locTs, remTs);
@@ -1769,6 +1771,9 @@ function importExternalTime(entries, source) {
     const sid = 'ext_' + extId;
     const cur = state.customSessions.find(s => s.id === sid);
     if (cur) {
+      if (cur._midnightSplit && cur._midnightBeforeMin) {
+        min = Math.max(0, Math.round((min - cur._midnightBeforeMin) * 10) / 10);
+      }
       const rec = state.extImported[extId];
       if (rec && rec.edited) {
         // Sessão ajustada manualmente: o seu ajuste vale, mas o tempo NOVO que o Gabarita registrar depois
@@ -1798,7 +1803,50 @@ function importExternalTime(entries, source) {
     }
     state.extImported[extId] = Object.assign({}, state.extImported[extId], { min, at: Date.now() });
   });
+  if (typeof splitMidnightSessions === 'function') splitMidnightSessions();
   return res;
+}
+function splitMidnightSessions() {
+  if (!Array.isArray(state.customSessions)) return false;
+  let changed = false;
+  const existingIds = new Set(state.customSessions.map(s => s && s.id).filter(Boolean));
+  const toAdd = [];
+  state.customSessions.forEach(s => {
+    if (!s || s._midnightSplit) return;
+    if (s.src !== 'timer' && s.src !== 'externo') return;
+    const min = Number(s.min) || 0;
+    const endMs = Number(s.ts) || 0;
+    if (min < 2 || endMs <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(s.date || ''))) return;
+    const startMs = endMs - min * 60000;
+    const endDate = getTodayISO(endMs);
+    const startDate = getTodayISO(startMs);
+    if (startDate === endDate || s.date !== endDate) return;
+    const endDt = new Date(endMs);
+    const midnightMs = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate(), 0, 0, 0, 0).getTime();
+    const minBefore = Math.round((midnightMs - startMs) / 60000);
+    const minAfter = Math.max(0, Math.round((min - minBefore) * 10) / 10);
+    if (minBefore < 1) return;
+    const preId = s.id + '_pre';
+    if (!existingIds.has(preId)) {
+      existingIds.add(preId);
+      toAdd.push(Object.assign({}, s, {
+        id: preId,
+        date: startDate,
+        min: minBefore,
+        ts: midnightMs - 1000,
+        _midnightSplit: true,
+        _midnightBeforeMin: 0
+      }));
+    }
+    s.min = minAfter;
+    s._midnightSplit = true;
+    s._midnightBeforeMin = minBefore;
+    changed = true;
+  });
+  if (toAdd.length) {
+    state.customSessions.push(...toAdd);
+  }
+  return changed;
 }
 /* Pontos de atenção vindos do outro app (o que você está errando bastante lá, ex.: flashcards).
    "attention": [{ "id": "opcional", "date": "2026-12-09", "subj": "Português", "topic": "Crase", "txt": "texto do ponto" }]
@@ -2445,6 +2493,7 @@ if (!state.errorAttempts || typeof state.errorAttempts !== 'object') state.error
 if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
 if (!state.timerState) state.timerState = null;
 if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
+splitMidnightSessions();
 
 // Migração única: remove tarefas de exemplo antigas (t1..t4) e reabre Dia 18 (Crase / EPIs) não estudado
 (function migratePlanTodayV2() {
@@ -2548,7 +2597,7 @@ function getTodayPlanItems(isC) {
 
   const pushBlock = (d, slot, overdue) => {
     const text = String(d[slot] || '').trim();
-    if (!text || /^livre\s*\/?\s*revis/i.test(text)) return;
+    if (!text || (overdue && /^livre\s*\/?\s*revis/i.test(text))) return;
     const isDone = slot === 'b1' ? d.b1Done : d.b2Done;
     const doneAt = slot === 'b1' ? d.b1DoneAt : d.b2DoneAt;
     // Se já foi concluído em outro dia anterior, não mostra mais hoje
@@ -2582,8 +2631,10 @@ function getTodayPlanItems(isC) {
   });
 
   // 2) Dia agendado para hoje OU próximo dia pendente do plano (ex: Dia 19), ignorando dias explicitamente agendados para o futuro
-  const scheduledToday = days.find(d => d.date === todayISO);
-  const nextPending = scheduledToday || days.find(d => !d.done && !usedDays.has(d.dayNum) && !(d.date && d.date > todayISO));
+  const scheduledToday = days.find(d => d.date === todayISO && !(d.done && d.b1DoneAt !== todayISO && d.b2DoneAt !== todayISO));
+  const nextPending = scheduledToday
+    || days.find(d => !d.done && !usedDays.has(d.dayNum) && !(d.date && d.date > todayISO))
+    || (!items.length ? days.find(d => !d.done && !usedDays.has(d.dayNum)) : null);
   if (nextPending && !usedDays.has(nextPending.dayNum)) {
     usedDays.add(nextPending.dayNum);
     pushBlock(nextPending, 'b1', false);
@@ -10100,6 +10151,7 @@ function applyAiPlanUpdate(planObj) {
   // 2. Tarefas para Plano de hoje + prioridades
   if (!Array.isArray(state.todayTasks)) state.todayTasks = [];
   if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
+splitMidnightSessions();
   (planObj.tarefasHoje || []).filter(t => t.checked).forEach((t, idx) => {
     const id = 'ai_t_' + Date.now() + '_' + idx;
     state.todayTasks.unshift({ id, subj: t.subj, topic: t.topic, min: t.min, done: false, date: today, aiReason: t.motivo });
