@@ -3061,6 +3061,19 @@ function getTodayISO(d) {
   const day = String(dt.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+let _lastKnownTodayISO = getTodayISO();
+setInterval(() => {
+  const nowISO = getTodayISO();
+  if (nowISO !== _lastKnownTodayISO) {
+    _lastKnownTodayISO = nowISO;
+    if (typeof renderHome === 'function' && currentView === 'hoje') {
+      renderHome();
+      if (typeof buildHomeCharts === 'function') setTimeout(buildHomeCharts, 30);
+    } else if (typeof goView === 'function') {
+      goView(currentView);
+    }
+  }
+}, 30000);
 function formatHeaderDateBR(d) {
   const dt = d ? new Date(d) : new Date();
   return `${PT_WEEKDAYS[dt.getDay()]}, ${dt.getDate()} de ${PT_MONTHS[dt.getMonth()]} de ${dt.getFullYear()}`;
@@ -3482,21 +3495,42 @@ function stopTimerAndSave() {
     if (total < 60) { resetTimer(); showToast(total ? 'Menos de 1 minuto: nada foi salvo.' : 'O cronômetro ainda não começou.'); return; }
     let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
     if (!ent.length) ent = [[timer.subj, total]];
-    const date = getTodayISO(), exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + Date.now();
+    const endMs = Date.now();
+    const startMs = endMs - total * 1000;
+    const startDate = getTodayISO(startMs);
+    const endDate = getTodayISO(endMs);
+    const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + endMs;
     const actTopic = timer.activityTopic || '';
     const actTid = timer.activityTid || '';
     const actId = timer.activityId || '';
     const actSubj = timer.subj;
-    ent.forEach(([s, sec], k) => {
-      const useAct = Boolean(actTopic && s === actSubj);
+
+    const pushTimerSession = (dateStr, subjName, secVal, idxSuffix) => {
+      const mins = Math.max(1, Math.round(secVal / 60));
+      const useAct = Boolean(actTopic && subjName === actSubj);
       state.customSessions.unshift({
-        id: base + '_' + k, ts: Date.now() + k, date, subj: s,
-        topic: useAct ? actTopic : s,
+        id: base + '_' + idxSuffix, ts: endMs + idxSuffix, date: dateStr, subj: subjName,
+        topic: useAct ? actTopic : subjName,
         tid: useAct ? actTid : '',
         activityId: useAct ? actId : '',
-        min: Math.max(1, Math.round(sec / 60)), exam, n: 0, a: 0, src: 'timer'
+        min: mins, exam, n: 0, a: 0, src: 'timer'
       });
-    });
+    };
+
+    if (startDate !== endDate) {
+      const endDt = new Date(endMs);
+      const midnightMs = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate(), 0, 0, 0, 0).getTime();
+      const ratioBefore = Math.min(1, Math.max(0, (midnightMs - startMs) / (endMs - startMs)));
+      let idx = 0;
+      ent.forEach(([s, sec]) => {
+        const secBefore = Math.round(sec * ratioBefore);
+        const secAfter = sec - secBefore;
+        if (secBefore >= 30) pushTimerSession(startDate, s, secBefore, idx++);
+        if (secAfter >= 30) pushTimerSession(endDate, s, secAfter, idx++);
+      });
+    } else {
+      ent.forEach(([s, sec], k) => pushTimerSession(endDate, s, sec, k));
+    }
     resetTimer();
     renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
     showToast('Tempo salvo: ' + ent.map(([s, sec]) => s + ' ' + fmtHM(Math.max(1, Math.round(sec / 60)))).join(' · '));
