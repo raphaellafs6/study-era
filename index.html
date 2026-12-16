@@ -786,6 +786,13 @@ textarea { resize: vertical; }
   .sim-exam-bar { padding: 10px 12px; gap: 8px; }
 }
 
+/* MEL-10: foco visível pelo teclado e área de toque maior no celular (sem mudar o desenho) */
+button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .task-check, .btn-sm, .sim-chip, .tab-btn, .icon-btn, button.btn:not(.btn-lg) { position: relative; }
+  .task-check::after, .btn-sm::after, .icon-btn::after { content: ''; position: absolute; inset: -8px; }
+  .sim-chip::after, .tab-btn::after { content: ''; position: absolute; inset: -5px -2px; }
+}
 </style>
 </head>
 <body>
@@ -1273,6 +1280,7 @@ textarea { resize: vertical; }
               <button class="btn btn-soft" id="undoImportBtn" onclick="undoLastImport()" style="display:none;">Desfazer</button>
             </div>
             <div id="importReportBox" style="margin-top:10px;"></div>
+            <div id="autoBackupBox"></div>
           </div>
         </div>
                 <div class="card" style="margin-bottom:16px;">
@@ -1568,6 +1576,7 @@ async function loadLocalArrays() {
   }
   localArraysReady = true;
   if (idbOk) { writeLocalState(); await idbSaveNow(); }
+  setTimeout(() => { autoDailyBackup(); }, 4000);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && _idbTimer) idbSaveNow(); });
 window.addEventListener('pagehide', () => { if (_idbTimer) idbSaveNow(); });
@@ -1642,7 +1651,7 @@ function setCloudUI(ok, text) {
   if (btn) btn.title = `${text || 'Firebase Firestore'} · clique para sincronizar`;
   if (log) log.textContent = text + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
-const APP_VERSION = 4; // suba a cada publicação que muda o formato dos dados
+const APP_VERSION = 5; // suba a cada publicação que muda o formato dos dados
 let appOutdated = false;
 function handleOutdatedApp(remVer) {
   appOutdated = true;
@@ -1660,7 +1669,139 @@ function logCloud(msg) {
   if (log) log.textContent = msg + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
 
-function applyRemoteDoc(docData, fromRealtime, manual) {
+/* ==================== SINCRONIZAÇÃO QUE JUNTA (em vez de substituir) ====================
+   Antes: o documento principal era trocado inteiro e o último aparelho a gravar apagava o que o outro tinha feito.
+   Agora, ao receber da nuvem, junta item por item com o que está no aparelho (junção "de 3 vias"):
+   - base = última versão recebida da nuvem neste aparelho (guardada no aparelho);
+   - mudou só aqui → fica a daqui; mudou só na nuvem → fica a da nuvem; mudou nos dois → junta campo a campo;
+   - listas (sessões, tarefas, registro de questões, revisões, simulados…) juntam pelo id;
+   - apagar deixa uma marca (_tomb) com a hora, para o item não "voltar" de outro aparelho (marcas somem após 60 dias).
+   Se a junção ficou diferente da nuvem, este aparelho envia a versão juntada. */
+const SYNC_META_KEYS = new Set(['updatedAt', 'syncRev', 'appVer', 'shardsV', 'activeExam', 'backupSnapshot', '_tomb']);
+const SYNC_ATOMIC_KEYS = new Set(['timerState', 'autoSubjSec']);
+const SYNC_MAP_KEYS = new Set(['solvedQIds', 'reviewNivel', 'extImported', 'hiddenPA', 'errorAttempts', 'planOverrides', 'topicOverrides', 'sessionOverrides']);
+const SYNC_TOMB_DAYS = 60;
+let _syncBase = null, _syncIdx = null;
+function syncBaseKey() { return STORAGE_KEY + '_syncbase'; }
+function syncLoadBase() { try { const b = localStorage.getItem(syncBaseKey()); _syncBase = b ? JSON.parse(b) : null; } catch (e) { _syncBase = null; } }
+function syncSaveBase(rem) {
+  _syncBase = rem ? JSON.parse(JSON.stringify(rem)) : null;
+  try { if (_syncBase) localStorage.setItem(syncBaseKey(), JSON.stringify(_syncBase)); else localStorage.removeItem(syncBaseKey()); }
+  catch (e) { logCloud('Aviso: sem espaço para guardar a referência da sincronização'); }
+}
+function syncIsPlainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+function syncIsMapKey(k, v) { return syncIsPlainObj(v) && (SYNC_MAP_KEYS.has(k) || /Overrides$|Checks$/.test(k)); }
+function syncItemKey(x) {
+  if (x == null) return null;
+  if (typeof x === 'string' || typeof x === 'number') return 'v:' + x;
+  if (typeof x === 'object') { if (x.id != null && x.id !== '') return 'i:' + x.id; if (x.dayNum != null) return 'd:' + (x.exam || '') + ':' + x.dayNum; }
+  return null;
+}
+function syncListKeys(arr) {
+  if (!Array.isArray(arr)) return null;
+  const out = [], seen = new Set();
+  for (const x of arr) { const k = syncItemKey(x); if (k == null || seen.has(k)) return null; seen.add(k); out.push(k); }
+  return out;
+}
+function syncSame(a, b) { return a === b || JSON.stringify(a) === JSON.stringify(b); }
+function syncBuildIndex(o) {
+  const idx = {};
+  Object.keys(o || {}).forEach(k => {
+    if (SYNC_META_KEYS.has(k) || SHARD_KEYS.includes(k) || SYNC_ATOMIC_KEYS.has(k)) return;
+    const v = o[k];
+    if (Array.isArray(v)) { const ks = syncListKeys(v); if (ks) idx[k] = new Set(ks); }
+    else if (syncIsMapKey(k, v)) idx[k] = new Set(Object.keys(v));
+  });
+  return idx;
+}
+/* Em cada gravação: o que sumiu desde a última vez ganha marca de apagado; o que voltou perde a marca */
+function syncTrackDeletions() {
+  const idx = syncBuildIndex(state);
+  if (!_syncIdx) { _syncIdx = idx; return; }
+  const now = Date.now();
+  const T = state._tomb = syncIsPlainObj(state._tomb) ? state._tomb : {};
+  Object.keys(_syncIdx).forEach(k => {
+    const cur = idx[k]; if (!cur) return;
+    _syncIdx[k].forEach(id => { if (!cur.has(id)) (T[k] = T[k] || {})[id] = now; });
+  });
+  Object.keys(idx).forEach(k => { const t = T[k]; if (!t) return; idx[k].forEach(id => { if (t[id] > 0) t[id] = -now; }); });
+  _syncIdx = idx;
+  const lim = now - SYNC_TOMB_DAYS * 86400000;
+  Object.keys(T).forEach(k => { Object.keys(T[k] || {}).forEach(id => { if (Math.abs(T[k][id]) < lim) delete T[k][id]; }); if (!Object.keys(T[k] || {}).length) delete T[k]; });
+}
+function syncMergeTombs(a, b) {
+  const out = {};
+  [a, b].forEach(T => { if (!syncIsPlainObj(T)) return; Object.keys(T).forEach(k => { if (!syncIsPlainObj(T[k])) return; const o = out[k] = out[k] || {}; Object.keys(T[k]).forEach(id => { const v = Number(T[k][id]) || 0; if (!(id in o) || Math.abs(v) > Math.abs(o[id])) o[id] = v; }); }); });
+  return out;
+}
+function syncMerge3(base, loc, rem, hasBase) {
+  if (syncSame(loc, rem)) return rem;
+  if (hasBase && syncSame(loc, base)) return rem;
+  if (hasBase && syncSame(rem, base)) return loc;
+  if (syncIsPlainObj(loc) && syncIsPlainObj(rem)) {
+    const out = {}, b = syncIsPlainObj(base) ? base : {};
+    new Set([...Object.keys(rem), ...Object.keys(loc)]).forEach(k => {
+      const inL = k in loc, inR = k in rem, inB = hasBase && (k in b);
+      if (inL && inR) out[k] = syncMerge3(b[k], loc[k], rem[k], hasBase);
+      else if (inR) { if (!(inB && syncSame(rem[k], b[k]))) out[k] = rem[k]; }
+      else if (!(inB && syncSame(loc[k], b[k]))) out[k] = loc[k];
+    });
+    return out;
+  }
+  return rem;
+}
+function syncMergeList(base, loc, rem, tomb, hasBase) {
+  const bMap = new Map(); if (hasBase && Array.isArray(base)) base.forEach(x => { const k = syncItemKey(x); if (k) bMap.set(k, x); });
+  const lMap = new Map(loc.map(x => [syncItemKey(x), x])), rKeys = new Set(rem.map(syncItemKey));
+  const dead = id => !!tomb && Number(tomb[id]) > 0;
+  const out = [], pos = new Map();
+  rem.forEach(x => {
+    const id = syncItemKey(x); if (dead(id)) return;
+    if (lMap.has(id)) out.push(syncMerge3(bMap.get(id), lMap.get(id), x, hasBase && bMap.has(id)));
+    else { if (bMap.has(id) && syncSame(bMap.get(id), x)) return; out.push(x); } // apagado neste aparelho
+    pos.set(id, out.length - 1);
+  });
+  const after = new Map(); let anchor = -1;
+  loc.forEach(x => {
+    const id = syncItemKey(x);
+    if (pos.has(id)) { anchor = pos.get(id); return; }
+    if (rKeys.has(id) || dead(id)) return;
+    if (bMap.has(id) && syncSame(bMap.get(id), x)) return; // apagado na nuvem
+    if (!after.has(anchor)) after.set(anchor, []); after.get(anchor).push(x);
+  });
+  if (!after.size) return out;
+  const res = [...(after.get(-1) || [])];
+  out.forEach((x, i) => { res.push(x); if (after.has(i)) res.push(...after.get(i)); });
+  return res;
+}
+function syncMergeMap(base, loc, rem, tomb, hasBase) {
+  const b = hasBase && syncIsPlainObj(base) ? base : {}, out = {};
+  const dead = id => !!tomb && Number(tomb[id]) > 0;
+  Object.keys(rem).forEach(id => {
+    if (dead(id)) return;
+    if (id in loc) out[id] = syncMerge3(b[id], loc[id], rem[id], hasBase && (id in b));
+    else if (!((id in b) && syncSame(b[id], rem[id]))) out[id] = rem[id];
+  });
+  Object.keys(loc).forEach(id => { if ((id in rem) || dead(id)) return; if ((id in b) && syncSame(b[id], loc[id])) return; out[id] = loc[id]; });
+  return out;
+}
+function syncMergeStates(loc, rem, base) {
+  const hasBase = syncIsPlainObj(base), tomb = syncMergeTombs(loc._tomb, rem._tomb), out = {};
+  new Set([...Object.keys(rem), ...Object.keys(loc)]).forEach(k => {
+    if (k === '_tomb' || SHARD_KEYS.includes(k)) return;
+    if (SYNC_META_KEYS.has(k)) { out[k] = (k in rem) ? rem[k] : loc[k]; return; }
+    if (!(k in loc)) { out[k] = rem[k]; return; }
+    if (!(k in rem)) { out[k] = loc[k]; return; }
+    const L = loc[k], R = rem[k], bv = hasBase ? base[k] : undefined, bHas = hasBase && (k in base);
+    if (SYNC_ATOMIC_KEYS.has(k)) out[k] = syncSame(L, R) ? R : (bHas && syncSame(L, bv)) ? R : (bHas && syncSame(R, bv)) ? L : R;
+    else if (Array.isArray(L) && Array.isArray(R) && syncListKeys(L) && syncListKeys(R)) out[k] = syncMergeList(bv, L, R, tomb[k], bHas && Array.isArray(bv));
+    else if (syncIsMapKey(k, L) && syncIsMapKey(k, R)) out[k] = syncMergeMap(bv, L, R, tomb[k], bHas);
+    else out[k] = syncMerge3(bv, L, R, bHas);
+  });
+  out._tomb = tomb;
+  return out;
+}
+function applyRemoteDoc(docData, fromRealtime, manual, replaceAll) {
   if (!docData || !docData.payload) return;
   const writerId = docData.writerId || '';
   const remTs = Number(docData.updatedAt || 0);
@@ -1684,16 +1825,23 @@ function applyRemoteDoc(docData, fromRealtime, manual) {
 
   const locRev = Number(state.syncRev || 0);
   const locTs = Number(state.updatedAt || 0);
-  // Apply if: manual pull, OR real-time push from ANOTHER device, OR cloud has higher rev/timestamp
-  const shouldApply = manual || fromRealtime || (remRev > locRev) || (remRev === locRev && remTs > locTs);
   if (oldFormat) SHARD_KEYS.forEach(k => { if (remArrays[k]) state[k] = unionById(state[k], remArrays[k]); });
-  if (!shouldApply) { if (oldFormat) { writeLocalState(); maybeCloudPush(); } else maybeCloudPush(); return; }
+  // Junta em vez de substituir. Sem referência (1ª vez neste aparelho): se o aparelho não tem nada mais novo, vale a nuvem;
+  // se tem (ex.: usou sem entrar na conta), junta as duas sem perder nada.
+  let merged = null, needPush = false;
+  if (!replaceAll && (_syncBase || (locTs > 0 && (locTs > remTs || !Object.keys(_shardBase || {}).length)))) {
+    try {
+      merged = syncMergeStates(state, rem, _syncBase);
+      needPush = Object.keys(merged).some(k => !SYNC_META_KEYS.has(k) && !syncSame(merged[k], rem[k])) || !syncSame(merged._tomb || {}, rem._tomb || {});
+    } catch (e) { merged = null; logCloud('Aviso: junção falhou, usando a versão da nuvem (' + (e && e.message) + ')'); }
+  }
+  syncSaveBase(rem);
 
   _lastAppliedKey = key;
   _isApplyingRemote = true;
   try {
     const _keepExam = state.activeExam || 'SETEC';
-    state = Object.assign(state, rem);
+    state = Object.assign(state, merged || rem);
     state.activeExam = _keepExam;
     stripDropped(state);
     ensureAllErrorQuestions();
@@ -1739,7 +1887,9 @@ if (!state.timerState) state.timerState = null;
   } finally {
     _isApplyingRemote = false;
   }
-  maybeCloudPush();
+  _syncIdx = syncBuildIndex(state);
+  if (needPush) { logCloud('Juntado com o que estava neste aparelho — enviando a versão juntada'); saveState(); }
+  else maybeCloudPush();
 }
 
 /* ==================== TEMPO VINDO DE OUTRO APP ====================
@@ -1757,6 +1907,23 @@ function normExtSubj(s) {
   if (/especif|inform|legisl|conhecimentos/.test(t)) return 'Específicos';
   return null;
 }
+/* Entrada do Gabarita (rapha_inbox): qualquer um pode gravar nela, então só aceitamos o esperado:
+   texto simples (sem HTML/código), matéria da lista, minutos 0–720, data válida (desde 2025, até amanhã). */
+function extPlainText(v, max) {
+  return String(v == null ? '' : v).replace(/<\/?[a-zA-Z!][^>]*>/g, ' ').replace(/[<>\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 200);
+}
+function extSanitizeDeep(v, depth) {
+  if ((depth || 0) > 6) return null;
+  if (typeof v === 'string') return v.replace(/<\/?[a-zA-Z!][^>]*>/g, ' ').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ').slice(0, 20000);
+  if (Array.isArray(v)) return v.slice(0, 2000).map(x => extSanitizeDeep(x, (depth || 0) + 1));
+  if (v && typeof v === 'object') { const o = {}; Object.keys(v).slice(0, 4000).forEach(k => { o[extPlainText(k, 120)] = extSanitizeDeep(v[k], (depth || 0) + 1); }); return o; }
+  return v;
+}
+function extDateOk(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const tomorrow = addDaysISO(getTodayISO(), 1);
+  return date >= '2025-01-01' && date <= tomorrow;
+}
 function importExternalTime(entries, source) {
   if (!Array.isArray(entries)) return { added: 0, updated: 0, skipped: 0, bad: 0 };
   state.extImported = state.extImported || {};
@@ -1765,7 +1932,7 @@ function importExternalTime(entries, source) {
     if (!raw || typeof raw !== 'object') { res.bad++; return; }
     const subj = normExtSubj(raw.subj || raw.subject || raw.materia), date = String(raw.date || raw.data || '').slice(0, 10);
     let min = raw.min != null ? Number(raw.min) : (raw.sec != null ? Number(raw.sec) / 60 : (raw.hours != null ? Number(raw.hours) * 60 : NaN));
-    if (!subj || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isFinite(min) || min < 0 || min > 24 * 60) { res.bad++; return; }
+    if (!subj || !extDateOk(date) || !isFinite(min) || min < 0 || min > 12 * 60) { res.bad++; return; }
     min = Math.round(min * 10) / 10;
     const extId = String(raw.id || `dia_${date}_${subj}`).replace(/[^\w\-áéíóúâêôãõç]/gi, '_').slice(0, 80);
     const sid = 'ext_' + extId;
@@ -1794,11 +1961,11 @@ function importExternalTime(entries, source) {
       const deletedAt = Number(state.extImported[extId].at) || 0;
       if (!incomingTs || incomingTs <= deletedAt) { res.skipped++; return; }
       delete state.extImported[extId].deleted;
-      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: incomingTs });
+      state.customSessions.unshift({ id: sid, date, subj, topic: extPlainText(raw.topic || raw.assunto || subj, 120) || subj, tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: incomingTs });
       res.added++;
     }
     else {
-      state.customSessions.unshift({ id: sid, date, subj, topic: String(raw.topic || raw.assunto || subj).slice(0, 120), tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: Number(raw.ts) > 0 ? Number(raw.ts) : Date.now() });
+      state.customSessions.unshift({ id: sid, date, subj, topic: extPlainText(raw.topic || raw.assunto || subj, 120) || subj, tid: '', min, exam: 'SETEC', n: 0, a: 0, src: 'externo', extId, ts: Number(raw.ts) > 0 ? Number(raw.ts) : Date.now() });
       res.added++;
     }
     state.extImported[extId] = Object.assign({}, state.extImported[extId], { min, at: Date.now() });
@@ -1856,9 +2023,10 @@ function importExternalAttention(list, weak) {
   state.extImported = state.extImported || {}; state.attentionPoints = state.attentionPoints || [];
   let added = 0;
   const add = (rawId, subjRaw, topic, txt, date) => {
+    topic = extPlainText(topic, 120); txt = extPlainText(txt, 400);
     const subj = normExtSubj(subjRaw) || '', key = 'pa:' + String(rawId).replace(/[^\w\-áéíóúâêôãõç]/gi, '_').slice(0, 80);
     if (!txt || state.extImported[key]) return;
-    const tp = topic ? getTopics().find(t => normTxt(t.name) === normTxt(topic) && (!subj || notaGroup(t.subj) === subj)) : null;
+    const tp = topic ? getTopics().find(t => topicNameIs(t, topic) && (!subj || notaGroup(t.subj) === subj)) : null;
     state.attentionPoints.unshift({ id: 'pax_' + key.slice(3), d: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : getTodayISO(), subj: tp ? tp.subj : subj, topic: tp ? tp.name : (topic || ''), tid: tp ? tp.id : '', txt: String(txt).slice(0, 500) });
     state.extImported[key] = { at: Date.now() }; added++;
   };
@@ -2156,7 +2324,7 @@ function listenExternalInbox() {
           if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
           logCloud(`Integração: +${r.added} / ~${r.updated} sessões de tempo, +${pa} ponto(s) de atenção`);
         }
-        if (d.extQuestions) applyExtQuestionsImport(d.extQuestions);
+        if (d.extQuestions && typeof d.extQuestions === 'object') applyExtQuestionsImport(extSanitizeDeep(d.extQuestions));
       }, err => { logCloud('Caixa do app externo indisponível: ' + (err && err.code ? err.code : err)); });
     } catch (e) { logCloud('Erro ao ouvir caixa do app externo: ' + e.message); }
   }
@@ -2219,7 +2387,8 @@ function importExternalFromText() {
    Sem login o site funciona normalmente com os dados do aparelho; só não sincroniza. */
 let fbAuth = null, cloudUser = null, _visHookAdded = false;
 function initFirebase() {
-  if (TEST_MODE && !document.getElementById('testBanner')) document.body.insertAdjacentHTML('afterbegin', '<div id="testBanner" style="position:fixed;bottom:0;left:0;right:0;z-index:9997;background:#F59E0B;color:#111;padding:6px 12px;font-size:12px;font-weight:700;text-align:center;">MODO TESTE · grava só em documentos de teste (seus dados reais não mudam) · <a href="#" onclick="event.preventDefault();resetTestMode();" style="color:#111;">recomeçar teste</a> · <a href="?teste=0" style="color:#111;">sair do teste</a></div>');
+  if (TEST_MODE && !document.getElementById('testBanner')) document.body.insertAdjacentHTML('afterbegin', '<div id="testBanner" style="position:fixed;bottom:0;left:0;right:0;z-index:9997;background:#F59E0B;color:#111;padding:6px 12px;font-size:12px;font-weight:700;text-align:center;">MODO TESTE · grava só em documentos de teste (seus dados reais não mudam) · <span id="testCopyInfo"></span> · <a href="#" onclick="event.preventDefault();refreshTestCopy();" style="color:#111;">atualizar cópia</a> · <a href="#" onclick="event.preventDefault();resetTestMode();" style="color:#111;">recomeçar teste</a> · <a href="?teste=0" style="color:#111;">sair do teste</a></div>');
+  if (TEST_MODE) updateTestCopyInfo();
   try {
     if (typeof firebase === 'undefined' || !firebase.initializeApp || !firebase.auth) { setCloudUI(false, 'Modo Local (SDK offline)'); return; }
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
@@ -2259,7 +2428,10 @@ function startCloudSync() {
   let firstSnap = true;
   _unsubFirestore = mainDocRef().onSnapshot(snap => {
     _cloudRetryN = 0;
-    if (snap.exists && snap.data()) {
+    // Modo teste: cada vez que você abre o site no computador (aba nova), o teste começa com uma cópia NOVA dos seus dados reais
+    const freshTest = TEST_MODE && !_testSeeded && sessionStorage.getItem('studyera_teste_copia') !== '1';
+    if (freshTest) { _testSeeded = true; sessionStorage.setItem('studyera_teste_copia', '1'); seedTestFromReal(); }
+    else if (snap.exists && snap.data()) {
       // Ignora gravações locais ainda não confirmadas; aplica na hora o que vier de outro aparelho
       if (!snap.metadata.hasPendingWrites) applyRemoteDoc(snap.data(), !firstSnap, false);
     } else if (!snap.exists) {
@@ -2303,7 +2475,7 @@ async function resetTestMode() {
       await Promise.all(dels); n += dels.length;
       await col.doc(docName).delete(); n++;
     }
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(syncBaseKey()); } catch (e) {}
     try { if (LocalBig.db) LocalBig.db.close(); } catch (e) {}
     await new Promise(r => { try { const q = indexedDB.deleteDatabase('studyera-local-teste'); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } });
     logCloud('Modo teste recomeçado (' + n + ' documento(s) de teste apagados)');
@@ -2314,14 +2486,30 @@ async function resetTestMode() {
     startCloudSync();
   }
 }
+/* Modo teste: a faixa diz de quando é a cópia dos dados reais (para não confundir com dados velhos) */
+function updateTestCopyInfo() {
+  const el = document.getElementById('testCopyInfo'); if (!el) return;
+  const ts = Number(localStorage.getItem('studyera_teste_copia_ts')) || 0;
+  el.textContent = ts ? 'cópia dos seus dados de ' + new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'cópia dos seus dados: ainda não feita (entre na conta)';
+  el.style.color = ts && Date.now() - ts > 12 * 3600000 ? '#7F1D1D' : '#111';
+}
+function refreshTestCopy() {
+  if (!TEST_MODE) return;
+  if (!cloudUser) { showToast('Entre na sua conta para copiar os dados reais.'); openLoginGate(true); return; }
+  if (!confirm('Atualizar a cópia de teste com os seus dados reais de agora?\n\nO que você mudou só no teste é substituído. Seus dados reais não mudam.')) return;
+  sessionStorage.removeItem('studyera_teste_copia');
+  location.reload();
+}
 /* Modo teste: na primeira vez, copia os dados reais (só leitura) para começar o teste com tudo igual */
 async function seedTestFromReal() {
   try {
     const realMain = db.collection(CLOUD_DOCS.col).doc('rapha_main');
     const snap = await realMain.get();
-    if (snap.exists && snap.data() && snap.data().payload) applyRemoteDoc(Object.assign({}, snap.data(), { writerId: 'copia_real' }), false, true);
+    if (snap.exists && snap.data() && snap.data().payload) { applyRemoteDoc(Object.assign({}, snap.data(), { writerId: 'copia_real' }), false, true, true); syncSaveBase(null); }
     const sh = await realMain.collection('shards').get();
     sh.forEach(doc => { const k = shardKeyOf(doc.id); if (!k) return; try { state[k] = unionById(state[k], JSON.parse((doc.data() || {}).items || '[]')); } catch (e) {} });
+    try { localStorage.setItem('studyera_teste_copia_ts', String(Date.now())); } catch (e) {}
+    updateTestCopyInfo();
     showToast('Modo teste: cópia dos seus dados reais carregada. As mudanças vão só para os documentos de teste.');
   } catch (e) {
     logCloud('Modo teste: não deu para copiar os dados reais (' + ((e && (e.code || e.message)) || 'erro') + ')');
@@ -2494,6 +2682,7 @@ if (!state.reviewDoneOverrides) state.reviewDoneOverrides = {};
 if (!state.timerState) state.timerState = null;
 if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
 splitMidnightSessions();
+syncLoadBase(); _syncIdx = syncBuildIndex(state);
 
 // Migração única: remove tarefas de exemplo antigas (t1..t4) e reabre Dia 18 (Crase / EPIs) não estudado
 (function migratePlanTodayV2() {
@@ -2588,6 +2777,67 @@ function getPlanDays() {
   });
 }
 
+/* Um bloco do cronograma pode ter vários assuntos ("Colocação pronominal + Pontuação"): cada um vira um check de até 60 min.
+   Simulado, correção e dissertativa ficam inteiros (com o tempo deles). */
+const PLAN_PART_MAX_MIN = 60;
+function isWholePlanBlock(text) { return /simulado|corre[cç][aã]o|dissertativa|reda[cç][aã]o|^revis[aã]o dos assuntos|livre/i.test(String(text || '')); }
+function planBlockMinutes(text) {
+  const t = String(text || '');
+  if (!isWholePlanBlock(t)) return PLAN_PART_MAX_MIN;
+  let min = 0; const re = /(\d+)\s*h\s*(\d+)?|(\d+)\s*min\b/gi; let m;
+  while ((m = re.exec(t))) min += m[3] ? Number(m[3]) : Number(m[1]) * 60 + (Number(m[2]) || 0);
+  return min || 90;
+}
+function _splitTopLevel(text, re) {
+  const out = []; let depth = 0, cur = '';
+  const parts = String(text).split(/([()])/);
+  parts.forEach(p => {
+    if (p === '(') { depth++; cur += p; return; }
+    if (p === ')') { depth = Math.max(0, depth - 1); cur += p; return; }
+    if (depth > 0) { cur += p; return; }
+    const pcs = p.split(re);
+    cur += pcs[0];
+    for (let i = 1; i < pcs.length; i++) { out.push(cur); cur = pcs[i]; }
+  });
+  out.push(cur);
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function splitPlanBlock(text, fallbackSubj) {
+  let t = String(text || '').trim();
+  let subjHint = null;
+  const m = t.match(/^(Português|Portugues|Matemática|Matematica|Informática|Informatica|Específicos|Especificos)\s*[:·–-]\s*(.+)$/i);
+  if (m) { subjHint = SUBJS.find(x => normTxt(x) === normTxt(m[1])) || null; t = m[2].trim(); }
+  if (!t || isWholePlanBlock(t)) return [{ text: String(text || '').trim(), subj: subjHint || inferBlockSubj(text, fallbackSubj) }];
+  let parts = _splitTopLevel(t, /\s+\+\s+/);
+  // Vírgula / ponto e vírgula só separa quando cada pedaço é um assunto diferente do edital
+  parts = parts.flatMap(p => {
+    const pcs = _splitTopLevel(p, /\s*[;,]\s*/);
+    if (pcs.length < 2) return [p];
+    const tops = pcs.map(x => resolveTopicByName(x, subjHint || fallbackSubj).topic);
+    return tops.every(Boolean) && new Set(tops.map(x => x.id)).size === tops.length ? pcs : [p];
+  });
+  const subjOf = p => { if (subjHint) return subjHint; const r = resolveTopicByName(p, fallbackSubj); return (r.topic && r.topic.subj) || inferBlockSubj(p, fallbackSubj); };
+  return parts.map(p => ({ text: p.charAt(0).toUpperCase() + p.slice(1), subj: subjOf(p) }));
+}
+/* À meia-noite o plano vira: o dia que está em andamento ganha a data de hoje. Se não terminar, amanhã o que faltou aparece
+   como atrasado e o próximo dia do cronograma começa. */
+function ensureActivePlanDayDated() {
+  const today = getTodayISO();
+  let changed = false;
+  [false, true].forEach(isC => {
+    const r = getTodayPlanItems(isC);
+    const d = getPlanDays().find(x => x.dayNum === r.activeDayNum && (x.exam || 'SETEC') === (isC ? 'CETESB' : 'SETEC'));
+    if (d && !d.date && !d.done && r.items.some(i => i.dayNum === d.dayNum && i.kind === 'plan')) {
+      state.planOverrides[d.dayNum] = Object.assign({}, state.planOverrides[d.dayNum] || {}, { date: today, autoDated: true });
+      changed = true;
+    }
+  });
+  if (changed) saveState();
+  return changed;
+}
+function planItemCheckAction(it) {
+  return it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}'${it.part != null ? ',' + it.part : ''})` : `toggleTask(${it.customIdx})`;
+}
 function getTodayPlanItems(isC) {
   const todayISO = getTodayISO();
   const examKey = isC ? 'CETESB' : 'SETEC';
@@ -2603,14 +2853,25 @@ function getTodayPlanItems(isC) {
     // Se já foi concluído em outro dia anterior, não mostra mais hoje
     if (isDone && doneAt && doneAt !== todayISO) return;
     if (isDone && !doneAt && d.date && d.date < todayISO) return;
+    const parts = splitPlanBlock(text, d.qSubj);
+    if (parts.length > 1) {
+      const pMap = d[slot + 'Parts'] || {};
+      parts.forEach((p, i) => {
+        const pAt = pMap[i];
+        if (!isDone && pAt && pAt !== todayISO) return; // assunto concluído num dia anterior
+        const pDone = isDone || Boolean(pAt);
+        items.push({ id: `plan_${d.dayNum}_${slot}_${i}`, kind: 'plan', dayNum: d.dayNum, slot, part: i, partCount: parts.length, subj: p.subj, topic: p.text, min: PLAN_PART_MAX_MIN, done: pDone, overdue: Boolean(overdue && !pDone), planDate: d.date || null });
+      });
+      return;
+    }
     items.push({
       id: `plan_${d.dayNum}_${slot}`,
       kind: 'plan',
       dayNum: d.dayNum,
       slot,
-      subj: inferBlockSubj(text, d.qSubj),
-      topic: text,
-      min: 90,
+      subj: parts[0].subj,
+      topic: parts[0].text,
+      min: planBlockMinutes(text),
       done: isDone,
       overdue: Boolean(overdue && !isDone),
       planDate: d.date || null
@@ -2810,6 +3071,7 @@ let syncTimer = null;
 function saveState() {
   if (_isApplyingRemote) return;
   stripDropped(state);
+  try { syncTrackDeletions(); } catch (e) {}
   if (!(Number(state.appVer || 0) > APP_VERSION)) state.appVer = APP_VERSION;
   state.updatedAt = Date.now();
   state.syncRev = (Number(state.syncRev || 0)) + 1;
@@ -3027,7 +3289,8 @@ function renderLayoutChrome() {
     ? praticarTabs.map(t => `<button class="alt-sub-btn ${t.on?'active':''}" data-praticar-tab="${t.key}" onclick="openPraticarTab('${t.key}')">${t.label}</button>`).join('')
     : subViews.map(v => {
         const on = currentView === v.id;
-        const badge = v.id === 'revisoes' && revPend > 0 ? `<span class="badge warn" style="font-size:10px;padding:1px 6px;">${revPend}</span>` : '';
+        const _rc = v.id === 'revisoes' && typeof getReviewCounts === 'function' ? getReviewCounts() : null;
+        const badge = _rc && revPend > 0 ? `<span class="badge warn" style="font-size:10px;padding:1px 6px;" title="${_rc.overdue} atrasadas · ${_rc.today} para hoje">${_rc.overdue || _rc.today}</span>` : '';
         return `<button class="alt-sub-btn ${on?'active':''}" onclick="goView('${v.id}')">${v.label}${badge}</button>`;
       }).join('');
 
@@ -3146,9 +3409,11 @@ function updateHeaderDate() {
 }
 let _lastKnownTodayISO = getTodayISO();
 function checkDayRollover() {
+  try { autoDailyBackup(); } catch (e) {}
   const nowISO = getTodayISO();
   if (nowISO !== _lastKnownTodayISO) {
     _lastKnownTodayISO = nowISO;
+    ensureActivePlanDayDated();
     updateHeaderDate();
     renderHome();
     if (currentView === 'hoje') setTimeout(buildHomeCharts, 30);
@@ -3268,7 +3533,30 @@ function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(
 /* ==================== TIMERS (MAIN + QUESTION LAP + AUTO STUDY TIME) ==================== */
 let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0, activityTopic:'', activityPlanMin:0, activityId:'', activityTid:'', _saving:false };
 function timerElapsedSec() { return timer.mode === 'stopwatch' ? timer.elapsedSec : Math.max(0, timer.totalSec - timer.leftSec); }
-function clearTimerSegments() { timer.subjSec = {}; timer.segMark = 0; }
+function clearTimerSegments() { timer.subjSec = {}; timer.segMark = 0; timer.dayISO = ''; timer.daySplits = []; }
+/* Virada da meia-noite com o cronômetro ligado (ou pausado): guarda quanto de cada matéria foi estudado ATÉ a meia-noite.
+   Ao parar, esse pedaço vai para o dia anterior e o resto para o dia novo. */
+function splitTimerAtMidnight(wasRunning) {
+  const today = getTodayISO();
+  if (!timer.dayISO) {
+    // Cronômetro que já estava ligado antes desta versão: estima o dia em que começou
+    if (timerElapsedSec() > 0) timer.dayISO = wasRunning ? getTodayISO(Date.now() - timerElapsedSec() * 1000) : today;
+    else if (wasRunning) timer.dayISO = today;
+    else return false;
+  }
+  if (timer.dayISO === today) return false;
+  const elapsed = timerElapsedSec();
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  let post = wasRunning ? Math.min(elapsed, Math.max(0, Math.floor((Date.now() - midnight.getTime()) / 1000))) : 0;
+  const b = timerSubjBreakdown();
+  const take = (subj) => { const t = Math.min(post, b[subj] || 0); b[subj] = (b[subj] || 0) - t; post -= t; };
+  take(timer.subj); Object.keys(b).forEach(k => { if (post > 0) take(k); });
+  timer.daySplits = Array.isArray(timer.daySplits) ? timer.daySplits : [];
+  timer.daySplits.push({ date: timer.dayISO, bySubj: b });
+  timer.dayISO = today;
+  persistTimerState();
+  return true;
+}
 /* Troca a matéria sem parar o cronômetro: o tempo até aqui fica na matéria anterior */
 function setTimerSubj(s) {
   if (!s || s === timer.subj) return;
@@ -3334,7 +3622,9 @@ function persistTimerState() {
     activityTopic: timer.activityTopic || '',
     activityPlanMin: Number(timer.activityPlanMin) || 0,
     activityId: timer.activityId || '',
-    activityTid: timer.activityTid || ''
+    activityTid: timer.activityTid || '',
+    dayISO: timer.dayISO || '',
+    daySplits: timer.daySplits || []
   };
   saveState();
 }
@@ -3350,8 +3640,9 @@ function timerTick() {
   if (!timer.running) return;
   const d = Math.max(0, Math.floor((Date.now() - (timer._t0 || Date.now())) / 1000));
   if (timer.mode === 'stopwatch') timer.elapsedSec = timer._base + d;
-  else {
-    timer.leftSec = Math.max(0, timer._base - d);
+  else timer.leftSec = Math.max(0, timer._base - d);
+  if (timer.dayISO !== getTodayISO()) splitTimerAtMidnight(true);
+  if (timer.mode !== 'stopwatch') {
     if (timer.leftSec <= 0) {
       clearInterval(timer.interval);
       timer.running = false;
@@ -3378,6 +3669,8 @@ function restoreTimerFromState() {
   timer.activityPlanMin = Number(ts.activityPlanMin) || 0;
   timer.activityId = ts.activityId || '';
   timer.activityTid = ts.activityTid || '';
+  timer.dayISO = ts.dayISO || '';
+  timer.daySplits = Array.isArray(ts.daySplits) ? ts.daySplits : [];
   const deltaSec = (ts.running && ts.startedAt) ? Math.max(0, Math.floor((Date.now() - ts.startedAt) / 1000)) : 0;
   if (timer.mode === 'stopwatch') {
     timer.elapsedSec = (Number(ts.elapsedSec) || 0) + deltaSec;
@@ -3387,6 +3680,7 @@ function restoreTimerFromState() {
     timer.leftSec = Math.max(0, (Number(ts.leftSec) || 0) - deltaSec);
   }
   timer.running = !!ts.running && (timer.mode === 'stopwatch' || timer.leftSec > 0);
+  splitTimerAtMidnight(!!ts.running);
   if (timer.running) startTimerIntervalOnly();
   syncTimerUI();
 }
@@ -3397,6 +3691,7 @@ function toggleTimer() {
     clearInterval(timer.interval);
     timer.running = false;
   } else {
+    splitTimerAtMidnight(false); // estava pausado: o que foi contado até agora fica no dia em que foi estudado
     timer.running = true;
     startTimerIntervalOnly();
   }
@@ -3517,6 +3812,7 @@ function startActivityTimer(subj, topic, mins, activityId) {
   const fg = document.getElementById('focusGoalText');
   if (fg) fg.textContent = cleanTopic ? (planMin ? `${cleanTopic} (ref. ${planMin} min)` : cleanTopic) : cleanSubj;
   timer.running = true;
+  timer.dayISO = getTodayISO();
   startTimerIntervalOnly();
   persistTimerState();
   syncTimerUI();
@@ -3530,6 +3826,7 @@ function stopTimerAndSave() {
   timer._saving = true;
   try {
     if (timer.running) { timerTick(); if (!timer.running && timer.mode !== 'stopwatch') return; clearInterval(timer.interval); timer.running = false; }
+    else splitTimerAtMidnight(false);
     const total = timerElapsedSec();
     if (total < 60) { resetTimer(); showToast(total ? 'Menos de 1 minuto: nada foi salvo.' : 'O cronômetro ainda não começou.'); return; }
     let ent = Object.entries(timerSubjBreakdown()).filter(([, s]) => s >= 30);
@@ -3556,7 +3853,16 @@ function stopTimerAndSave() {
       });
     };
 
-    if (startDate !== endDate) {
+    if (timer.dayISO && Array.isArray(timer.daySplits) && timer.daySplits.length) {
+      // Divisão exata: o que foi estudado até cada meia-noite fica no dia em que foi estudado
+      const full = timerSubjBreakdown();
+      let prev = {}, idx = 0;
+      timer.daySplits.forEach(sp => {
+        Object.keys(sp.bySubj || {}).forEach(s => { const sec = (sp.bySubj[s] || 0) - (prev[s] || 0); if (sec >= 30) pushTimerSession(sp.date, s, sec, idx++); });
+        prev = sp.bySubj || {};
+      });
+      Object.keys(full).forEach(s => { const sec = (full[s] || 0) - (prev[s] || 0); if (sec >= 30) pushTimerSession(endDate, s, sec, idx++); });
+    } else if (!timer.dayISO && startDate !== endDate) {
       const endDt = new Date(endMs);
       const midnightMs = new Date(endDt.getFullYear(), endDt.getMonth(), endDt.getDate(), 0, 0, 0, 0).getTime();
       const ratioBefore = Math.min(1, Math.max(0, (midnightMs - startMs) / (endMs - startMs)));
@@ -3601,7 +3907,7 @@ function saveAddTime() {
   if (!min) { showToast('Informe o tempo.'); return; }
   const subj = document.getElementById('atSubj').value, date = document.getElementById('atDate').value || getTodayISO();
   const tIn = (document.getElementById('atTopic').value || '').trim();
-  const tp = tIn ? getTopics().find(t => t.subj === subj && normTxt(t.name) === normTxt(tIn)) : null;
+  const tp = tIn ? getTopics().find(t => t.subj === subj && topicNameIs(t, tIn)) : null;
   state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', n: 0, a: 0, src: 'manual' });
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
@@ -5068,6 +5374,8 @@ Gabarito: B"></textarea>
 
 /* ---- Identifica matéria / assunto / cargo pelo texto ---- */
 function normTxt(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+/* Tópico com nome ampliado (detalhes do Anexo II): o nome antigo (nameBase) continua reconhecido */
+function topicNameIs(t, txt) { const n = normTxt(txt); return !!t && (normTxt(t.name) === n || (!!t.nameBase && normTxt(t.nameBase) === n)); }
 const SUBJ_KW = {
   'Português': ['portugues', 'crase', 'concordancia', 'regencia', 'pontuacao', 'virgula', 'interpretacao de texto', 'ortografia', 'acentuacao', 'sintaxe', 'pronome', 'colocacao pronominal', 'oracao', 'oracoes', 'semantica', 'morfologia', 'sinonimo', 'antonimo', 'conjuncao', 'substantivo', 'adjetivo', 'tempo verbal'],
   'Matemática': ['matematica', 'porcentagem', 'juros', 'razao', 'proporcao', 'regra de tres', 'equacao', 'fracao', 'fracoes', 'probabilidade', 'mmc', 'mdc', 'raciocinio logico', 'sequencia', 'media aritmetica', 'geometria', 'perimetro', 'conjuntos', 'numeros decimais', 'desconto', 'calcule'],
@@ -6031,7 +6339,7 @@ function getEndOfDayRealQuestionSuggestions(todayItems) {
   const out = [];
   candidates.forEach(c => {
     const nt = normTxt(c.topic);
-    const ts = topicStats.find(t => (c.tid && t.id === c.tid) || (t.subj === c.subj && normTxt(t.name) === nt));
+    const ts = topicStats.find(t => (c.tid && t.id === c.tid) || (t.subj === c.subj && (normTxt(t.name) === nt || (t.nameBase && normTxt(t.nameBase) === nt))));
     const pendErr = allErr.filter(e => getErrorStage(e) !== 'rev' && e.subj === c.subj && ((c.tid && e.tid === c.tid) || (e.topic && normTxt(e.topic) === nt))).length;
     const lowPerfBoost = ts && ts.qTotal >= 3 && ts.qPct < 70 ? Math.round((75 - ts.qPct) / 10) : 0;
     const weakBoost = ts && (ts.nivel === 'Fraco' || ts.nivel === 'Médio') ? (ts.nivel === 'Fraco' ? 4 : 2) : 0;
@@ -6061,6 +6369,7 @@ function renderEndOfDayRealBox(todayItems) {
 }
 
 function renderHome() {
+  try { ensureActivePlanDayDated(); } catch (e) { console.warn('plano: data do dia', e); }
   updateHeaderDate();
   if (currentView === 'hoje') renderDailyQuote();
   const isC = state.activeExam==='CETESB';
@@ -6119,7 +6428,7 @@ function renderHome() {
   if (revMini) {
     if (revPend > 0) {
       revMini.style.display = 'inline-flex';
-      revMini.textContent = `↻ ${revPend} revisão(ões) →`;
+      revMini.textContent = revCounts.overdue ? `↻ ${revCounts.overdue} atrasada(s)${revCounts.today ? ' + ' + revCounts.today + ' hoje' : ''} →` : `↻ ${revCounts.today} revisão(ões) hoje →`;
     } else {
       revMini.style.display = 'none';
     }
@@ -6173,7 +6482,7 @@ function renderHome() {
   document.getElementById('hojeChecklist').innerHTML = todayItems.length ? todayItems.map(item => {
     const isPrio = prios.includes(item.id);
     const checkAction = item.kind === 'plan'
-      ? `togglePlanBlockDone(${item.dayNum},'${item.slot}')`
+      ? planItemCheckAction(item)
       : `toggleTask(${item.customIdx})`;
     const editAction = item.kind === 'plan'
       ? `openMovePlanBlockModal(${item.dayNum},'${item.slot}')`
@@ -6214,7 +6523,10 @@ function renderHome() {
 
   const pendBadge = document.getElementById('pendTotalBadge');
   if (pendBadge) {
-    pendBadge.textContent = totalPend ? `${totalPend} pendente${totalPend === 1 ? '' : 's'}` : 'Tudo em dia ✓';
+    // MEL-07: números separados (antes somava revisões + erros num número só)
+    const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+    pendBadge.textContent = totalPend ? [pendRevs.length ? pl(pendRevs.length, 'revisão', 'revisões') : '', pendErrs.length ? pl(pendErrs.length, 'erro', 'erros') : ''].filter(Boolean).join(' · ') : 'Tudo em dia ✓';
+    pendBadge.title = totalPend ? `Revisões: ${pendRevsOverdue} atrasada(s) + ${pendRevsToday} de hoje · Erros pendentes no caderno: ${pendErrs.length}` : '';
     pendBadge.className = 'badge tabular ' + (totalPend === 0 ? 'success' : (pendRevsOverdue > 0 || pendErrs.length > 0 ? 'danger' : 'warn'));
   }
 
@@ -6243,7 +6555,7 @@ function renderHome() {
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <span class="pend-big-num tabular" style="color:${pendRevs.length ? (pendRevsOverdue ? 'var(--danger)' : 'var(--primary)') : 'var(--success)'};">${pendRevs.length}</span>
+            <span class="pend-big-num tabular" title="Revisões atrasadas" style="color:${pendRevsOverdue ? 'var(--danger)' : (pendRevsToday ? 'var(--primary)' : 'var(--success)')};">${pendRevsOverdue || pendRevsToday}</span>
             <i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i>
           </div>
         </div>
@@ -6299,13 +6611,31 @@ function toggleTask(i) {
   if (window.lucide) lucide.createIcons();
 }
 
-function togglePlanBlockDone(dayNum, slot) {
+function togglePlanBlockDone(dayNum, slot, part) {
   const days = getPlanDays();
   const d = days.find(x => x.dayNum === dayNum);
   if (!d) return;
   const todayISO = getTodayISO();
   const doneKey = slot === 'b1' ? 'b1Done' : 'b2Done';
   const doneAtKey = slot === 'b1' ? 'b1DoneAt' : 'b2DoneAt';
+  const partsKey = slot + 'Parts';
+  if (part != null) {
+    // Um assunto do bloco: o bloco só conta como concluído quando todos os assuntos dele estiverem feitos
+    const parts = splitPlanBlock(d[slot], d.qSubj);
+    const map = Object.assign({}, d[partsKey] || {});
+    if (d[doneKey] && !Object.keys(map).length) parts.forEach((_, i) => { map[i] = d[doneAtKey] || todayISO; });
+    const turningOn = !map[part];
+    if (turningOn) map[part] = todayISO; else delete map[part];
+    const allDone = parts.every((_, i) => map[i]);
+    const otherDone = slot === 'b1' ? d.b2Done : d.b1Done;
+    const patchP = { [partsKey]: map, [doneKey]: allDone, [doneAtKey]: allDone ? todayISO : null, done: allDone && otherDone };
+    if (allDone && otherDone && !d.date) patchP.date = todayISO;
+    updatePlanDay(dayNum, patchP);
+    if (window.lucide) lucide.createIcons();
+    const pTxt = (parts[part] || {}).text || d[slot];
+    showToast(turningOn ? `Concluído: ${pTxt}` : `Reaberto: ${pTxt}`);
+    return;
+  }
   const nextVal = !(slot === 'b1' ? d.b1Done : d.b2Done);
   const otherVal = slot === 'b1' ? d.b2Done : d.b1Done;
   const patch = {
@@ -6313,6 +6643,7 @@ function togglePlanBlockDone(dayNum, slot) {
     [doneAtKey]: nextVal ? todayISO : null,
     done: nextVal && otherVal
   };
+  if (!nextVal) patch[partsKey] = {};
   if (nextVal && otherVal && !d.date) patch.date = todayISO;
   updatePlanDay(dayNum, patch);
   if (window.lucide) lucide.createIcons();
@@ -7222,11 +7553,51 @@ function getTasksForPlanDay(dayNum, activeDayNum) {
   (state.todayTasks || []).forEach((t, idx) => {
     if (!t) return;
     const assigned = Number(t.dayNum) || activeDayNum;
+    // Tarefa sem dia fixo já concluída num dia anterior não fica pendurada no dia atual do plano
+    if (!t.dayNum && t.done && t.doneAt && t.doneAt !== getTodayISO()) return;
     if (assigned === dayNum) list.push({ t, idx });
   });
   return list;
 }
 
+/* Plano de estudos (Diária): cada assunto do bloco numa linha com o seu check, igual ao Plano de hoje */
+function renderPlanDayBlockRows(c, slot) {
+  const text = String(c[slot] || '').trim();
+  if (!text) return '';
+  const isDone = slot === 'b1' ? c.b1Done : c.b2Done;
+  const parts = splitPlanBlock(text, c.qSubj);
+  const pMap = c[slot + 'Parts'] || {};
+  const when = `Dia ${c.dayNum} · ${c.date ? fmtDateBR(c.date) : 'Data flexível'}`;
+  const chk = '<i data-lucide="check" style="width:13px;height:13px;"></i>';
+  return parts.map((p, i) => {
+    const multi = parts.length > 1;
+    const done = isDone || (multi && Boolean(pMap[i]));
+    const min = multi ? PLAN_PART_MAX_MIN : planBlockMinutes(text);
+    const act = multi ? `togglePlanBlockDone(${c.dayNum},'${slot}',${i})` : `togglePlanBlockDone(${c.dayNum},'${slot}')`;
+    const safe = String(p.text).replace(/['"\\]/g, '');
+    return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${c.isOverdue && !done ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
+      <button class="task-check ${done ? 'done' : ''}" onclick="${act}">${done ? chk : ''}</button>
+      <div style="flex:1;min-width:200px;"><div class="task-title ${done ? 'done' : ''}">${escHtml(p.subj)} · ${escHtml(p.text)}</div><div class="task-meta">${min} min · ${when}${c.isOverdue && !done ? ' · <strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>' : ''}</div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${c.dayNum},'${slot}')" title="Muda o bloco inteiro de dia">⇄ Mudar dia</button>
+        <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(p.subj)}','${safe}',${min},'plan_${c.dayNum}_${slot}${multi ? '_' + i : ''}')">▶ Iniciar</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function getConfiguredBlockMin() {
+  const daily = Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360);
+  return Math.max(25, Math.min(90, Math.round(daily / 6)));
+}
+/* Sugestões de prioridade adaptativa → traz o assunto para o Plano de hoje (sem duplicar) */
+function addPrioSuggestionToday(subj, topic, dayNum) {
+  state.todayTasks = state.todayTasks || [];
+  const today = getTodayISO();
+  if (state.todayTasks.some(t => t && !t.done && normTxt(t.topic) === normTxt(topic) && (t.date === today || !t.date))) { showToast('Esse assunto já está no Plano de hoje.'); return; }
+  state.todayTasks.push({ id: 'prio_' + Date.now(), subj, topic, min: Math.min(PLAN_PART_MAX_MIN, getConfiguredBlockMin()), done: false, dayNum, date: today });
+  saveState(); renderHome(); renderPlan();
+  showToast('Adicionada ao Plano de hoje!');
+}
 function renderPlan(){
   const box=document.getElementById('planContent');
   const days = getPlanDays();
@@ -7258,7 +7629,7 @@ function renderPlan(){
             <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-bottom:8px;text-transform:uppercase;letter-spacing:.03em;">Atrasados de dias anteriores (no Plano de hoje)</div>
             ${migratedItems.map(it => {
               const safeTop = String(it.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
-              const checkAct = it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}')` : `toggleTask(${it.customIdx})`;
+              const checkAct = planItemCheckAction(it);
               const editBtn = it.kind === 'plan'
                 ? `<button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${it.dayNum},'${it.slot}')">⇄ Mudar dia</button>`
                 : `<button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${it.customIdx})">✎ Editar / Mover</button>`;
@@ -7273,22 +7644,8 @@ function renderPlan(){
               </div>`;
             }).join('')}
           </div>` : ''}
-        <div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;">
-          <button class="task-check ${c.b1Done?'done':''}" onclick="togglePlanBlockDone(${c.dayNum},'b1')">${c.b1Done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
-          <div style="flex:1;min-width:200px;"><div class="task-title ${c.b1Done?'done':''}">Bloco 1 · ${c.b1}</div><div class="task-meta">Dia ${c.dayNum} · ${c.date?fmtDateBR(c.date):'Data flexível'}${c.isOverdue && !c.b1Done ? ' · <strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>' : ''}</div></div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${c.dayNum},'b1')">⇄ Mudar dia</button>
-            <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${inferBlockSubj(c.b1, c.qSubj)}','${String(c.b1).replace(/'/g,'')}',90)">▶ Iniciar</button>
-          </div>
-        </div>
-        <div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;">
-          <button class="task-check ${c.b2Done?'done':''}" onclick="togglePlanBlockDone(${c.dayNum},'b2')">${c.b2Done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
-          <div style="flex:1;min-width:200px;"><div class="task-title ${c.b2Done?'done':''}">Bloco 2 · ${c.b2}</div><div class="task-meta">Dia ${c.dayNum} · ${c.date?fmtDateBR(c.date):'Data flexível'}${c.isOverdue && !c.b2Done ? ' · <strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>' : ''}</div></div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${c.dayNum},'b2')">⇄ Mudar dia</button>
-            <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${inferBlockSubj(c.b2, c.qSubj)}','${String(c.b2).replace(/'/g,'')}',90)">▶ Iniciar</button>
-          </div>
-        </div>
+        ${renderPlanDayBlockRows(c, 'b1')}
+        ${renderPlanDayBlockRows(c, 'b2')}
         ${extraTasks.map(({ t, idx }) => {
           const isOv = Boolean(!t.done && ((t.date && t.date < todayISO) || (t.dayNum && Number(t.dayNum) < activeDayNum)));
           const safeTop = String(t.topic || '').replace(/'/g, '');
@@ -7316,11 +7673,7 @@ function renderPlan(){
             <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
               ${topPrios.map(p => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;padding:6px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border);">
                 <div><strong>${escHtml(p.subj)} · ${escHtml(p.topic)}</strong> <span class="badge warn" style="font-size:10px;">Índice ${p.score}</span><div style="font-size:11px;color:var(--text-muted);">Motivo: ${escHtml(p.reason)}</div></div>
-function getConfiguredBlockMin() {
-  const daily = Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360);
-  return Math.max(25, Math.min(90, Math.round(daily / 6)));
-}
-                <button class="btn btn-soft btn-sm" style="font-size:11px;padding:3px 9px;" onclick="state.todayTasks.push({id:'prio_'+Date.now(),subj:'${escHtml(p.subj)}',topic:'${escHtml(p.topic)}',min:getConfiguredBlockMin(),done:false,dayNum:${c.dayNum},date:getTodayISO()});saveState();renderHome();renderPlan();showToast('Adicionada ao Plano de hoje!');">+ Trazer para hoje</button>
+                <button class="btn btn-soft btn-sm" style="font-size:11px;padding:3px 9px;" onclick="addPrioSuggestionToday(this.dataset.subj, this.dataset.topic, ${c.dayNum})" data-subj="${escHtml(p.subj)}" data-topic="${escHtml(p.topic)}">+ Trazer para hoje</button>
               </div>`).join('')}
             </div>
           </details>`;
@@ -7603,7 +7956,7 @@ function renderMastery(){
 }
 
 
-const MAPA_EDITAL = [{"code": "P1", "title": "Interpretação de texto", "subj": "Português", "cargo": "AMBOS", "stars": 3, "base": "Ler o enunciado antes do texto; saber o que é pronome e conectivo.", "cai": ["Achar a ideia principal e o objetivo do texto", "Diferenciar o que o texto diz (informação explícita) do que dá para concluir (inferência)", "Reconhecer a quem se refere um pronome ou palavra que retoma outra (referência)", "Perceber o sentido dos conectivos no texto (oposição, causa, conclusão…)", "Pegadinha: alternativa que extrapola ('sempre', 'todos', 'nunca') ou contradiz o texto"], "banca": "\"De acordo com o texto\", \"infere-se\", ideia principal, a que termo o pronome se refere, sentido de expressão. A INDEPAC usa textos de notícia, crônica e tirinha. A alternativa errada extrapola (\"sempre\", \"todos\") ou contradiz o texto.", "pare": "Não precisa de teoria de gêneros literários nem de figuras de linguagem difíceis. Treine com questões: é mais prática que teoria.", "onde": "Apostila de Língua Portuguesa, cap. 1 e 16 O Que Cai E Até Onde Estudar"}, {"code": "P2", "title": "Revisão de texto (\"está correto?\")", "subj": "Português", "cargo": "AMBOS", "stars": 3, "base": "Saber ortografia, crase, concordância e regência básicas.", "cai": ["Checklist: ortografia, crase, concordância, regência, pontuação, porquês", "Ler devagar a palavra que parece estranha, sílaba por sílaba"], "banca": "Um trecho com um erro escondido (\"convalecente\", \"enxer\", \"adaptado com\") ou a pergunta \"está em conformidade com a norma?\". Procure nesta ordem: ortografia → crase → concordância → regência → pontuação.", "pare": "Não precisa de revisão de estilo. É caçar o erro de norma.", "onde": "Apostila de Língua Portuguesa, cap. 16"}, {"code": "P3", "title": "Significação das palavras", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Saber o que é sinônimo e antônimo.", "cai": ["Sinônimos e antônimos no contexto da frase", "Sentido próprio (denotativo) x figurado (conotativo)", "Substituir uma palavra do texto sem mudar o sentido", "Parônimos e homônimos comuns: descrição/discrição, eminente/iminente, ratificar/retificar, cessão/sessão/seção"], "banca": "Troca de palavra do texto por outra \"sem alterar o sentido\"; sentido figurado de expressão; parônimos.", "pare": "Basta a lista de parônimos mais cobrados (o item 12.1 do Manual de Redação tem uma boa).", "onde": "Apostila de Língua Portuguesa, cap. 2"}, {"code": "P4", "title": "Ortografia oficial (inclui hífen)", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Saber dividir sílabas.", "cai": ["Uso de X/CH, S/Z, SS/Ç e G/J nas palavras mais comuns", "Porque, por que, porquê, por quê", "Mal x mau, mas x mais, onde x aonde, a fim x afim", "Hífen do Acordo: prefixo terminado em vogal igual à primeira letra da palavra seguinte (micro-ondas, anti-inflamatório) e casos sem hífen (autoestima, antissocial)"], "banca": "Palavra escrita errada dentro do texto (\"escludente\", \"previlégio\") e uso dos porquês. Hífen aparece pouco, mas aparece.", "pare": "Não decore listas enormes de palavras. Foque nos porquês e nos pares que confundem.", "onde": "Apostila de Língua Portuguesa, cap. 3 (com hífen completo) O Que Cai E Até Onde Estudar"}, {"code": "P5", "title": "Acentuação gráfica", "subj": "Português", "cargo": "AMBOS", "stars": 1, "base": "Sílaba tônica (oxítona, paroxítona, proparoxítona).", "cai": ["Regras de oxítonas, paroxítonas e proparoxítonas", "Acento diferencial que ficou: pôr/por, pôde/pode, têm/tem, vêm/vem", "O que o Acordo tirou: ideia, heroico (ditongo aberto em paroxítona), voo, leem, para (verbo)", "Hiatos com i e u tônicos: saúde, país, baú"], "banca": "Quase sempre dentro da revisão de texto: palavra sem acento ou com acento que caiu (ideia, voo, heroico).", "pare": "Isso basta. Não precisa da história do Acordo nem de exceções raras.", "onde": "Apostila de Língua Portuguesa, cap. 4"}, {"code": "P6", "title": "Pontuação", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Achar sujeito, verbo e complemento.", "cai": ["Vírgula NÃO separa sujeito do verbo nem verbo do complemento", "Vírgula obrigatória: vocativo, aposto explicativo, adjunto adverbial deslocado (longo), orações intercaladas", "Oração adjetiva explicativa (com vírgula) x restritiva (sem vírgula): muda o sentido", "Ponto e vírgula, dois-pontos e travessão: usos básicos"], "banca": "\"A vírgula está correta?\", trecho reescrito com outra pontuação, oração explicativa x restritiva.", "pare": "Foque na vírgula. É o que mais cai e o que mais derruba.", "onde": "Apostila de Língua Portuguesa, cap. 6"}, {"code": "P7", "title": "Substantivo, adjetivo e numeral (inclui plural)", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Saber as 10 classes de palavras.", "cai": ["Reconhecer substantivo, adjetivo e numeral na frase", "Substantivação (o 'não', o andar) e adjetivo virando advérbio (falou alto)", "Flexão de gênero e número dos casos comuns (cidadãos, guardiães; os/as gerentes)", "Adjetivos compostos: só o último varia (sociopolíticos, verde-claros)"], "banca": "\"Pertence à mesma classe que o destaque\", plural de palavra composta e de cores.", "pare": "Não vá fundo em grau aumentativo/diminutivo nem em coletivos raros.", "onde": "Apostila de Língua Portuguesa, cap. 5 e 7 O Que Cai E Até Onde Estudar"}, {"code": "P8", "title": "Pronomes", "subj": "Português", "cargo": "AMBOS", "stars": 3, "base": "Objeto direto x indireto (para o/lhe).", "cai": ["Tipos: pessoais (reto, oblíquo, tratamento), possessivos, demonstrativos, relativos, indefinidos, interrogativos", "Oblíquos átonos: o/a (objeto direto) x lhe (objeto indireto)", "Demonstrativos: este (perto de quem fala / o que vem), esse (o que já foi dito), aquele (longe)", "Relativos: que, quem, o qual, cujo (cujo não aceita artigo depois: cujo o = errado), onde (só para lugar)"], "banca": "Referência (\"o pronome retoma…\"), que/se com funções diferentes, cujo, onde, este/esse.", "pare": "Saber classificar e usar é suficiente. Colocação pronominal está no p15.", "onde": "Apostila de Língua Portuguesa, cap. 7 e 15"}, {"code": "P9", "title": "Verbos", "subj": "Português", "cargo": "AMBOS", "stars": 3, "base": "Conjugar no presente e no passado; saber o que é tempo e modo.", "cai": ["Tempos e modos do indicativo e do subjuntivo (presente, pretérito, futuro)", "Verbos irregulares que caem: pôr, ver, vir, ter, haver, intervir, requerer, reaver", "Haver no sentido de existir é impessoal: 'Havia muitos candidatos' (nunca 'haviam')", "Vozes ativa e passiva (analítica com ser + particípio; sintética com se)"], "banca": "Lacunas com verbo irregular: mantiveram, se eu o vir, repuseram, interpusesse, interviesse; \"no mesmo tempo e modo\"; voz passiva.", "pare": "Não precisa decorar todas as conjugações. Foque no futuro do subjuntivo (quando eu vir, se ele puser) e nos impessoais.", "onde": "Apostila de Língua Portuguesa, cap. 8 O Que Cai E Até Onde Estudar"}, {"code": "P10", "title": "Advérbio, preposição e conjunção", "subj": "Português", "cargo": "AMBOS", "stars": 3, "base": "Saber o que é oração e conectivo.", "cai": ["Advérbios: tempo, lugar, modo, intensidade, negação, dúvida", "Preposições e o sentido que dão (de = posse/origem/matéria, por = causa/meio…)", "Conjunções coordenadas: aditiva, adversativa (mas, porém), alternativa, conclusiva (logo, portanto), explicativa (pois antes do verbo)", "Subordinadas adverbiais: causal (porque, já que), concessiva (embora, ainda que), condicional (se, caso), consecutiva (tão… que), final (para que), temporal, conformativa, proporcional", "Trocar um conectivo por outro de mesmo sentido sem mudar o texto (isso cai MUITO)"], "banca": "\"O termo em destaque imprime ideia de…\" (causa, concessão, conclusão); trocar um conectivo por outro mantendo o sentido; oração reduzida.", "pare": "Saber o sentido do conectivo vale mais do que o nome da oração. Seu resumão em PDF já cobre tudo.", "onde": "Apostila de Língua Portuguesa, cap. 10"}, {"code": "P11", "title": "Concordância verbal", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Achar o sujeito (mesmo depois do verbo).", "cai": ["Sujeito composto antes do verbo: plural; depois do verbo: plural ou concorda com o mais próximo", "Verbo haver (existir) e fazer (tempo) são impessoais: 'Faz dois anos'", "Voz passiva sintética: 'Vendem-se casas' (o verbo concorda com 'casas')", "Índice de indeterminação: 'Precisa-se de funcionários' (singular)", "Expressões partitivas (a maioria dos alunos fez/fizeram) e porcentagem", "Um dos que (fez/fizeram) e verbo ser (concorda com a pessoa ou o plural)"], "banca": "Frase com erro de concordância; sujeito posposto; haver/fazer impessoais; \"a maioria dos\"; voz passiva com se.", "pare": "Treine os casos especiais com questões; não precisa de exceções raras de gramática normativa.", "onde": "Apostila de Língua Portuguesa, cap. 11 O Que Cai E Até Onde Estudar"}, {"code": "P12", "title": "Concordância nominal", "subj": "Português", "cargo": "AMBOS", "stars": 1, "base": "Saber o que é adjetivo e substantivo.", "cai": ["Adjetivo depois de dois substantivos: plural ou concorda com o mais próximo", "Anexo, incluso, mesmo, próprio, obrigado, quite: concordam com o substantivo", "Menos e alerta não variam; meio e bastante variam como adjetivo e não variam como advérbio", "É proibido entrada / É proibida a entrada (com artigo, varia)"], "banca": "Anexo, mesmo, meio, bastante, obrigado, é proibido/é proibida a.", "pare": "Isso cobre quase tudo o que cai em nível médio.", "onde": "Apostila de Língua Portuguesa, cap. 12"}, {"code": "P13", "title": "Regência verbal e nominal", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Objeto direto x indireto; preposições.", "cai": ["Verbos que mudam de sentido: assistir (ver = assistir a), aspirar (desejar = aspirar a), visar (ter como objetivo = visar a)", "Obedecer e desobedecer a; preferir uma coisa a outra (nunca 'do que')", "Chegar e ir a algum lugar (não 'em')", "Implicar (acarretar) é transitivo direto; esquecer/lembrar com e sem pronome (esquecer algo / esquecer-se de algo)", "Pronome relativo com preposição exigida pelo verbo: 'o cargo a que aspiro'", "Nomes que pedem preposição: apto a/para, favorável a, residente em, devoto a/de", "Regência de substantivos acompanha o verbo (obediência à lei, assistência ao filme)", "Crase por regência nominal: 'favorável à proposta'"], "banca": "Verbo com a preposição errada (\"assistir o jogo\", \"preferir mais… do que\"); lacunas de preposição.", "pare": "A lista do item 11.8.1 do Manual de Redação já cobre os verbos mais cobrados. Tópico pequeno: estude junto com regência verbal e crase.", "onde": "Apostila de Língua Portuguesa, cap. 13 O Que Cai E Até Onde Estudar"}, {"code": "P14", "title": "Crase", "subj": "Português", "cargo": "AMBOS", "stars": 2, "base": "Regência (quem pede \"a\") + artigo feminino.", "cai": ["Crase = preposição a + artigo a: só antes de palavra feminina que aceita artigo", "Proibida antes de masculino, verbo, pronomes pessoais/de tratamento (exceto senhora, senhorita, dona), 'a' no singular antes de plural", "Locuções femininas: às vezes, à medida que, à noite, à vista", "Facultativa: antes de nome próprio feminino, de possessivo feminino e depois de 'até'", "Hora exata (às 14h) e 'à moda de' (bife à milanesa)"], "banca": "\"O acento grave está correto em…\"; crase antes de palavra masculina, verbo ou pronome (proibido).", "pare": "Com essas regras você acerta quase todas. Teste do 'ao': troque por masculino; se virar 'ao', tem crase.", "onde": "Apostila de Língua Portuguesa, cap. 14"}, {"code": "P15", "title": "Colocação pronominal", "subj": "Português", "cargo": "AMBOS", "stars": 1, "base": "Saber o que é pronome oblíquo átono (me, te, se, o, lhe).", "cai": ["Próclise obrigatória: palavras negativas, advérbios, pronomes relativos e indefinidos, conjunções subordinativas atraem o pronome", "Ênclise: início de frase e depois de vírgula/pausa ('Disseram-me', nunca 'Me disseram' no padrão formal)", "Mesóclise: futuro do presente e do pretérito sem palavra atrativa (far-se-á, dir-lhe-ia)", "Locuções verbais: pronome depois do infinitivo/gerúndio ou entre os verbos com hífen"], "banca": "Próclise com palavra atrativa (não, que, advérbio); frase começando com pronome (errado).", "pare": "Não precisa decorar exceções raras: foque nos atrativos e no 'não começar frase com pronome oblíquo'.", "onde": "Apostila de Língua Portuguesa, cap. 15 O Que Cai E Até Onde Estudar"}, {"code": "M1", "title": "Números inteiros e racionais: operações e propriedades", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Tabuada, sinais e frações (quadro acima).", "cai": ["Operações com inteiros e regras de sinal", "Frações: somar, multiplicar, dividir e simplificar", "Decimais e transformação fração ↔ decimal ↔ porcentagem", "Ordem das operações e expressões numéricas", "MMC e MDC em problemas (encontros, divisão em partes iguais)"], "banca": "Conta com frações e decimais dentro de um problema; dízima; comparar frações; propriedades (comutativa, distributiva).", "pare": "Treino diário resolve. Não precisa de teoria de conjuntos numéricos além do básico.", "onde": "Apostila de Matemática, cap. 1 a 7 O Que Cai E Até Onde Estudar"}, {"code": "M2", "title": "Grandezas proporcionais e divisão proporcional", "subj": "Matemática", "cargo": "AMBOS", "stars": 3, "base": "Frações e razão.", "cai": ["Razão e proporção (a/b = c/d, produto dos meios = produto dos extremos)", "Grandezas diretamente e inversamente proporcionais (reconhecer qual é qual)", "Divisão em partes proporcionais (ex.: dividir lucro proporcional ao investimento)"], "banca": "Dividir um valor em partes proporcionais (direta ou inversa), muitas vezes seguida de porcentagem.", "pare": "Isso basta; a aplicação vem nas regras de três.", "onde": "Apostila de Matemática, cap. 8"}, {"code": "M3", "title": "Regra de três simples", "subj": "Matemática", "cargo": "AMBOS", "stars": 3, "base": "Multiplicação cruzada; direta x inversa.", "cai": ["Montar a tabela das duas grandezas", "Identificar se é direta ou inversa (setas)", "Resolver com multiplicação cruzada (direta) ou em linha (inversa)"], "banca": "Velocidade e tempo, produção, consumo, receita. Inversa: mais trabalhadores, menos dias.", "pare": "Treine 5 a 10 problemas variados; é pura prática.", "onde": "Apostila de Matemática, cap. 9"}, {"code": "M4", "title": "Regra de três composta", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Regra de três simples bem treinada.", "cai": ["Montar a tabela com 3 ou mais grandezas", "Comparar cada grandeza com a da incógnita (direta ou inversa)", "Problemas de operários, dias, horas e produção"], "banca": "3 grandezas (operários, dias, horas, produção). A INDEPAC cobra pouco, mas cobra.", "pare": "Não precisa de métodos alternativos: um jeito bem treinado basta.", "onde": "Apostila de Matemática, cap. 9 O Que Cai E Até Onde Estudar"}, {"code": "M5", "title": "Porcentagem", "subj": "Matemática", "cargo": "AMBOS", "stars": 3, "base": "Decimais e fração.", "cai": ["Calcular x% de um valor e descobrir que % um valor é do outro", "Aumentos e descontos com fator (×1,2 / ×0,8)", "Aumentos e descontos sucessivos (não se somam!)", "Achar o valor inicial a partir do final (ex.: depois de 20% de desconto ficou R$ 80)"], "banca": "Aumento e desconto (× 1,06, × 0,85), descontos sucessivos, \"qual era o preço antes\" (porcentagem reversa), % de um total.", "pare": "É o tópico de matemática que mais cai: vale treino diário.", "onde": "Apostila de Matemática, cap. 10"}, {"code": "M6", "title": "Juros simples", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Porcentagem e conversão de tempo (meses x anos).", "cai": ["J = C · i · t e M = C + J", "Taxa e tempo na mesma unidade (mês com mês, ano com ano)", "Achar capital, taxa ou tempo a partir dos outros dados"], "banca": "J = C × i × t; achar o tempo ou a taxa; montante.", "pare": "Fórmula + conversão de unidade. Só isso.", "onde": "Apostila de Matemática, cap. 11"}, {"code": "M7", "title": "Juros compostos", "subj": "Matemática", "cargo": "AMBOS", "stars": 1, "base": "Potência e porcentagem.", "cai": ["M = C · (1 + i)^t", "Diferença entre simples e composto (juros sobre juros)", "Usar tabela de potências quando a prova der (1,1² = 1,21; 1,1³ = 1,331)"], "banca": "M = C × (1 + i)t com 2 ou 3 períodos, ou com o valor de (1,1)t dado no enunciado.", "pare": "Não precisa de logaritmo nem de taxa equivalente difícil: nível médio dá a tabela.", "onde": "Apostila de Matemática, cap. 11 O Que Cai E Até Onde Estudar"}, {"code": "M8", "title": "Unidades de medida", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Multiplicar e dividir por 10, 100, 1.000.", "cai": ["Conversões de comprimento, massa e capacidade (km, m, cm; kg, g; L, mL)", "Área (m², cm², hectare = 10.000 m²) e volume (m³ = 1.000 L; dm³ = 1 L)", "Tempo: horas, minutos e segundos (1,5 h = 1h30)"], "banca": "Escadinha km…mm, m² e m³, litro, hectare, horas e minutos. Vem junto com volume e área.", "pare": "Saber a escadinha de conversão e o 1 dm³ = 1 L já resolve quase tudo.", "onde": "Apostila de Matemática, cap. 12"}, {"code": "M9", "title": "Equação do 1º grau (e sistema simples)", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Isolar o x; frações.", "cai": ["Isolar o x (operações inversas)", "Equações com frações (MMC)", "Montar a equação a partir do texto do problema"], "banca": "Montar a equação a partir do texto (\"o dobro de\", \"a terça parte\"); sistema de 2 equações (idades, quantidades).", "pare": "Sistemas simples de 2 equações podem aparecer; equação do 2º grau não está no edital.", "onde": "Apostila de Matemática, cap. 13"}, {"code": "M10", "title": "Situações-problema", "subj": "Matemática", "cargo": "AMBOS", "stars": 3, "base": "Todos os itens acima.", "cai": ["Ler o problema e separar os dados", "Escolher a ferramenta (regra de três, porcentagem, equação)", "Conferir se a resposta faz sentido"], "banca": "Qualquer assunto em forma de história. O segredo é reconhecer o tipo pela palavra-gatilho.", "pare": "Aqui não tem teoria nova: é a soma de tudo de matemática.", "onde": "Apostila de Matemática, Parte 1 e cap. 18 O Que Cai E Até Onde Estudar"}, {"code": "M11", "title": "Geometria: área (e perímetro)", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Unidades ao quadrado (m²).", "cai": ["Áreas: quadrado, retângulo, triângulo (b·h/2), trapézio, paralelogramo e círculo (π·r²)", "Perímetro x área (não confundir)", "Figuras compostas (somar ou subtrair partes)", "Aplicação: piso, pintura, terreno, planta baixa"], "banca": "Área de retângulo, triângulo, círculo; piso, pintura, terreno; perímetro de cerca.", "pare": "Fórmulas das figuras planas básicas. Não precisa de geometria analítica.", "onde": "Apostila de Matemática, cap. 14"}, {"code": "M12", "title": "Geometria: volume", "subj": "Matemática", "cargo": "AMBOS", "stars": 3, "base": "Área da base; 1 dm³ = 1 L; 1 m³ = 1.000 L.", "cai": ["Volume do cubo e do paralelepípedo (c · l · a)", "Volume do cilindro (π·r²·h)", "Converter volume em litros (1 m³ = 1.000 L)", "Aplicação: caixa d'água, reservatório, concreto"], "banca": "Caixa-d'água, piscina, reservatório; volume em litros e depois tempo de encher/esvaziar (vazão).", "pare": "Cone e esfera quase não caem no nível médio; se sobrar tempo, só a fórmula.", "onde": "Apostila de Matemática, cap. 15"}, {"code": "M13", "title": "Tabelas e gráficos (média, moda, mediana)", "subj": "Matemática", "cargo": "AMBOS", "stars": 1, "base": "Porcentagem e ordem crescente.", "cai": ["Ler tabela de dupla entrada e gráficos de barras, linhas e pizza", "Calcular totais, diferenças e variação percentual a partir do gráfico", "Média aritmética simples e ponderada; moda e mediana"], "banca": "Ler o gráfico, somar, tirar média, comparar períodos.", "pare": "Estatística além de média, moda e mediana não costuma cair.", "onde": "Apostila de Matemática, cap. 16 O Que Cai E Até Onde Estudar"}, {"code": "M14", "title": "Raciocínio lógico", "subj": "Matemática", "cargo": "AMBOS", "stars": 2, "base": "Atenção à leitura.", "cai": ["Proposições, conectivos (e, ou, se…então) e tabela-verdade básica", "Negação: de 'todos' é 'algum não'; de 'e' vira 'ou' (De Morgan)", "Equivalência do se…então (contrapositiva: se não B, então não A)", "Sequências numéricas e de letras", "Problemas de lógica com tabelas (quem é quem)"], "banca": "Sequências, negação de frases, verdades e mentiras simples, calendário e relógio.", "pare": "Não precisa de lógica de argumentação avançada nem de diagramas complexos.", "onde": "Apostila de Matemática, cap. 17 O Que Cai E Até Onde Estudar"}, {"code": "E1", "title": "Princípios da administração pública", "subj": "Específicos", "cargo": "AMBOS", "stars": 3, "base": "Saber o que é Administração Pública (o Estado prestando serviço).", "cai": ["LIMPE: legalidade, impessoalidade, moralidade, publicidade e eficiência (CF, art. 37)", "Princípios implícitos: supremacia e indisponibilidade do interesse público, razoabilidade, proporcionalidade, autotutela, continuidade", "Legalidade para o servidor: só pode fazer o que a lei permite", "Concurso, estabilidade (3 anos) e acumulação de cargos (CF, arts. 37 e 41)"], "banca": "LIMPE (legalidade, impessoalidade, moralidade, publicidade, eficiência) e os implícitos (supremacia e indisponibilidade do interesse público, autotutela, continuidade). Caso prático: \"o agente se promoveu com obra pública fere…\". Também eficiência x eficácia x efetividade.", "pare": "O art. 37 da CF cobre o que cai. Não precisa de doutrina profunda.", "onde": "Apostila Administração Pública O Que Cai E Até Onde Estudar"}, {"code": "E2", "title": "Administração direta e indireta; organização administrativa", "subj": "Específicos", "cargo": "AMBOS", "stars": 3, "base": "Diferença entre órgão (sem personalidade) e entidade (com personalidade).", "cai": ["Administração direta (União, estados, municípios e seus órgãos) x indireta", "Indireta: autarquia, fundação pública, empresa pública e sociedade de economia mista (diferenças básicas)", "Desconcentração (cria órgão, mesma pessoa) x descentralização (cria outra pessoa)", "Hierarquia x vinculação (supervisão ministerial)"], "banca": "Autarquia, fundação, empresa pública, sociedade de economia mista (criação por lei ou autorização, capital, regime); desconcentração x descentralização (questão INDEPAC real); tutela x hierarquia.", "pare": "Não precisa de consórcios públicos, agências reguladoras em detalhe nem de terceiro setor.", "onde": "Apostila Administração Pública"}, {"code": "E3", "title": "Licitações e contratos (Lei 14.133/2021)", "subj": "Específicos", "cargo": "AMBOS", "stars": 3, "base": "Princípios da administração; o que é licitar.", "cai": ["Princípios e agentes (agente de contratação, pregoeiro, comissão)", "Modalidades: pregão, concorrência, concurso, leilão e diálogo competitivo (tomada de preços e convite acabaram)", "Fases: preparatória, divulgação, propostas, julgamento, habilitação, recursos, homologação", "Contratação direta: dispensa x inexigibilidade (exemplos)", "Contratos: duração, alterações, fiscal do contrato e sanções", "Fases da compra pública (pedido, estimativa de preços, licitação ou contratação direta)", "Ata de registro de preços (noções)", "Fiscal e gestor do contrato: papéis", "Recebimento provisório e definitivo"], "banca": "Modalidades (pregão, concorrência, concurso, leilão, diálogo competitivo), critérios de julgamento, dispensa x inexigibilidade, valores de 2026, fases, agente de contratação, fiscal e gestor do contrato, prazos e sanções.", "pare": "No ADM basta o essencial (noções); no SUP vá até fiscalização e sanções. Não precisa da habilitação detalhada, garantias nem regras de pagamento.", "onde": "Apostila Licitações e Contratos + 00 - COLA DOS NÚMEROS O Que Cai E Até Onde Estudar"}, {"code": "E4", "title": "Gestão de documentos, protocolo e arquivo", "subj": "Específicos", "cargo": "AMBOS", "stars": 3, "base": "Saber o ciclo do documento: nasce, tramita, é guardado ou eliminado.", "cai": ["Protocolo: recebimento, registro, distribuição, tramitação e expedição", "Classificação (plano de classificação) e arquivamento", "Teoria das três idades: corrente, intermediário e permanente; tabela de temporalidade", "Métodos de arquivamento: alfabético, numérico, geográfico, por assunto", "Lei 8.159/1991 (arts. 1º, 2º, 3º e 8º) e noções de documento digital"], "banca": "Arquivo corrente, intermediário e permanente; tabela de temporalidade e plano de classificação; protocolo (recebe, registra, distribui, controla, expede); métodos de arquivamento (alfabético, numérico, por assunto); princípios da proveniência e da organicidade; digital e digitalização.", "pare": "Não precisa de normas arquivísticas técnicas (Conarq) em detalhe.", "onde": "Apostila Gestão de Documentos, Arquivo e Protocolo"}, {"code": "E5", "title": "Materiais, almoxarifado e patrimônio", "subj": "Específicos", "cargo": "AMBOS", "stars": 3, "base": "Porcentagem e média (para giro, cobertura e estoque de segurança).", "cai": ["Material de consumo x permanente (Portaria 448 e os 5 critérios)", "Recebimento, armazenagem, distribuição e inventário", "Classificação dos bens inservíveis: ocioso, recuperável, antieconômico, irrecuperável", "Tombamento, baixa e responsabilidade pelo bem", "Curva ABC e estoque mínimo (noções)"], "banca": "Classificação ABC e XYZ, estoque mínimo/máximo/de segurança, ponto de pedido, PEPS/UEPS/custo médio, recebimento e inventário, bens patrimoniais e tombamento.", "pare": "O treino 'Bens e patrimônio' da lei seca cobre as definições cobradas.", "onde": "Apostila Materiais, Almoxarifado, Patrimônio e Logística + Visual Materiais e Estoque (contas) O Que Cai E Até Onde Estudar"}, {"code": "E6", "title": "Redação oficial e comunicação administrativa", "subj": "Específicos", "cargo": "AMBOS", "stars": 2, "base": "Português de norma culta; saber o que é ofício.", "cai": ["Atributos: clareza, precisão, objetividade, concisão, coesão, impessoalidade, formalidade e norma padrão", "Pronomes de tratamento, endereçamento e vocativo (Excelentíssimo só para chefes de Poder; Digníssimo e Ilustríssimo abolidos)", "Padrão ofício: identificação, data, endereçamento, assunto, texto, fecho (Respeitosamente/Atenciosamente), signatário", "Exposição de motivos, mensagem e e-mail", "Redação técnica: relatório, ata, parecer (estrutura básica)", "Ofício e memorando (hoje tudo é ofício no padrão ofício)", "Ata: registro fiel e sem rasuras; sem parágrafos; 'digo' para corrigir", "Declaração, certidão (copia o que consta em registro) e atestado (afirma um fato)", "Relatório: introdução, desenvolvimento e conclusão"], "banca": "Manual de Redação da Presidência (3ª ed.): padrão ofício, atributos (clareza, concisão, impessoalidade, formalidade), pronomes de tratamento e vocativos, fechos (Atenciosamente / Respeitosamente), como escrever o assunto (questão INDEPAC real).", "pare": "Itens 1 a 6 do Manual (Parte I, capítulos I e II). A Parte II (atos normativos e processo legislativo) quase não cai para esse cargo.", "onde": "Apostila Redação Oficial e Comunicação Administrativa"}, {"code": "E7", "title": "LGPD (Lei 13.709/2018)", "subj": "Específicos", "cargo": "AMBOS", "stars": 2, "base": "Saber o que é dado pessoal.", "cai": ["Conceitos (art. 5º): dado pessoal, sensível, anonimizado, titular, controlador, operador, encarregado, tratamento", "Princípios (art. 6º) e bases legais (art. 7º, consentimento e outras)", "Direitos do titular (art. 18)", "Tratamento pelo poder público (arts. 23 a 30, noções)", "ANPD (agora Agência Nacional de Proteção de Dados) e sanções (art. 52)"], "banca": "Definições (dado pessoal, sensível, anonimizado, titular, controlador, operador, encarregado), bases legais, direitos do titular, ANPD, incidente de segurança.", "pare": "Os artigos de definições, bases legais e direitos bastam. A mudança de 2026 (ANPD virou agência) pode cair como pegadinha.", "onde": "Apostila LGPD O Que Cai E Até Onde Estudar"}, {"code": "E8", "title": "Ética no serviço público", "subj": "Específicos", "cargo": "AMBOS", "stars": 2, "base": "Princípios da administração.", "cai": ["Código de Ética (Decreto 1.171): regras deontológicas, deveres (XIV) e vedações (XV)", "Comissão de Ética e a pena de censura", "Quem é considerado servidor para fins éticos (item XXIV)", "Deveres e proibições da Lei 8.112 (arts. 116 e 117), noções", "Improbidade (noções): enriquecimento ilícito, dano ao erário e atentado aos princípios"], "banca": "Decreto 1.171/1994 (deveres e vedações), conflito de interesses; a INDEPAC usa \"analise as proposições I, II, III\".", "pare": "O Decreto 1.171 é o principal. Lei de improbidade só o básico.", "onde": "Apostila Ética no Serviço Público"}, {"code": "E9", "title": "Relações interpessoais e comunicação", "subj": "Específicos", "cargo": "AMBOS", "stars": 1, "base": "Bom senso de convivência no trabalho.", "cai": ["Comunicação: emissor, receptor, mensagem, canal, ruído e feedback", "Comunicação verbal e não verbal; escuta ativa", "Trabalho em equipe, cooperação e gestão de conflitos", "Postura profissional, empatia e cordialidade"], "banca": "Elementos da comunicação (emissor, ruído, feedback), conflitos e como resolver (diálogo), empatia, trabalho em equipe.", "pare": "Tópico de bom senso: leia um resumo e faça questões. Não precisa de teorias de psicologia.", "onde": "Apostila Comunicação e Relações Interpessoais"}, {"code": "E10", "title": "Informática: Windows 10/11", "subj": "Informática", "cargo": "AMBOS", "stars": 2, "base": "Usar o Windows no dia a dia.", "cai": ["Área de trabalho, barra de tarefas, menu Iniciar e Explorador de Arquivos", "Copiar (Ctrl+C), recortar (Ctrl+X), colar (Ctrl+V), desfazer (Ctrl+Z)", "Mover x copiar arrastando (mesma unidade move; outra unidade copia; Ctrl/Shift mudam)", "Lixeira, atalhos (.lnk), extensões de arquivo", "Atalhos do Windows: Win+E, Win+D, Win+L, Alt+Tab, Ctrl+Shift+Esc", "Configurações e Painel de Controle (noções)"], "banca": "Explorador de Arquivos, área de transferência (Ctrl+C/X/V), atalhos (Win+E, Win+D, Alt+Tab, Win+L), lixeira, extensões de arquivo, várias áreas de trabalho, organizar ícones.", "pare": "Não precisa de PowerShell, registro nem administração de rede.", "onde": "Apostilas de Informática (Windows) O Que Cai E Até Onde Estudar"}, {"code": "E11", "title": "Informática: Word", "subj": "Informática", "cargo": "AMBOS", "stars": 2, "base": "Ter usado o Word.", "cai": ["Formatação de fonte e parágrafo (alinhamento, recuo, espaçamento)", "Cabeçalho e rodapé, numeração de páginas, quebras de página e de seção", "Tabelas, imagens e caixas de texto", "Mala direta, envelopes e etiquetas (passos)", "Atalhos: Ctrl+N (negrito), Ctrl+I, Ctrl+S (sublinhado), Ctrl+B (salvar), Ctrl+P (imprimir)"], "banca": "Guias e onde fica cada recurso, quebras de página e de seção, cabeçalho e rodapé, campos (número de página), tabelas, mala direta, atalhos em português (Ctrl+N negrito, Ctrl+S sublinhado).", "pare": "Atenção: atalhos do Word em português são diferentes do inglês. Não precisa de macros no Word.", "onde": "Apostilas de Informática (Word)"}, {"code": "E12", "title": "Informática: Excel", "subj": "Informática", "cargo": "AMBOS", "stars": 3, "base": "Referência de célula (A1) e operadores.", "cai": ["Referências relativa, absoluta ($A$1) e mista", "Funções: SOMA, MÉDIA, MÁXIMO, MÍNIMO, SE, CONT.SE, CONT.VALORES, PROCV, HOJE", "Gráficos, classificação, filtros e validação de dados", "Formatação condicional e de número", "Impressão, quebras de página; macros (o que são) e dados externos (noções)"], "banca": "Resultado de fórmula: SOMA, MÉDIA, SE, CONT.SE, SOMASE, PROCV, MÁXIMO/MÍNIMO; referência relativa x absoluta ($A$1); filtro, classificação, validação, gráficos, Layout de Página.", "pare": "Treine o resultado de fórmulas (ex.: o que dá =SE(A1>5;\"ok\";\"não\")). Não precisa de VBA.", "onde": "Apostilas de Informática (Excel) O Que Cai E Até Onde Estudar"}, {"code": "E13", "title": "Informática: e-mail e internet", "subj": "Informática", "cargo": "AMBOS", "stars": 2, "base": "Usar navegador e e-mail.", "cai": ["Para, Cc e Cco (cópia oculta)", "Responder, responder a todos e encaminhar (o que acontece com anexos)", "Pastas, regras, filtros e lixo eletrônico", "Contatos e grupos; protocolos (SMTP envia, POP/IMAP recebe)", "URL, domínio, HTTP x HTTPS, links e downloads", "Navegação anônima, histórico, cookies e favoritos", "Atalhos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+D, F5, Ctrl+P", "Busca avançada (aspas, sinal de menos, site:)", "Vírus e golpes na internet (phishing), noções de segurança"], "banca": "Responder x responder a todos x encaminhar, CC e CCO, anexos, pastas; atalhos de navegador (Ctrl+T, Ctrl+Shift+T, Ctrl+H, Ctrl+D), URL, https, vírus, phishing, downloads.", "pare": "Nível de uso. Não precisa de configuração de servidor. Vale para Chrome, Edge e Firefox: os atalhos são praticamente iguais.", "onde": "Apostilas de Informática (e-mail e internet)"}, {"code": "E14", "title": "Atendimento ao público (presencial, telefônico, eletrônico)", "subj": "Específicos", "cargo": "SÓ ADM", "stars": 2, "base": "Bom senso de atendimento.", "cai": ["Atendimento presencial, telefônico e eletrônico: postura, linguagem, sigilo", "Lei 13.460: diretrizes do atendimento (art. 5º), direitos e deveres do usuário", "Carta de Serviços, manifestações, ouvidoria (30 dias, prorrogável uma vez) e conselhos de usuários", "Atendimento prioritário (idosos, gestantes, pessoas com deficiência…)"], "banca": "Qualidade no atendimento, postura ao telefone, atendimento eletrônico, Lei 13.460/2017 (direitos do usuário, ouvidoria, carta de serviços).", "pare": "A Lei 13.460 nos pontos principais. O resto é bom senso de atendimento.", "onde": "Apostila Atendimento ao Público O Que Cai E Até Onde Estudar"}, {"code": "E15", "title": "Gestão de processos administrativos", "subj": "Específicos", "cargo": "SÓ ADM", "stars": 2, "base": "Saber o que é processo (entrada → atividades → saída).", "cai": ["Etapas de um processo: abertura, autuação, numeração de folhas, tramitação, juntada, arquivamento", "Processo eletrônico (SEI): noções", "Lei 9.784/1999 (noções): princípios, prazos gerais, direitos do administrado"], "banca": "Mapeamento, fluxograma e seus símbolos, raias, cadeia de valor, PDCA, indicadores (eficiência, eficácia, produtividade), noções de processo administrativo.", "pare": "Noções gerais; não precisa decorar a Lei 9.784 inteira.", "onde": "Apostila Gestão de Processos"}, {"code": "E16", "title": "Agendas, reuniões e eventos", "subj": "Específicos", "cargo": "SÓ ADM", "stars": 1, "base": "Organização pessoal.", "cai": ["Agenda: prioridades, confirmação e remarcação", "Reunião: convocação, pauta, ata e encaminhamentos", "Eventos: etapas (planejamento, execução e avaliação) e cerimonial básico"], "banca": "Prioridades na agenda, pauta e ata, etapas de um evento, cerimonial e ordem de precedência (noções).", "pare": "Tópico de organização: um resumo e questões bastam.", "onde": "Apostila Agendas, Reuniões e Eventos"}, {"code": "E17", "title": "Administração financeira e orçamentária (AFO)", "subj": "Específicos", "cargo": "SÓ ADM", "stars": 2, "base": "Saber o que é receita e despesa.", "cai": ["Orçamento: PPA, LDO e LOA (o que é cada um)", "Princípios orçamentários: anualidade, unidade, universalidade, exclusividade", "Etapas da despesa: empenho, liquidação e pagamento", "Receita corrente x de capital; despesa corrente x de capital", "Restos a pagar (noções)"], "banca": "PPA, LDO e LOA (quem faz, prazo, o que contém); princípios orçamentários; estágios da despesa (empenho, liquidação, pagamento); créditos adicionais; a INDEPAC copia a CF (arts. 165 e 167) em I, II, III.", "pare": "Lei 4.320 só nas definições. Não precisa de contabilidade pública aprofundada.", "onde": "Apostila Orçamento Público (AFO) + Visual Orçamento O Que Cai E Até Onde Estudar"}, {"code": "E18", "title": "Segurança da informação", "subj": "Específicos", "cargo": "SÓ ADM", "stars": 1, "base": "Usar internet com cuidado.", "cai": ["Pilares: confidencialidade, integridade e disponibilidade (+ autenticidade)", "Ameaças: vírus, worm, trojan, ransomware, phishing, spyware", "Proteções: antivírus, firewall, backup, senhas fortes, autenticação em dois fatores", "Backup completo, incremental e diferencial"], "banca": "Confidencialidade, integridade, disponibilidade e autenticidade; malwares; phishing; backup; senhas e autenticação em dois fatores.", "pare": "Nível de usuário. Não precisa de criptografia técnica nem de redes.", "onde": "Apostila Segurança da Informação"}, {"code": "E19", "title": "Crimes contra a administração pública", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 3, "base": "Saber quem é funcionário público para o Código Penal (art. 327).", "cai": ["Peculato (apropriar ou desviar) e peculato culposo (reparação antes da sentença extingue a punibilidade)", "Concussão (exigir) x corrupção passiva (solicitar/receber) x corrupção ativa (particular oferece)", "Prevaricação, condescendência criminosa, advocacia administrativa", "Conceito de funcionário público para o Código Penal (art. 327)", "Crimes de particulares: usurpação, resistência, desobediência, desacato"], "banca": "Peculato, concussão, corrupção passiva x ativa, prevaricação, excesso de exação, advocacia administrativa, condescendência criminosa; o enunciado traz o texto do artigo e pergunta o nome do crime.", "pare": "Os artigos 312 a 337 do Código Penal cobrem o que cai. Penas: decore só as das principais.", "onde": "Apostila Crimes contra a Administração Pública"}, {"code": "E20", "title": "Relatórios técnicos, planilhas, controles e indicadores", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Excel e porcentagem.", "cai": ["Estrutura de relatório técnico", "Planilhas de controle: colunas, totais, filtros", "Indicadores: eficiência, eficácia e efetividade; meta x resultado", "Gráficos adequados para cada tipo de dado"], "banca": "Estrutura de relatório técnico, indicadores (eficiência, eficácia, produtividade, taxa de frequência de acidentes), planilhas de controle.", "pare": "Une Excel (i3) e tabelas e gráficos (m13). Noções práticas.", "onde": "Apostila Segurança do Trabalho, EPI e Indicadores + Excel O Que Cai E Até Onde Estudar"}, {"code": "E21", "title": "Controle de estoque e noções de logística", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Materiais e almoxarifado (bloco AMBOS).", "cai": ["Estoque mínimo, máximo, ponto de pedido e giro", "PEPS (primeiro que entra, primeiro que sai) e UEPS", "Inventário periódico e rotativo", "Curva ABC; noções de recebimento, armazenagem e distribuição"], "banca": "Ponto de pedido, estoque de segurança, giro, cobertura, curva ABC, cadeia de suprimentos, armazenagem, just in time.", "pare": "Não precisa de fórmulas de lote econômico.", "onde": "Apostila Logística + Materiais"}, {"code": "E22", "title": "Manutenção preventiva e corretiva", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Saber o que é manutenção.", "cai": ["Manutenção corretiva, preventiva e preditiva (diferenças)", "Plano de manutenção, ordem de serviço e checklist", "Noções de elétrica, hidráulica e ar-condicionado em prédios", "Vida útil e registro do histórico de equipamentos"], "banca": "Corretiva x preventiva x preditiva; ordem de serviço; manutenção predial (elétrica, hidráulica, telhado), plano de manutenção.", "pare": "Conceitos e exemplos práticos; nada de cálculo de engenharia.", "onde": "Apostila Plantas, Manutenção e Fiscalização"}, {"code": "E23", "title": "Leitura de plantas, croquis, esquemas e manuais", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Unidades de medida e regra de três.", "cai": ["Escala (1:50, 1:100) e conversão de medidas da planta para o real", "Planta baixa, corte, fachada e croqui", "Símbolos comuns (portas, janelas, pontos elétricos e hidráulicos)", "Ler manual técnico e esquema de instalação"], "banca": "Escala (1:50, 1:100), cotas, planta baixa x corte x fachada, símbolos (porta, janela), croqui, leitura de manual técnico.", "pare": "Escala é o que mais cai: treine contas com ela (junto com m8 e m11).", "onde": "Apostila Plantas, Manutenção e Fiscalização O Que Cai E Até Onde Estudar"}, {"code": "E24", "title": "Acompanhamento e fiscalização de serviços", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Licitações (fiscal e gestor do contrato).", "cai": ["Fiscal técnico x fiscal administrativo x gestor do contrato", "Medição, ateste e registro de ocorrências", "Notificação do contratado e sanções (Lei 14.133, noções)", "Recebimento provisório e definitivo"], "banca": "Papel do fiscal, registro de ocorrências, medição, recebimento provisório e definitivo, notificação da contratada.", "pare": "Estude com a Lei 14.133 (e6).", "onde": "Apostila Plantas, Manutenção e Fiscalização + Licitações"}, {"code": "E25", "title": "Segurança e saúde no trabalho; EPIs", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 2, "base": "Saber o que é acidente de trabalho.", "cai": ["EPI x EPC; obrigações do empregador (fornecer, treinar, fiscalizar) e do empregado (usar, guardar)", "CA (Certificado de Aprovação) do EPI", "CIPA, SESMT e mapa de riscos (cores dos riscos)", "Riscos físicos, químicos, biológicos, ergonômicos e de acidentes", "Prevenção de incêndio: classes de fogo e extintores"], "banca": "NR-6 (EPI: deveres do empregador e do empregado, CA), NR-5 (CIPA), riscos ambientais (físico, químico, biológico, ergonômico, de acidente), EPI x EPC, acidente de trajeto.", "pare": "NR-6 (EPI) e NR-5 (CIPA) nas noções. Não precisa das NRs inteiras.", "onde": "Apostila Segurança do Trabalho, EPI e Indicadores"}, {"code": "E26", "title": "Prova dissertativa", "subj": "Específicos", "cargo": "SÓ SUPORTE", "stars": 3, "base": "Português escrito (concordância, regência, pontuação).", "cai": ["Estrutura: introdução, desenvolvimento e conclusão", "Coesão, coerência e norma padrão (os mesmos atributos da redação oficial)", "Respeitar o número de linhas e o tema", "Treinar 1 redação por semana com correção"], "banca": "1 questão teórico-prática sobre o conteúdo do cargo, respondida em texto (não em tópicos). Nota de 0 a 10; precisa de 5. Corta quem foge do tema ou não atinge o mínimo de linhas.", "pare": "Treine 1 texto por semana, à mão: introdução com a resposta, desenvolvimento com 2 argumentos ligados à lei/norma, conclusão. Temas prováveis: fiscalização de contrato, manutenção, EPI, controle de estoque.", "onde": "Pasta 02 - Prova Dissertativa O Que Cai E Até Onde Estudar"}];
+const MAPA_EDITAL = [{"code":"P1","title":"Interpretação de texto","subj":"Português","cargo":"AMBOS","stars":3,"base":"Ler o enunciado antes do texto; saber o que é pronome e conectivo.","cai":["Achar a ideia principal e o objetivo do texto","Diferenciar o que o texto diz (informação explícita) do que dá para concluir (inferência)","Reconhecer a quem se refere um pronome ou palavra que retoma outra (referência)","Perceber o sentido dos conectivos no texto (oposição, causa, conclusão…)","Pegadinha: alternativa que extrapola ('sempre', 'todos', 'nunca') ou contradiz o texto"],"banca":"\"De acordo com o texto\", \"infere-se\", ideia principal, a que termo o pronome se refere, sentido de expressão. A INDEPAC usa textos de notícia, crônica e tirinha. A alternativa errada extrapola (\"sempre\", \"todos\") ou contradiz o texto.","pare":"Não precisa de teoria de gêneros literários nem de figuras de linguagem difíceis. Treine com questões: é mais prática que teoria.","onde":"Apostila de Língua Portuguesa, cap. 1 e 16 O Que Cai E Até Onde Estudar"},{"code":"P2","title":"Revisão de texto (\"está correto?\")","subj":"Português","cargo":"AMBOS","stars":3,"base":"Saber ortografia, crase, concordância e regência básicas.","cai":["Checklist: ortografia, crase, concordância, regência, pontuação, porquês","Ler devagar a palavra que parece estranha, sílaba por sílaba"],"banca":"Um trecho com um erro escondido (\"convalecente\", \"enxer\", \"adaptado com\") ou a pergunta \"está em conformidade com a norma?\". Procure nesta ordem: ortografia → crase → concordância → regência → pontuação.","pare":"Não precisa de revisão de estilo. É caçar o erro de norma.","onde":"Apostila de Língua Portuguesa, cap. 16"},{"code":"P3","title":"Significação das palavras","subj":"Português","cargo":"AMBOS","stars":2,"base":"Saber o que é sinônimo e antônimo.","cai":["Sinônimos e antônimos no contexto da frase","Sentido próprio (denotativo) x figurado (conotativo)","Substituir uma palavra do texto sem mudar o sentido","Parônimos e homônimos comuns: descrição/discrição, eminente/iminente, ratificar/retificar, cessão/sessão/seção"],"banca":"Troca de palavra do texto por outra \"sem alterar o sentido\"; sentido figurado de expressão; parônimos.","pare":"Basta a lista de parônimos mais cobrados (o item 12.1 do Manual de Redação tem uma boa).","onde":"Apostila de Língua Portuguesa, cap. 2"},{"code":"P4","title":"Ortografia oficial (inclui hífen)","subj":"Português","cargo":"AMBOS","stars":2,"base":"Saber dividir sílabas.","cai":["Uso de X/CH, S/Z, SS/Ç e G/J nas palavras mais comuns","Porque, por que, porquê, por quê","Mal x mau, mas x mais, onde x aonde, a fim x afim","Hífen do Acordo: prefixo terminado em vogal igual à primeira letra da palavra seguinte (micro-ondas, anti-inflamatório) e casos sem hífen (autoestima, antissocial)"],"banca":"Palavra escrita errada dentro do texto (\"escludente\", \"previlégio\") e uso dos porquês. Hífen aparece pouco, mas aparece.","pare":"Não decore listas enormes de palavras. Foque nos porquês e nos pares que confundem.","onde":"Apostila de Língua Portuguesa, cap. 3 (com hífen completo) O Que Cai E Até Onde Estudar"},{"code":"P5","title":"Acentuação gráfica","subj":"Português","cargo":"AMBOS","stars":1,"base":"Sílaba tônica (oxítona, paroxítona, proparoxítona).","cai":["Regras de oxítonas, paroxítonas e proparoxítonas","Acento diferencial que ficou: pôr/por, pôde/pode, têm/tem, vêm/vem","O que o Acordo tirou: ideia, heroico (ditongo aberto em paroxítona), voo, leem, para (verbo)","Hiatos com i e u tônicos: saúde, país, baú"],"banca":"Quase sempre dentro da revisão de texto: palavra sem acento ou com acento que caiu (ideia, voo, heroico).","pare":"Isso basta. Não precisa da história do Acordo nem de exceções raras.","onde":"Apostila de Língua Portuguesa, cap. 4"},{"code":"P6","title":"Pontuação","subj":"Português","cargo":"AMBOS","stars":2,"base":"Achar sujeito, verbo e complemento.","cai":["Vírgula NÃO separa sujeito do verbo nem verbo do complemento","Vírgula obrigatória: vocativo, aposto explicativo, adjunto adverbial deslocado (longo), orações intercaladas","Oração adjetiva explicativa (com vírgula) x restritiva (sem vírgula): muda o sentido","Ponto e vírgula, dois-pontos e travessão: usos básicos"],"banca":"\"A vírgula está correta?\", trecho reescrito com outra pontuação, oração explicativa x restritiva.","pare":"Foque na vírgula. É o que mais cai e o que mais derruba.","onde":"Apostila de Língua Portuguesa, cap. 6"},{"code":"P7","title":"Substantivo, adjetivo e numeral (inclui plural)","subj":"Português","cargo":"AMBOS","stars":2,"base":"Saber as 10 classes de palavras.","cai":["Reconhecer substantivo, adjetivo e numeral na frase","Substantivação (o 'não', o andar) e adjetivo virando advérbio (falou alto)","Flexão de gênero e número dos casos comuns (cidadãos, guardiães; os/as gerentes)","Adjetivos compostos: só o último varia (sociopolíticos, verde-claros)"],"banca":"\"Pertence à mesma classe que o destaque\", plural de palavra composta e de cores.","pare":"Não vá fundo em grau aumentativo/diminutivo nem em coletivos raros.","onde":"Apostila de Língua Portuguesa, cap. 5 e 7 O Que Cai E Até Onde Estudar"},{"code":"P8","title":"Pronomes","subj":"Português","cargo":"AMBOS","stars":3,"base":"Objeto direto x indireto (para o/lhe).","cai":["Tipos: pessoais (reto, oblíquo, tratamento), possessivos, demonstrativos, relativos, indefinidos, interrogativos","Oblíquos átonos: o/a (objeto direto) x lhe (objeto indireto)","Demonstrativos: este (perto de quem fala / o que vem), esse (o que já foi dito), aquele (longe)","Relativos: que, quem, o qual, cujo (cujo não aceita artigo depois: cujo o = errado), onde (só para lugar)"],"banca":"Referência (\"o pronome retoma…\"), que/se com funções diferentes, cujo, onde, este/esse.","pare":"Saber classificar e usar é suficiente. Colocação pronominal está no p15.","onde":"Apostila de Língua Portuguesa, cap. 7 e 15"},{"code":"P9","title":"Verbos","subj":"Português","cargo":"AMBOS","stars":3,"base":"Conjugar no presente e no passado; saber o que é tempo e modo.","cai":["Tempos e modos do indicativo e do subjuntivo (presente, pretérito, futuro)","Verbos irregulares que caem: pôr, ver, vir, ter, haver, intervir, requerer, reaver","Haver no sentido de existir é impessoal: 'Havia muitos candidatos' (nunca 'haviam')","Vozes ativa e passiva (analítica com ser + particípio; sintética com se)"],"banca":"Lacunas com verbo irregular: mantiveram, se eu o vir, repuseram, interpusesse, interviesse; \"no mesmo tempo e modo\"; voz passiva.","pare":"Não precisa decorar todas as conjugações. Foque no futuro do subjuntivo (quando eu vir, se ele puser) e nos impessoais.","onde":"Apostila de Língua Portuguesa, cap. 8 O Que Cai E Até Onde Estudar"},{"code":"P10","title":"Advérbio, preposição e conjunção","subj":"Português","cargo":"AMBOS","stars":3,"base":"Saber o que é oração e conectivo.","cai":["Advérbios: tempo, lugar, modo, intensidade, negação, dúvida","Preposições e o sentido que dão (de = posse/origem/matéria, por = causa/meio…)","Conjunções coordenadas: aditiva, adversativa (mas, porém), alternativa, conclusiva (logo, portanto), explicativa (pois antes do verbo)","Subordinadas adverbiais: causal (porque, já que), concessiva (embora, ainda que), condicional (se, caso), consecutiva (tão… que), final (para que), temporal, conformativa, proporcional","Trocar um conectivo por outro de mesmo sentido sem mudar o texto (isso cai MUITO)"],"banca":"\"O termo em destaque imprime ideia de…\" (causa, concessão, conclusão); trocar um conectivo por outro mantendo o sentido; oração reduzida.","pare":"Saber o sentido do conectivo vale mais do que o nome da oração. Seu resumão em PDF já cobre tudo.","onde":"Apostila de Língua Portuguesa, cap. 10"},{"code":"P11","title":"Concordância verbal","subj":"Português","cargo":"AMBOS","stars":2,"base":"Achar o sujeito (mesmo depois do verbo).","cai":["Sujeito composto antes do verbo: plural; depois do verbo: plural ou concorda com o mais próximo","Verbo haver (existir) e fazer (tempo) são impessoais: 'Faz dois anos'","Voz passiva sintética: 'Vendem-se casas' (o verbo concorda com 'casas')","Índice de indeterminação: 'Precisa-se de funcionários' (singular)","Expressões partitivas (a maioria dos alunos fez/fizeram) e porcentagem","Um dos que (fez/fizeram) e verbo ser (concorda com a pessoa ou o plural)"],"banca":"Frase com erro de concordância; sujeito posposto; haver/fazer impessoais; \"a maioria dos\"; voz passiva com se.","pare":"Treine os casos especiais com questões; não precisa de exceções raras de gramática normativa.","onde":"Apostila de Língua Portuguesa, cap. 11 O Que Cai E Até Onde Estudar"},{"code":"P12","title":"Concordância nominal","subj":"Português","cargo":"AMBOS","stars":1,"base":"Saber o que é adjetivo e substantivo.","cai":["Adjetivo depois de dois substantivos: plural ou concorda com o mais próximo","Anexo, incluso, mesmo, próprio, obrigado, quite: concordam com o substantivo","Menos e alerta não variam; meio e bastante variam como adjetivo e não variam como advérbio","É proibido entrada / É proibida a entrada (com artigo, varia)"],"banca":"Anexo, mesmo, meio, bastante, obrigado, é proibido/é proibida a.","pare":"Isso cobre quase tudo o que cai em nível médio.","onde":"Apostila de Língua Portuguesa, cap. 12"},{"code":"P13","title":"Regência verbal e nominal","subj":"Português","cargo":"AMBOS","stars":2,"base":"Objeto direto x indireto; preposições.","cai":["Verbos que mudam de sentido: assistir (ver = assistir a), aspirar (desejar = aspirar a), visar (ter como objetivo = visar a)","Obedecer e desobedecer a; preferir uma coisa a outra (nunca 'do que')","Chegar e ir a algum lugar (não 'em')","Implicar (acarretar) é transitivo direto; esquecer/lembrar com e sem pronome (esquecer algo / esquecer-se de algo)","Pronome relativo com preposição exigida pelo verbo: 'o cargo a que aspiro'","Nomes que pedem preposição: apto a/para, favorável a, residente em, devoto a/de","Regência de substantivos acompanha o verbo (obediência à lei, assistência ao filme)","Crase por regência nominal: 'favorável à proposta'"],"banca":"Verbo com a preposição errada (\"assistir o jogo\", \"preferir mais… do que\"); lacunas de preposição.","pare":"A lista do item 11.8.1 do Manual de Redação já cobre os verbos mais cobrados. Tópico pequeno: estude junto com regência verbal e crase.","onde":"Apostila de Língua Portuguesa, cap. 13 O Que Cai E Até Onde Estudar"},{"code":"P14","title":"Crase","subj":"Português","cargo":"AMBOS","stars":2,"base":"Regência (quem pede \"a\") + artigo feminino.","cai":["Crase = preposição a + artigo a: só antes de palavra feminina que aceita artigo","Proibida antes de masculino, verbo, pronomes pessoais/de tratamento (exceto senhora, senhorita, dona), 'a' no singular antes de plural","Locuções femininas: às vezes, à medida que, à noite, à vista","Facultativa: antes de nome próprio feminino, de possessivo feminino e depois de 'até'","Hora exata (às 14h) e 'à moda de' (bife à milanesa)"],"banca":"\"O acento grave está correto em…\"; crase antes de palavra masculina, verbo ou pronome (proibido).","pare":"Com essas regras você acerta quase todas. Teste do 'ao': troque por masculino; se virar 'ao', tem crase.","onde":"Apostila de Língua Portuguesa, cap. 14"},{"code":"P15","title":"Colocação pronominal","subj":"Português","cargo":"AMBOS","stars":1,"base":"Saber o que é pronome oblíquo átono (me, te, se, o, lhe).","cai":["Próclise obrigatória: palavras negativas, advérbios, pronomes relativos e indefinidos, conjunções subordinativas atraem o pronome","Ênclise: início de frase e depois de vírgula/pausa ('Disseram-me', nunca 'Me disseram' no padrão formal)","Mesóclise: futuro do presente e do pretérito sem palavra atrativa (far-se-á, dir-lhe-ia)","Locuções verbais: pronome depois do infinitivo/gerúndio ou entre os verbos com hífen"],"banca":"Próclise com palavra atrativa (não, que, advérbio); frase começando com pronome (errado).","pare":"Não precisa decorar exceções raras: foque nos atrativos e no 'não começar frase com pronome oblíquo'.","onde":"Apostila de Língua Portuguesa, cap. 15 O Que Cai E Até Onde Estudar"},{"code":"M1","title":"Números inteiros e racionais: operações e propriedades","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Tabuada, sinais e frações (quadro acima).","cai":["Operações com inteiros e regras de sinal","Frações: somar, multiplicar, dividir e simplificar","Decimais e transformação fração ↔ decimal ↔ porcentagem","Ordem das operações e expressões numéricas","MMC e MDC em problemas (encontros, divisão em partes iguais)"],"banca":"Conta com frações e decimais dentro de um problema; dízima; comparar frações; propriedades (comutativa, distributiva).","pare":"Treino diário resolve. Não precisa de teoria de conjuntos numéricos além do básico.","onde":"Apostila de Matemática, cap. 1 a 7 O Que Cai E Até Onde Estudar"},{"code":"M2","title":"Grandezas proporcionais e divisão proporcional","subj":"Matemática","cargo":"AMBOS","stars":3,"base":"Frações e razão.","cai":["Razão e proporção (a/b = c/d, produto dos meios = produto dos extremos)","Grandezas diretamente e inversamente proporcionais (reconhecer qual é qual)","Divisão em partes proporcionais (ex.: dividir lucro proporcional ao investimento)"],"banca":"Dividir um valor em partes proporcionais (direta ou inversa), muitas vezes seguida de porcentagem.","pare":"Isso basta; a aplicação vem nas regras de três.","onde":"Apostila de Matemática, cap. 8"},{"code":"M3","title":"Regra de três simples","subj":"Matemática","cargo":"AMBOS","stars":3,"base":"Multiplicação cruzada; direta x inversa.","cai":["Montar a tabela das duas grandezas","Identificar se é direta ou inversa (setas)","Resolver com multiplicação cruzada (direta) ou em linha (inversa)"],"banca":"Velocidade e tempo, produção, consumo, receita. Inversa: mais trabalhadores, menos dias.","pare":"Treine 5 a 10 problemas variados; é pura prática.","onde":"Apostila de Matemática, cap. 9"},{"code":"M4","title":"Regra de três composta","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Regra de três simples bem treinada.","cai":["Montar a tabela com 3 ou mais grandezas","Comparar cada grandeza com a da incógnita (direta ou inversa)","Problemas de operários, dias, horas e produção"],"banca":"3 grandezas (operários, dias, horas, produção). A INDEPAC cobra pouco, mas cobra.","pare":"Não precisa de métodos alternativos: um jeito bem treinado basta.","onde":"Apostila de Matemática, cap. 9 O Que Cai E Até Onde Estudar"},{"code":"M5","title":"Porcentagem","subj":"Matemática","cargo":"AMBOS","stars":3,"base":"Decimais e fração.","cai":["Calcular x% de um valor e descobrir que % um valor é do outro","Aumentos e descontos com fator (×1,2 / ×0,8)","Aumentos e descontos sucessivos (não se somam!)","Achar o valor inicial a partir do final (ex.: depois de 20% de desconto ficou R$ 80)"],"banca":"Aumento e desconto (× 1,06, × 0,85), descontos sucessivos, \"qual era o preço antes\" (porcentagem reversa), % de um total.","pare":"É o tópico de matemática que mais cai: vale treino diário.","onde":"Apostila de Matemática, cap. 10"},{"code":"M6","title":"Juros simples","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Porcentagem e conversão de tempo (meses x anos).","cai":["J = C · i · t e M = C + J","Taxa e tempo na mesma unidade (mês com mês, ano com ano)","Achar capital, taxa ou tempo a partir dos outros dados"],"banca":"J = C × i × t; achar o tempo ou a taxa; montante.","pare":"Fórmula + conversão de unidade. Só isso.","onde":"Apostila de Matemática, cap. 11"},{"code":"M7","title":"Juros compostos","subj":"Matemática","cargo":"AMBOS","stars":1,"base":"Potência e porcentagem.","cai":["M = C · (1 + i)^t","Diferença entre simples e composto (juros sobre juros)","Usar tabela de potências quando a prova der (1,1² = 1,21; 1,1³ = 1,331)"],"banca":"M = C × (1 + i)t com 2 ou 3 períodos, ou com o valor de (1,1)t dado no enunciado.","pare":"Não precisa de logaritmo nem de taxa equivalente difícil: nível médio dá a tabela.","onde":"Apostila de Matemática, cap. 11 O Que Cai E Até Onde Estudar"},{"code":"M8","title":"Unidades de medida","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Multiplicar e dividir por 10, 100, 1.000.","cai":["Conversões de comprimento, massa e capacidade (km, m, cm; kg, g; L, mL)","Área (m², cm², hectare = 10.000 m²) e volume (m³ = 1.000 L; dm³ = 1 L)","Tempo: horas, minutos e segundos (1,5 h = 1h30)"],"banca":"Escadinha km…mm, m² e m³, litro, hectare, horas e minutos. Vem junto com volume e área.","pare":"Saber a escadinha de conversão e o 1 dm³ = 1 L já resolve quase tudo.","onde":"Apostila de Matemática, cap. 12"},{"code":"M9","title":"Equação do 1º grau (e sistema simples)","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Isolar o x; frações.","cai":["Isolar o x (operações inversas)","Equações com frações (MMC)","Montar a equação a partir do texto do problema"],"banca":"Montar a equação a partir do texto (\"o dobro de\", \"a terça parte\"); sistema de 2 equações (idades, quantidades).","pare":"Sistemas simples de 2 equações podem aparecer; equação do 2º grau não está no edital.","onde":"Apostila de Matemática, cap. 13"},{"code":"M10","title":"Situações-problema","subj":"Matemática","cargo":"AMBOS","stars":3,"base":"Todos os itens acima.","cai":["Ler o problema e separar os dados","Escolher a ferramenta (regra de três, porcentagem, equação)","Conferir se a resposta faz sentido"],"banca":"Qualquer assunto em forma de história. O segredo é reconhecer o tipo pela palavra-gatilho.","pare":"Aqui não tem teoria nova: é a soma de tudo de matemática.","onde":"Apostila de Matemática, Parte 1 e cap. 18 O Que Cai E Até Onde Estudar"},{"code":"M11","title":"Geometria: área (e perímetro)","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Unidades ao quadrado (m²).","cai":["Áreas: quadrado, retângulo, triângulo (b·h/2), trapézio, paralelogramo e círculo (π·r²)","Perímetro x área (não confundir)","Figuras compostas (somar ou subtrair partes)","Aplicação: piso, pintura, terreno, planta baixa"],"banca":"Área de retângulo, triângulo, círculo; piso, pintura, terreno; perímetro de cerca.","pare":"Fórmulas das figuras planas básicas. Não precisa de geometria analítica.","onde":"Apostila de Matemática, cap. 14"},{"code":"M12","title":"Geometria: volume","subj":"Matemática","cargo":"AMBOS","stars":3,"base":"Área da base; 1 dm³ = 1 L; 1 m³ = 1.000 L.","cai":["Volume do cubo e do paralelepípedo (c · l · a)","Volume do cilindro (π·r²·h)","Converter volume em litros (1 m³ = 1.000 L)","Aplicação: caixa d'água, reservatório, concreto"],"banca":"Caixa-d'água, piscina, reservatório; volume em litros e depois tempo de encher/esvaziar (vazão).","pare":"Cone e esfera quase não caem no nível médio; se sobrar tempo, só a fórmula.","onde":"Apostila de Matemática, cap. 15"},{"code":"M13","title":"Tabelas e gráficos (média, moda, mediana)","subj":"Matemática","cargo":"AMBOS","stars":1,"base":"Porcentagem e ordem crescente.","cai":["Ler tabela de dupla entrada e gráficos de barras, linhas e pizza","Calcular totais, diferenças e variação percentual a partir do gráfico","Média aritmética simples e ponderada; moda e mediana"],"banca":"Ler o gráfico, somar, tirar média, comparar períodos.","pare":"Estatística além de média, moda e mediana não costuma cair.","onde":"Apostila de Matemática, cap. 16 O Que Cai E Até Onde Estudar"},{"code":"M14","title":"Raciocínio lógico","subj":"Matemática","cargo":"AMBOS","stars":2,"base":"Atenção à leitura.","cai":["Proposições, conectivos (e, ou, se…então) e tabela-verdade básica","Negação: de 'todos' é 'algum não'; de 'e' vira 'ou' (De Morgan)","Equivalência do se…então (contrapositiva: se não B, então não A)","Sequências numéricas e de letras","Problemas de lógica com tabelas (quem é quem)"],"banca":"Sequências, negação de frases, verdades e mentiras simples, calendário e relógio.","pare":"Não precisa de lógica de argumentação avançada nem de diagramas complexos.","onde":"Apostila de Matemática, cap. 17 O Que Cai E Até Onde Estudar"},{"code":"E1","title":"Princípios da administração pública","subj":"Específicos","cargo":"AMBOS","stars":3,"base":"Saber o que é Administração Pública (o Estado prestando serviço).","cai":["LIMPE: legalidade, impessoalidade, moralidade, publicidade e eficiência (CF, art. 37)","Princípios implícitos: supremacia e indisponibilidade do interesse público, razoabilidade, proporcionalidade, autotutela, continuidade","Legalidade para o servidor: só pode fazer o que a lei permite","Concurso, estabilidade (3 anos) e acumulação de cargos (CF, arts. 37 e 41)"],"banca":"LIMPE (legalidade, impessoalidade, moralidade, publicidade, eficiência) e os implícitos (supremacia e indisponibilidade do interesse público, autotutela, continuidade). Caso prático: \"o agente se promoveu com obra pública fere…\". Também eficiência x eficácia x efetividade.","pare":"O art. 37 da CF cobre o que cai. Não precisa de doutrina profunda.","onde":"Apostila Administração Pública O Que Cai E Até Onde Estudar"},{"code":"E2","title":"Administração direta e indireta; organização administrativa","subj":"Específicos","cargo":"AMBOS","stars":3,"base":"Diferença entre órgão (sem personalidade) e entidade (com personalidade).","cai":["Administração direta (União, estados, municípios e seus órgãos) x indireta","Indireta: autarquia, fundação pública, empresa pública e sociedade de economia mista (diferenças básicas)","Desconcentração (cria órgão, mesma pessoa) x descentralização (cria outra pessoa)","Hierarquia x vinculação (supervisão ministerial)"],"banca":"Autarquia, fundação, empresa pública, sociedade de economia mista (criação por lei ou autorização, capital, regime); desconcentração x descentralização (questão INDEPAC real); tutela x hierarquia.","pare":"Não precisa de consórcios públicos, agências reguladoras em detalhe nem de terceiro setor.","onde":"Apostila Administração Pública"},{"code":"E3","title":"Licitações e contratos (Lei 14.133/2021)","subj":"Específicos","cargo":"AMBOS","stars":3,"base":"Princípios da administração; o que é licitar.","cai":["Princípios e agentes (agente de contratação, pregoeiro, comissão)","Modalidades: pregão, concorrência, concurso, leilão e diálogo competitivo (tomada de preços e convite acabaram)","Fases: preparatória, divulgação, propostas, julgamento, habilitação, recursos, homologação","Contratação direta: dispensa x inexigibilidade (exemplos)","Contratos: duração, alterações, fiscal do contrato e sanções","Fases da compra pública (pedido, estimativa de preços, licitação ou contratação direta)","Ata de registro de preços (noções)","Fiscal e gestor do contrato: papéis","Recebimento provisório e definitivo"],"banca":"Modalidades (pregão, concorrência, concurso, leilão, diálogo competitivo), critérios de julgamento, dispensa x inexigibilidade, valores de 2026, fases, agente de contratação, fiscal e gestor do contrato, prazos e sanções.","pare":"No ADM basta o essencial (noções); no SUP vá até fiscalização e sanções. Não precisa da habilitação detalhada, garantias nem regras de pagamento.","onde":"Apostila Licitações e Contratos + 00 - COLA DOS NÚMEROS O Que Cai E Até Onde Estudar"},{"code":"E4","title":"Gestão de documentos, protocolo e arquivo","subj":"Específicos","cargo":"AMBOS","stars":3,"base":"Saber o ciclo do documento: nasce, tramita, é guardado ou eliminado.","cai":["Protocolo: recebimento, registro, distribuição, tramitação e expedição","Classificação (plano de classificação) e arquivamento","Teoria das três idades: corrente, intermediário e permanente; tabela de temporalidade","Métodos de arquivamento: alfabético, numérico, geográfico, por assunto","Lei 8.159/1991 (arts. 1º, 2º, 3º e 8º) e noções de documento digital","Conferência e controle de documentos (só Suporte Técnico)"],"banca":"Arquivo corrente, intermediário e permanente; tabela de temporalidade e plano de classificação; protocolo (recebe, registra, distribui, controla, expede); métodos de arquivamento (alfabético, numérico, por assunto); princípios da proveniência e da organicidade; digital e digitalização.","pare":"Não precisa de normas arquivísticas técnicas (Conarq) em detalhe.","onde":"Apostila Gestão de Documentos, Arquivo e Protocolo"},{"code":"E5","title":"Materiais, almoxarifado e patrimônio","subj":"Específicos","cargo":"AMBOS","stars":3,"base":"Porcentagem e média (para giro, cobertura e estoque de segurança).","cai":["Material de consumo x permanente (Portaria 448 e os 5 critérios)","Recebimento, armazenagem, distribuição e inventário","Classificação dos bens inservíveis: ocioso, recuperável, antieconômico, irrecuperável","Tombamento, baixa e responsabilidade pelo bem","Curva ABC e estoque mínimo (noções)","Gestão e controle de equipamentos (só Suporte Técnico)"],"banca":"Classificação ABC e XYZ, estoque mínimo/máximo/de segurança, ponto de pedido, PEPS/UEPS/custo médio, recebimento e inventário, bens patrimoniais e tombamento.","pare":"O treino 'Bens e patrimônio' da lei seca cobre as definições cobradas.","onde":"Apostila Materiais, Almoxarifado, Patrimônio e Logística + Visual Materiais e Estoque (contas) O Que Cai E Até Onde Estudar"},{"code":"E6","title":"Redação oficial e comunicação administrativa","subj":"Específicos","cargo":"AMBOS","stars":2,"base":"Português de norma culta; saber o que é ofício.","cai":["Atributos: clareza, precisão, objetividade, concisão, coesão, impessoalidade, formalidade e norma padrão","Pronomes de tratamento, endereçamento e vocativo (Excelentíssimo só para chefes de Poder; Digníssimo e Ilustríssimo abolidos)","Padrão ofício: identificação, data, endereçamento, assunto, texto, fecho (Respeitosamente/Atenciosamente), signatário","Exposição de motivos, mensagem e e-mail","Redação técnica: relatório, ata, parecer (estrutura básica)","Ofício e memorando (hoje tudo é ofício no padrão ofício)","Ata: registro fiel e sem rasuras; sem parágrafos; 'digo' para corrigir","Declaração, certidão (copia o que consta em registro) e atestado (afirma um fato)","Relatório: introdução, desenvolvimento e conclusão"],"banca":"Manual de Redação da Presidência (3ª ed.): padrão ofício, atributos (clareza, concisão, impessoalidade, formalidade), pronomes de tratamento e vocativos, fechos (Atenciosamente / Respeitosamente), como escrever o assunto (questão INDEPAC real).","pare":"Itens 1 a 6 do Manual (Parte I, capítulos I e II). A Parte II (atos normativos e processo legislativo) quase não cai para esse cargo.","onde":"Apostila Redação Oficial e Comunicação Administrativa"},{"code":"E7","title":"LGPD (Lei 13.709/2018)","subj":"Específicos","cargo":"AMBOS","stars":2,"base":"Saber o que é dado pessoal.","cai":["Conceitos (art. 5º): dado pessoal, sensível, anonimizado, titular, controlador, operador, encarregado, tratamento","Princípios (art. 6º) e bases legais (art. 7º, consentimento e outras)","Direitos do titular (art. 18)","Tratamento pelo poder público (arts. 23 a 30, noções)","ANPD (agora Agência Nacional de Proteção de Dados) e sanções (art. 52)"],"banca":"Definições (dado pessoal, sensível, anonimizado, titular, controlador, operador, encarregado), bases legais, direitos do titular, ANPD, incidente de segurança.","pare":"Os artigos de definições, bases legais e direitos bastam. A mudança de 2026 (ANPD virou agência) pode cair como pegadinha.","onde":"Apostila LGPD O Que Cai E Até Onde Estudar"},{"code":"E8","title":"Ética no serviço público","subj":"Específicos","cargo":"AMBOS","stars":2,"base":"Princípios da administração.","cai":["Código de Ética (Decreto 1.171): regras deontológicas, deveres (XIV) e vedações (XV)","Comissão de Ética e a pena de censura","Quem é considerado servidor para fins éticos (item XXIV)","Deveres e proibições da Lei 8.112 (arts. 116 e 117), noções","Improbidade (noções): enriquecimento ilícito, dano ao erário e atentado aos princípios"],"banca":"Decreto 1.171/1994 (deveres e vedações), conflito de interesses; a INDEPAC usa \"analise as proposições I, II, III\".","pare":"O Decreto 1.171 é o principal. Lei de improbidade só o básico.","onde":"Apostila Ética no Serviço Público"},{"code":"E9","title":"Relações interpessoais e comunicação","subj":"Específicos","cargo":"AMBOS","stars":1,"base":"Bom senso de convivência no trabalho.","cai":["Comunicação: emissor, receptor, mensagem, canal, ruído e feedback","Comunicação verbal e não verbal; escuta ativa","Trabalho em equipe, cooperação e gestão de conflitos","Postura profissional, empatia e cordialidade"],"banca":"Elementos da comunicação (emissor, ruído, feedback), conflitos e como resolver (diálogo), empatia, trabalho em equipe.","pare":"Tópico de bom senso: leia um resumo e faça questões. Não precisa de teorias de psicologia.","onde":"Apostila Comunicação e Relações Interpessoais"},{"code":"E10","title":"Informática: Windows 10/11","subj":"Informática","cargo":"AMBOS","stars":2,"base":"Usar o Windows no dia a dia.","cai":["Área de trabalho, barra de tarefas, menu Iniciar e Explorador de Arquivos","Copiar (Ctrl+C), recortar (Ctrl+X), colar (Ctrl+V), desfazer (Ctrl+Z)","Mover x copiar arrastando (mesma unidade move; outra unidade copia; Ctrl/Shift mudam)","Lixeira, atalhos (.lnk), extensões de arquivo","Atalhos do Windows: Win+E, Win+D, Win+L, Alt+Tab, Ctrl+Shift+Esc","Configurações e Painel de Controle (noções)","Unidades de armazenamento","Modos de visualização e exibição de arquivos e pastas","Interação do Windows com os aplicativos do MS Office"],"banca":"Explorador de Arquivos, área de transferência (Ctrl+C/X/V), atalhos (Win+E, Win+D, Alt+Tab, Win+L), lixeira, extensões de arquivo, várias áreas de trabalho, organizar ícones.","pare":"Não precisa de PowerShell, registro nem administração de rede.","onde":"Apostilas de Informática (Windows) O Que Cai E Até Onde Estudar"},{"code":"E11","title":"Informática: Word (2016 ou mais recente)","subj":"Informática","cargo":"AMBOS","stars":2,"base":"Ter usado o Word.","cai":["Formatação de fonte e parágrafo (alinhamento, recuo, espaçamento)","Cabeçalho e rodapé, numeração de páginas, quebras de página e de seção","Tabelas, imagens e caixas de texto","Mala direta, envelopes e etiquetas (passos)","Atalhos: Ctrl+N (negrito), Ctrl+I, Ctrl+S (sublinhado), Ctrl+B (salvar), Ctrl+P (imprimir)","Propriedades e estrutura básica dos documentos","Distribuição de conteúdo na página","Campos predefinidos"],"banca":"Guias e onde fica cada recurso, quebras de página e de seção, cabeçalho e rodapé, campos (número de página), tabelas, mala direta, atalhos em português (Ctrl+N negrito, Ctrl+S sublinhado).","pare":"Atenção: atalhos do Word em português são diferentes do inglês. Não precisa de macros no Word.","onde":"Apostilas de Informática (Word)"},{"code":"E12","title":"Informática: Excel (2016 ou mais recente)","subj":"Informática","cargo":"AMBOS","stars":3,"base":"Referência de célula (A1) e operadores.","cai":["Referências relativa, absoluta ($A$1) e mista","Funções: SOMA, MÉDIA, MÁXIMO, MÍNIMO, SE, CONT.SE, CONT.VALORES, PROCV, HOJE","Gráficos, classificação, filtros e validação de dados","Formatação condicional e de número","Impressão, quebras de página; macros (o que são) e dados externos (noções)","Estrutura das planilhas: pastas de trabalho, linhas, colunas, células e tabelas","Configuração de painéis e de células","Campos predefinidos e numeração de páginas"],"banca":"Resultado de fórmula: SOMA, MÉDIA, SE, CONT.SE, SOMASE, PROCV, MÁXIMO/MÍNIMO; referência relativa x absoluta ($A$1); filtro, classificação, validação, gráficos, Layout de Página.","pare":"Treine o resultado de fórmulas (ex.: o que dá =SE(A1>5;\"ok\";\"não\")). Não precisa de VBA.","onde":"Apostilas de Informática (Excel) O Que Cai E Até Onde Estudar"},{"code":"E13","title":"Informática: e-mail e internet","subj":"Informática","cargo":"AMBOS","stars":2,"base":"Usar navegador e e-mail.","cai":["Para, Cc e Cco (cópia oculta)","Responder, responder a todos e encaminhar (o que acontece com anexos)","Pastas, regras, filtros e lixo eletrônico","Contatos e grupos; protocolos (SMTP envia, POP/IMAP recebe)","URL, domínio, HTTP x HTTPS, links e downloads","Navegação anônima, histórico, cookies e favoritos","Atalhos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+D, F5, Ctrl+P","Busca avançada (aspas, sinal de menos, site:)","Vírus e golpes na internet (phishing), noções de segurança","Modos de exibição do correio eletrônico","Impressão de páginas da internet"],"banca":"Responder x responder a todos x encaminhar, CC e CCO, anexos, pastas; atalhos de navegador (Ctrl+T, Ctrl+Shift+T, Ctrl+H, Ctrl+D), URL, https, vírus, phishing, downloads.","pare":"Nível de uso. Não precisa de configuração de servidor. Vale para Chrome, Edge e Firefox: os atalhos são praticamente iguais.","onde":"Apostilas de Informática (e-mail e internet)"},{"code":"E14","title":"Atendimento ao público (presencial, telefônico, eletrônico)","subj":"Específicos","cargo":"SÓ ADM","stars":2,"base":"Bom senso de atendimento.","cai":["Atendimento presencial, telefônico e eletrônico: postura, linguagem, sigilo","Lei 13.460: diretrizes do atendimento (art. 5º), direitos e deveres do usuário","Carta de Serviços, manifestações, ouvidoria (30 dias, prorrogável uma vez) e conselhos de usuários","Atendimento prioritário (idosos, gestantes, pessoas com deficiência…)"],"banca":"Qualidade no atendimento, postura ao telefone, atendimento eletrônico, Lei 13.460/2017 (direitos do usuário, ouvidoria, carta de serviços).","pare":"A Lei 13.460 nos pontos principais. O resto é bom senso de atendimento.","onde":"Apostila Atendimento ao Público O Que Cai E Até Onde Estudar"},{"code":"E15","title":"Gestão de processos administrativos","subj":"Específicos","cargo":"SÓ ADM","stars":2,"base":"Saber o que é processo (entrada → atividades → saída).","cai":["Etapas de um processo: abertura, autuação, numeração de folhas, tramitação, juntada, arquivamento","Processo eletrônico (SEI): noções","Lei 9.784/1999 (noções): princípios, prazos gerais, direitos do administrado"],"banca":"Mapeamento, fluxograma e seus símbolos, raias, cadeia de valor, PDCA, indicadores (eficiência, eficácia, produtividade), noções de processo administrativo.","pare":"Noções gerais; não precisa decorar a Lei 9.784 inteira.","onde":"Apostila Gestão de Processos"},{"code":"E16","title":"Agendas, reuniões e eventos","subj":"Específicos","cargo":"SÓ ADM","stars":1,"base":"Organização pessoal.","cai":["Agenda: prioridades, confirmação e remarcação","Reunião: convocação, pauta, ata e encaminhamentos","Eventos: etapas (planejamento, execução e avaliação) e cerimonial básico"],"banca":"Prioridades na agenda, pauta e ata, etapas de um evento, cerimonial e ordem de precedência (noções).","pare":"Tópico de organização: um resumo e questões bastam.","onde":"Apostila Agendas, Reuniões e Eventos"},{"code":"E17","title":"Administração financeira e orçamentária (AFO)","subj":"Específicos","cargo":"SÓ ADM","stars":2,"base":"Saber o que é receita e despesa.","cai":["Orçamento: PPA, LDO e LOA (o que é cada um)","Princípios orçamentários: anualidade, unidade, universalidade, exclusividade","Etapas da despesa: empenho, liquidação e pagamento","Receita corrente x de capital; despesa corrente x de capital","Restos a pagar (noções)"],"banca":"PPA, LDO e LOA (quem faz, prazo, o que contém); princípios orçamentários; estágios da despesa (empenho, liquidação, pagamento); créditos adicionais; a INDEPAC copia a CF (arts. 165 e 167) em I, II, III.","pare":"Lei 4.320 só nas definições. Não precisa de contabilidade pública aprofundada.","onde":"Apostila Orçamento Público (AFO) + Visual Orçamento O Que Cai E Até Onde Estudar"},{"code":"E18","title":"Segurança da informação","subj":"Específicos","cargo":"SÓ ADM","stars":1,"base":"Usar internet com cuidado.","cai":["Pilares: confidencialidade, integridade e disponibilidade (+ autenticidade)","Ameaças: vírus, worm, trojan, ransomware, phishing, spyware","Proteções: antivírus, firewall, backup, senhas fortes, autenticação em dois fatores","Backup completo, incremental e diferencial"],"banca":"Confidencialidade, integridade, disponibilidade e autenticidade; malwares; phishing; backup; senhas e autenticação em dois fatores.","pare":"Nível de usuário. Não precisa de criptografia técnica nem de redes.","onde":"Apostila Segurança da Informação"},{"code":"E19","title":"Crimes contra a administração pública","subj":"Específicos","cargo":"SÓ SUPORTE","stars":3,"base":"Saber quem é funcionário público para o Código Penal (art. 327).","cai":["Peculato (apropriar ou desviar) e peculato culposo (reparação antes da sentença extingue a punibilidade)","Concussão (exigir) x corrupção passiva (solicitar/receber) x corrupção ativa (particular oferece)","Prevaricação, condescendência criminosa, advocacia administrativa","Conceito de funcionário público para o Código Penal (art. 327)","Crimes de particulares: usurpação, resistência, desobediência, desacato"],"banca":"Peculato, concussão, corrupção passiva x ativa, prevaricação, excesso de exação, advocacia administrativa, condescendência criminosa; o enunciado traz o texto do artigo e pergunta o nome do crime.","pare":"Os artigos 312 a 337 do Código Penal cobrem o que cai. Penas: decore só as das principais.","onde":"Apostila Crimes contra a Administração Pública"},{"code":"E20","title":"Relatórios técnicos, planilhas, controles e indicadores","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Excel e porcentagem.","cai":["Estrutura de relatório técnico","Planilhas de controle: colunas, totais, filtros","Indicadores: eficiência, eficácia e efetividade; meta x resultado","Gráficos adequados para cada tipo de dado"],"banca":"Estrutura de relatório técnico, indicadores (eficiência, eficácia, produtividade, taxa de frequência de acidentes), planilhas de controle.","pare":"Une Excel (i3) e tabelas e gráficos (m13). Noções práticas.","onde":"Apostila Segurança do Trabalho, EPI e Indicadores + Excel O Que Cai E Até Onde Estudar"},{"code":"E21","title":"Controle de estoque e noções de logística","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Materiais e almoxarifado (bloco AMBOS).","cai":["Estoque mínimo, máximo, ponto de pedido e giro","PEPS (primeiro que entra, primeiro que sai) e UEPS","Inventário periódico e rotativo","Curva ABC; noções de recebimento, armazenagem e distribuição"],"banca":"Ponto de pedido, estoque de segurança, giro, cobertura, curva ABC, cadeia de suprimentos, armazenagem, just in time.","pare":"Não precisa de fórmulas de lote econômico.","onde":"Apostila Logística + Materiais"},{"code":"E22","title":"Manutenção preventiva e corretiva","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Saber o que é manutenção.","cai":["Manutenção corretiva, preventiva e preditiva (diferenças)","Plano de manutenção, ordem de serviço e checklist","Noções de elétrica, hidráulica e ar-condicionado em prédios","Vida útil e registro do histórico de equipamentos","Abrangência: manutenção preventiva e corretiva de equipamentos, instalações prediais e infraestrutura"],"banca":"Corretiva x preventiva x preditiva; ordem de serviço; manutenção predial (elétrica, hidráulica, telhado), plano de manutenção.","pare":"Conceitos e exemplos práticos; nada de cálculo de engenharia.","onde":"Apostila Plantas, Manutenção e Fiscalização"},{"code":"E23","title":"Leitura de plantas, croquis, esquemas e manuais","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Unidades de medida e regra de três.","cai":["Escala (1:50, 1:100) e conversão de medidas da planta para o real","Planta baixa, corte, fachada e croqui","Símbolos comuns (portas, janelas, pontos elétricos e hidráulicos)","Ler manual técnico e esquema de instalação","Leitura e interpretação de projetos técnicos"],"banca":"Escala (1:50, 1:100), cotas, planta baixa x corte x fachada, símbolos (porta, janela), croqui, leitura de manual técnico.","pare":"Escala é o que mais cai: treine contas com ela (junto com m8 e m11).","onde":"Apostila Plantas, Manutenção e Fiscalização O Que Cai E Até Onde Estudar"},{"code":"E24","title":"Acompanhamento e fiscalização de serviços","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Licitações (fiscal e gestor do contrato).","cai":["Fiscal técnico x fiscal administrativo x gestor do contrato","Medição, ateste e registro de ocorrências","Notificação do contratado e sanções (Lei 14.133, noções)","Recebimento provisório e definitivo","Controle da execução dos serviços técnicos e operacionais"],"banca":"Papel do fiscal, registro de ocorrências, medição, recebimento provisório e definitivo, notificação da contratada.","pare":"Estude com a Lei 14.133 (e6).","onde":"Apostila Plantas, Manutenção e Fiscalização + Licitações"},{"code":"E25","title":"Segurança e saúde no trabalho; EPIs","subj":"Específicos","cargo":"SÓ SUPORTE","stars":2,"base":"Saber o que é acidente de trabalho.","cai":["EPI x EPC; obrigações do empregador (fornecer, treinar, fiscalizar) e do empregado (usar, guardar)","CA (Certificado de Aprovação) do EPI","CIPA, SESMT e mapa de riscos (cores dos riscos)","Riscos físicos, químicos, biológicos, ergonômicos e de acidentes","Prevenção de incêndio: classes de fogo e extintores"],"banca":"NR-6 (EPI: deveres do empregador e do empregado, CA), NR-5 (CIPA), riscos ambientais (físico, químico, biológico, ergonômico, de acidente), EPI x EPC, acidente de trajeto.","pare":"NR-6 (EPI) e NR-5 (CIPA) nas noções. Não precisa das NRs inteiras.","onde":"Apostila Segurança do Trabalho, EPI e Indicadores"},{"code":"E26","title":"Prova dissertativa","subj":"Específicos","cargo":"SÓ SUPORTE","stars":3,"base":"Português escrito (concordância, regência, pontuação).","cai":["Estrutura: introdução, desenvolvimento e conclusão","Coesão, coerência e norma padrão (os mesmos atributos da redação oficial)","Respeitar o número de linhas e o tema","Treinar 1 redação por semana com correção"],"banca":"1 questão teórico-prática sobre o conteúdo do cargo, respondida em texto (não em tópicos). Nota de 0 a 10; precisa de 5. Corta quem foge do tema ou não atinge o mínimo de linhas.","pare":"Treine 1 texto por semana, à mão: introdução com a resposta, desenvolvimento com 2 argumentos ligados à lei/norma, conclusão. Temas prováveis: fiscalização de contrato, manutenção, EPI, controle de estoque.","onde":"Pasta 02 - Prova Dissertativa O Que Cai E Até Onde Estudar"}];
 const MAPA_PRIORITIES = [
   { p:1, assunto:'Interpretação de texto + revisão de texto', motivo:'1 em cada 4 questões de Português da INDEPAC' },
   { p:2, assunto:'Porcentagem, regra de três e divisão proporcional', motivo:'Metade das questões de Matemática da INDEPAC' },
@@ -7852,10 +8205,70 @@ function completeReviewItem(id) {
   if (currentView === 'hoje') renderHome();
   showToast('Revisão concluída e sincronizada!');
 }
+/* ==================== REDISTRIBUIR REVISÕES ATRASADAS (MEL-03) ====================
+   Espalha as atrasadas pelos próximos dias (N por dia, a partir de hoje), as mais importantes primeiro:
+   domínio Fraco → sem nível → Médio → Dominado; depois etapa mais cedo (R1 antes de R30); depois a mais antiga.
+   Nunca passa da véspera da prova. A nova data fica em reviewDoneOverrides[id].due (dá para desfazer). */
+const REV_NIVEL_ORDER = { 'Fraco': 0, '': 1, 'Médio': 2, 'Domino': 3 };
+function revStageNum(r) { const m = String(r.stage || '').match(/\d+/); return m ? Number(m[0]) : 99; }
+function planRevRedistribution(perDay) {
+  const today = getTodayISO();
+  const ex = (state.exams || []).find(e => e.id === (state.activeExam || 'SETEC'));
+  const lastDay = ex && ex.date > today ? addDaysISO(ex.date, -1) : addDaysISO(today, 30);
+  const list = getAllReviews().filter(r => r.status === 'overdue' && (!r.exam || r.exam === (state.activeExam || 'SETEC')))
+    .sort((a, b) => (REV_NIVEL_ORDER[a.nivel || ''] ?? 1) - (REV_NIVEL_ORDER[b.nivel || ''] ?? 1) || revStageNum(a) - revStageNum(b) || String(a.due).localeCompare(String(b.due)));
+  const days = []; for (let d = today; d <= lastDay && days.length < 60; d = addDaysISO(d, 1)) days.push(d);
+  if (!days.length) days.push(today);
+  const per = Math.max(perDay, Math.ceil(list.length / days.length));
+  return { list, per, plan: list.map((r, i) => ({ r, date: days[Math.floor(i / per)] })) };
+}
+function openRevRedistribute(perDay) {
+  perDay = Number(perDay) || 6;
+  const p = planRevRedistribution(perDay);
+  if (!p.list.length) { showToast('Nenhuma revisão atrasada.'); return; }
+  const byDay = {}; p.plan.forEach(x => { (byDay[x.date] = byDay[x.date] || []).push(x.r); });
+  const rows = Object.keys(byDay).map(d => `<div style="display:flex;gap:8px;padding:5px 0;border-top:1px solid var(--border);font-size:12.5px;"><strong style="min-width:84px;">${d === getTodayISO() ? 'Hoje' : fmtDateBR(d).slice(0, 5)}</strong><span style="color:var(--text-muted);">${byDay[d].length} · ${byDay[d].slice(0, 3).map(r => escHtml(r.topic)).join(' · ')}${byDay[d].length > 3 ? '…' : ''}</span></div>`).join('');
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Redistribuir ${p.list.length} revisões atrasadas</h3>
+    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">As mais importantes primeiro (domínio fraco, etapa mais cedo, mais antigas), até a véspera da prova.</div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12.5px;">Atrasadas por dia (além das que já vencem no dia): ${[4, 6, 8, 10].map(n => `<button class="btn btn-sm ${n === perDay ? 'btn-primary' : 'btn-soft'}" onclick="openRevRedistribute(${n})">${n}</button>`).join('')}${p.per > perDay ? `<span style="color:var(--warning);">(precisa de ${p.per}/dia para caber até a prova)</span>` : ''}</div>
+    <div style="max-height:300px;overflow:auto;">${rows}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="applyRevRedistribute(${perDay})">Redistribuir</button></div>`);
+}
+function applyRevRedistribute(perDay) {
+  const p = planRevRedistribution(perDay);
+  const prev = {};
+  p.plan.forEach(({ r, date }) => {
+    const cur = state.reviewDoneOverrides[r.id];
+    prev[r.id] = cur ? JSON.parse(JSON.stringify(cur)) : null;
+    state.reviewDoneOverrides[r.id] = Object.assign({}, cur || {}, { due: date, movedFrom: r.due });
+  });
+  state.lastRevRedistrib = { ts: Date.now(), prev };
+  saveState(); closeModal();
+  if (currentView === 'hoje') renderHome(); else renderReviews();
+  showToast(`${p.plan.length} revisões redistribuídas (${p.per} por dia).`);
+}
+function undoRevRedistribute() {
+  const u = state.lastRevRedistrib; if (!u || !u.prev) return;
+  Object.keys(u.prev).forEach(id => {
+    const cur = state.reviewDoneOverrides[id];
+    if (cur && cur.status === 'done') { delete cur.movedFrom; return; } // já foi feita: fica feita
+    if (u.prev[id]) state.reviewDoneOverrides[id] = u.prev[id]; else delete state.reviewDoneOverrides[id];
+  });
+  state.lastRevRedistrib = null;
+  saveState(); renderReviews(); showToast('Redistribuição desfeita.');
+}
+function revRedistributeBar() {
+  const n = getAllReviews().filter(r => r.status === 'overdue').length;
+  const u = state.lastRevRedistrib;
+  if (!n && !u) return '';
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border-radius:12px;background:var(--tint-2);font-size:12.5px;">
+    <span>${n ? `<strong>${n} revisões atrasadas.</strong> Espalhe pelos próximos dias para ter uma pilha diária realista.` : 'Revisões redistribuídas.'}</span>
+    <span style="display:flex;gap:6px;">${n ? `<button class="btn btn-primary btn-sm" onclick="openRevRedistribute(6)">Redistribuir</button>` : ''}${u ? `<button class="btn btn-soft btn-sm" onclick="undoRevRedistribute()">Desfazer redistribuição</button>` : ''}</span></div>`;
+}
 function renderReviews(){
   updateReviewBadges();
   const sf=document.getElementById('revSubjFilter').value, list=getAllReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
-  document.getElementById('reviewsList').innerHTML = list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>IA</th><th>Concluir</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button><button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" title="Importar retorno da IA (revisão, domínio ou questões)" onclick="openAiAssistantModal(true)">📥 Importar retorno da IA</button></div></td><td style="white-space:nowrap;">${r.status!=='done'?`<button class="btn btn-sm" style="padding:4px 10px;font-size:11px;font-weight:700;background:var(--success-bg);color:var(--success);border:1px solid var(--success);" onclick="completeReviewItem('${r.id}')">✓ Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>';
+  document.getElementById('reviewsList').innerHTML = (revTab === 'overdue' ? revRedistributeBar() : '') + (list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>IA</th><th>Concluir</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button><button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" title="Importar retorno da IA (revisão, domínio ou questões)" onclick="openAiAssistantModal(true)">📥 Importar retorno da IA</button></div></td><td style="white-space:nowrap;">${r.status!=='done'?`<button class="btn btn-sm" style="padding:4px 10px;font-size:11px;font-weight:700;background:var(--success-bg);color:var(--success);border:1px solid var(--success);" onclick="completeReviewItem('${r.id}')">✓ Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>');
 }
 /* Botão de IA do Plano de hoje: assunto ainda não estudado → "Estudar assunto novo (do zero)";
    assunto já estudado ou atividade de revisão → "Gerar revisão completa do assunto (com erros)" */
@@ -7866,7 +8279,7 @@ function aiTargetForPlanItem(item) {
   const topics = getTopics();
   const nClean = normTxt(clean);
   const t = (item.tid && topics.find(x => x.id === item.tid)) ||
-    topics.find(x => x.subj === item.subj && normTxt(x.name) === nClean) ||
+    topics.find(x => x.subj === item.subj && topicNameIs(x, nClean)) ||
     topics.find(x => x.subj === item.subj && nClean.length > 4 && (normTxt(x.name).includes(nClean) || nClean.includes(normTxt(x.name))));
   const studied = !!(t && t.studied);
   return { mode: (isRev || studied) ? 'review' : 'study', topic: t ? t.name : clean, tid: t ? t.id : (item.tid || '') };
@@ -8258,6 +8671,8 @@ function openBuildSimModal() {
       </div>
     </div>
   `);
+  // Concurso SETEC ativo: já abre no formato da prova (40 questões: 10 Português, 10 Matemática, 20 Específicos/Informática)
+  if (state.activeExam !== 'CETESB') { const m = document.getElementById('sbModality'); if (m) { m.value = 'oficial_setec'; onSimModalityChange('oficial_setec'); } }
   updateSimBuilderCount();
   if (window.lucide) lucide.createIcons();
 }
@@ -8875,17 +9290,169 @@ function showDayDetail(y){
   document.getElementById('dayDetailBox').innerHTML=`<div class="grid-2" style="gap:10px;"><div style="padding:12px;border-radius:12px;background:var(--tint-2);"><div style="font-size:11.5px;color:var(--text-muted);">Horas</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${fmtHM(mins)}</div></div><div style="padding:12px;border-radius:12px;background:var(--tint-1);"><div style="font-size:11.5px;color:var(--text-muted);">Questões</div><div class="kpi-big tabular" style="font-size:22px;font-weight:800;">${qf?`${qa}/${qf}`:'—'}</div></div></div>`;
 }
 
-function renderConfig(){ renderNotaCfg(); renderExtImportCard(); updateAccountUI();
+function renderConfig(){ renderNotaCfg(); renderExtImportCard(); updateAccountUI(); renderBackupBox();
   const gIn=document.getElementById('cfgGeminiUrl'); if(gIn) gIn.value=state.geminiProjectUrl||'https://gemini.google.com/app';
   const nIn=document.getElementById('cfgNotebookUrl'); if(nIn) nIn.value=state.notebookUrl||'https://notebooklm.google.com/';
   const h=REAL.historicoImportadoKeys;
   const its=[['Academia do dia',h.acad_dias+' dias'],['Lei Seca (SRS)',h.ls_artigos+' artigos'],['Tabuada (SRS)',h.tab_fatos+' fatos'],['Pontos de atenção',h.pa_pontos_atencao+' notas'],['Nota prevista',h.nh_nota_prevista+' dias'],['Tempos tópico',h.ttime_tempos_topico+' tópicos'],['Remanejamentos',h.dayOv_remanejamentos+' itens'],['Folgas salvas',(h.folgas||[]).length+' datas']];
   document.getElementById('histImpGrid').innerHTML=its.map(([k,v])=>`<div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);"><div style="font-size:11.5px;color:var(--text-muted);">${k}</div><div class="tabular" style="font-size:16px;font-weight:700;margin-top:2px;">${v}</div></div>`).join('');
 }
-function handleBackupUpload(ev){ const f=ev.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const p=JSON.parse(r.result); state.backupSnapshot={fileName:f.name,ts:Date.now()}; saveState(); document.getElementById('importReportBox').innerHTML=`<div style="color:var(--success);font-size:12.5px;"><strong>Validado:</strong> ${Object.keys(p).length} módulos preservados.</div>`; document.getElementById('undoImportBtn').style.display='inline-flex'; showToast('Backup importado!'); }catch(e){ showToast('JSON inválido'); } }; r.readAsText(f); }
-function undoLastImport(){ state.backupSnapshot=null; saveState(); document.getElementById('importReportBox').innerHTML=''; document.getElementById('undoImportBtn').style.display='none'; showToast('Desfeito.'); }
+/* ==================== BACKUP QUE RESTAURA + CÓPIAS AUTOMÁTICAS DIÁRIAS ====================
+   - Importar JSON: mostra uma prévia (de quando é, quantos itens) e só restaura depois de confirmar.
+   - Antes de restaurar, guarda uma cópia do estado atual: "Desfazer restauração" volta a ela.
+   - Questões e erros: junta (não apaga os que você tem agora). O resto volta a ser como no backup.
+   - Cópia automática: a 1ª abertura de cada dia guarda uma cópia completa no aparelho (últimos 7 dias). */
+const AUTO_BACKUP_DAYS = 7;
+let _pendingRestore = null;
+function backupStateFrom(p) {
+  if (!p || typeof p !== 'object') return null;
+  const s = syncIsPlainObj(p.state) ? p.state : p;
+  const known = ['customSessions', 'planOverrides', 'todayTasks', 'customReviews', 'qLog', 'customQuestions', 'topicOverrides'];
+  return known.filter(k => k in s).length >= 2 ? s : null;
+}
+function backupCounts(s) {
+  const n = k => Array.isArray(s && s[k]) ? s[k].length : 0;
+  const days = Object.values((s && s.planOverrides) || {}).filter(d => d && (d.b1Done || d.b2Done)).length;
+  const min = (s && s.customSessions || []).reduce((a, x) => a + (Number(x && x.min) || 0), 0);
+  return [['Sessões de estudo', n('customSessions'), fmtHM(min)], ['Questões registradas', n('qLog')], ['Questões no banco', n('customQuestions')], ['Erros no caderno', n('customErrors')], ['Revisões', n('customReviews')], ['Tarefas do plano de hoje', n('todayTasks')], ['Simulados', n('customSims')], ['Blocos do plano concluídos', days]];
+}
+function openRestorePreview(s, origem, whenTs) {
+  _pendingRestore = s;
+  const now = backupCounts(state), bk = backupCounts(s);
+  const rows = bk.map((r, i) => `<tr><td style="padding:4px 8px;">${escHtml(r[0])}</td><td class="tabular" style="padding:4px 8px;text-align:right;">${now[i][1]}${now[i][2] ? ' · ' + now[i][2] : ''}</td><td class="tabular" style="padding:4px 8px;text-align:right;font-weight:700;">${r[1]}${r[2] ? ' · ' + r[2] : ''}</td></tr>`).join('');
+  const when = whenTs ? new Date(whenTs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'data desconhecida';
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Restaurar dados?</h3>
+    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">${escHtml(origem)} · salvo em <strong>${escHtml(when)}</strong></div>
+    <table style="width:100%;font-size:12.5px;border-collapse:collapse;"><thead><tr><th style="text-align:left;padding:4px 8px;">O quê</th><th style="text-align:right;padding:4px 8px;">Agora</th><th style="text-align:right;padding:4px 8px;">No backup</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="font-size:12px;color:var(--text-muted);margin-top:10px;line-height:1.5;">Tudo volta a ser como no backup, <strong>menos questões e erros</strong>, que são juntados (nenhum dos atuais é apagado). Antes, uma cópia de agora é guardada: dá para <strong>desfazer</strong>. Os outros aparelhos recebem a restauração pela nuvem.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;"><button class="btn btn-outline" onclick="_pendingRestore=null;closeModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmRestore()">Restaurar</button></div>`);
+}
+function handleBackupUpload(ev) {
+  const inp = ev.target, f = inp.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    inp.value = '';
+    let p; try { p = JSON.parse(r.result); } catch (e) { showToast('Arquivo inválido: não é um JSON.'); return; }
+    const s = backupStateFrom(p);
+    if (!s) { showToast('Este arquivo não parece um backup do studyera.'); return; }
+    openRestorePreview(s, 'Arquivo ' + f.name, Date.parse(p.exportedAt || '') || Number(s.updatedAt) || 0);
+  };
+  r.readAsText(f);
+}
+function fullStateCopy() { return JSON.parse(JSON.stringify(state)); }
+function applyRestoredState(src) {
+  const next = JSON.parse(JSON.stringify(src));
+  stripDropped(next);
+  ['updatedAt', 'syncRev', 'appVer', 'shardsV', 'activeExam', '_tomb', 'backupSnapshot', 'timerState'].forEach(k => { delete next[k]; });
+  SHARD_KEYS.forEach(k => { next[k] = unionById(state[k], Array.isArray(next[k]) ? next[k] : []); });
+  Object.keys(next).forEach(k => { state[k] = next[k]; });
+  ['planOverrides', 'topicOverrides', 'mapaChecks', 'mapaFinalChecks', 'errorRevOverrides', 'errorMotOverrides', 'errorStageOverrides', 'errorNoteOverrides', 'errorAttempts', 'reviewDoneOverrides', 'hiddenPA', 'reviewNivel', 'solvedQIds'].forEach(k => { if (!syncIsPlainObj(state[k])) state[k] = {}; });
+  ['customReviews', 'qLog', 'attentionPoints', 'hiddenQIds', 'notebooks', 'todayTasks', 'todayPriorityIds', 'customSessions', 'customSims', 'wrongQIds'].forEach(k => { if (!Array.isArray(state[k])) state[k] = []; });
+  try { ensureAllErrorQuestions(); } catch (e) {}
+  saveState();
+  try { applyTheme(state.theme || 'lavanda-clean', true); applyLayout(state.layout || 'editorial-bento', true); } catch (e) {}
+  if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
+}
+async function confirmRestore() {
+  const s = _pendingRestore; _pendingRestore = null; if (!s) return;
+  closeModal();
+  const undo = { ts: Date.now(), state: fullStateCopy() };
+  const ok = idbOk && await LocalBig.set('undo_restore', undo);
+  if (!ok) { try { localStorage.setItem(STORAGE_KEY + '_undo', JSON.stringify(undo)); } catch (e) { if (!confirm('Não deu para guardar a cópia para desfazer (sem espaço). Restaurar mesmo assim?')) return; } }
+  applyRestoredState(s);
+  try { localStorage.setItem(STORAGE_KEY + '_undo_ts', String(undo.ts)); } catch (e) {}
+  renderBackupBox();
+  showToast('Backup restaurado! Se precisar, use "Desfazer restauração".');
+}
+async function undoLastImport() {
+  let u = idbOk ? await LocalBig.get('undo_restore') : null;
+  if (!u) { try { u = JSON.parse(localStorage.getItem(STORAGE_KEY + '_undo') || 'null'); } catch (e) {} }
+  if (!u || !u.state) { showToast('Não há restauração para desfazer.'); return; }
+  if (!confirm('Voltar os dados para como estavam antes da restauração?')) return;
+  applyRestoredState(u.state);
+  if (idbOk) await LocalBig.set('undo_restore', null);
+  try { localStorage.removeItem(STORAGE_KEY + '_undo'); localStorage.removeItem(STORAGE_KEY + '_undo_ts'); } catch (e) {}
+  renderBackupBox();
+  showToast('Restauração desfeita.');
+}
+/* Cópia automática: guarda uma por dia (a 1ª abertura do dia), mantém as últimas 7 */
+async function autoDailyBackup() {
+  if (!idbOk || !localArraysReady || _resettingTest) return;
+  const today = getTodayISO();
+  const idx = (await LocalBig.get('daily_index')) || [];
+  if (idx.includes(today)) return;
+  if (!(Number(state.updatedAt) > 0)) return;
+  const ok = await LocalBig.set('daily_' + today, { ts: Date.now(), state: fullStateCopy() });
+  if (!ok) return;
+  const next = [today, ...idx.filter(d => d !== today)].sort().reverse();
+  const keep = next.slice(0, AUTO_BACKUP_DAYS), drop = next.slice(AUTO_BACKUP_DAYS);
+  for (const d of drop) await LocalBig.set('daily_' + d, null);
+  await LocalBig.set('daily_index', keep);
+}
+async function renderBackupBox() {
+  const box = document.getElementById('autoBackupBox'); if (!box) return;
+  const undoTs = Number(localStorage.getItem(STORAGE_KEY + '_undo_ts')) || 0;
+  const ub = document.getElementById('undoImportBtn');
+  if (ub) { ub.style.display = undoTs ? 'inline-flex' : 'none'; ub.textContent = undoTs ? 'Desfazer restauração (' + new Date(undoTs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'Desfazer'; }
+  if (!idbOk) { box.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Cópias automáticas indisponíveis neste navegador.</div>'; return; }
+  const idx = (await LocalBig.get('daily_index')) || [];
+  box.innerHTML = `<div style="font-size:12.5px;font-weight:700;margin:12px 0 6px;">Cópias automáticas deste aparelho (últimos ${AUTO_BACKUP_DAYS} dias)</div>` + (idx.length ? idx.map(d => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><span>${fmtDateBR(d)}${d === getTodayISO() ? ' · início de hoje' : ''}</span><button class="btn btn-soft btn-sm" onclick="previewDailyBackup('${d}')">Ver e restaurar</button></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);">A primeira cópia é feita hoje, ao abrir o site.</div>');
+}
+async function previewDailyBackup(d) {
+  const c = await LocalBig.get('daily_' + d);
+  if (!c || !c.state) { showToast('Cópia não encontrada.'); renderBackupBox(); return; }
+  openRestorePreview(c.state, 'Cópia automática de ' + fmtDateBR(d), c.ts);
+}
 function exportFullBackup(){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'studyera.',exportedAt:new Date().toISOString(),state,data:REAL},null,2)],{type:'application/json'})); a.download='studyera-backup.json'; a.click(); }
-function exportICS(){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(["BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nDTSTART:20270117T080000\nSUMMARY:Prova SETEC\nEND:VEVENT\nEND:VCALENDAR"],{type:'text/calendar'})); a.download='studyera.ics'; a.click(); }
+/* MEL-08: exporta o plano de verdade para o calendário (iPhone/Google/Outlook): um evento de dia inteiro por dia
+   pendente até a prova, com cada assunto do dia e as revisões que vencem nele; e a prova às 08:00.
+   Dias sem data recebem a data prevista (o dia ativo é hoje e os seguintes vêm um por dia). */
+function _icsEsc(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
+function _icsFold(line) { const enc = new TextEncoder(), out = []; let cur = '', bytes = 0; for (const ch of line) { const b = enc.encode(ch).length; if (bytes + b > 74) { out.push(cur); cur = ' '; bytes = 1; } cur += ch; bytes += b; } out.push(cur); return out.join('\r\n'); }
+function _icsDate(iso) { return String(iso).replace(/-/g, ''); }
+function exportICS() {
+  const today = getTodayISO();
+  const examId = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  const ex = (state.exams || []).find(e => e.id === examId) || {};
+  const examDate = ex.date || (typeof getExamDate === 'function' ? getExamDate(examId) : '');
+  const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(examId === 'CETESB') : { activeDayNum: 1 };
+  const days = getPlanDays().filter(d => !d.done && (!d.exam || d.exam === examId));
+  let cursor = today;
+  days.forEach(d => {
+    if (d.date && d.date >= today) { if (d.date > cursor) cursor = d.date; return; }
+    if (d.dayNum >= (todayP.activeDayNum || 1) || (d.date && d.date < today)) { d._icsDate = cursor; cursor = addDaysISO(cursor, 1); }
+  });
+  const revs = getAllReviews().filter(r => r.status !== 'done' && r.due);
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//studyera//plano//PT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:studyera · Plano ' + examId];
+  let n = 0;
+  const byDate = {};
+  days.forEach(d => {
+    const date = d._icsDate || d.date; if (!date || date < today || (examDate && date >= examDate)) return;
+    const g = byDate[date] = byDate[date] || { nums: [], items: [] };
+    ['b1', 'b2'].forEach(slot => { if (d[slot] && !d[slot + 'Done']) splitPlanBlock(d[slot], d.qSubj).forEach(p => g.items.push(p.subj ? p.subj + ': ' + p.text : p.text)); });
+    g.nums.push(d.dayNum);
+  });
+  Object.keys(byDate).sort().forEach(date => {
+    const g = byDate[date], items = g.items, d = { dayNum: g.nums.length > 1 ? g.nums[0] + '–' + g.nums[g.nums.length - 1] : g.nums[0] };
+    if (!items.length) return;
+    const rv = revs.filter(r => r.due === date);
+    const desc = items.map(t => '• ' + t).join('\n') + (rv.length ? '\n\nRevisões do dia (' + rv.length + '):\n' + rv.slice(0, 12).map(r => '↻ ' + r.topic + (r.stage ? ' (' + r.stage + ')' : '')).join('\n') : '') + '\n\nAbrir: https://raphaellafs6.github.io/study-era/';
+    const next = addDaysISO(date, 1);
+    L.push('BEGIN:VEVENT', 'UID:studyera-' + examId + '-' + _icsDate(date) + '@studyera', 'DTSTAMP:' + stamp, 'DTSTART;VALUE=DATE:' + _icsDate(date), 'DTEND;VALUE=DATE:' + _icsDate(next),
+      _icsFold('SUMMARY:' + _icsEsc('📚 ' + (String(d.dayNum).includes('–') ? 'Dias ' : 'Dia ') + d.dayNum + ' · ' + items.slice(0, 2).join(' + ') + (items.length > 2 ? ' +' + (items.length - 2) : ''))),
+      _icsFold('DESCRIPTION:' + _icsEsc(desc)), 'TRANSP:TRANSPARENT', 'END:VEVENT');
+    n++;
+  });
+  if (examDate) L.push('BEGIN:VEVENT', 'UID:studyera-prova-' + examId + '@studyera', 'DTSTAMP:' + stamp, 'DTSTART:' + _icsDate(examDate) + 'T080000', 'DTEND:' + _icsDate(examDate) + 'T120000',
+    _icsFold('SUMMARY:' + _icsEsc('🎯 Prova ' + (ex.full || examId))), 'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:Prova amanhã', 'END:VALARM', 'END:VEVENT');
+  L.push('END:VCALENDAR');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([L.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }));
+  a.download = 'studyera-plano-' + examId.toLowerCase() + '.ics'; a.click();
+  showToast(n + ' dia(s) de estudo + a prova exportados. No iPhone, abra o arquivo e toque em "Adicionar tudo".');
+  return L.join('\r\n');
+}
 function toggleGamif(){ state.gamification=!state.gamification; saveState(); document.getElementById('gamifToggleBtn').textContent=state.gamification?'Ativado':'Desativado'; }
 
 document.getElementById('openSearchBtn').onclick = () => { openModal(`<h3 style="font-size:17px;margin-bottom:8px;">Ir rápido / Buscar no studyera.</h3><input class="input" id="gSearchInput" placeholder="Digite Sessões, Desempenho, Aparência, Simulados, Cronômetro, Questões..." oninput="runFullGlobalSearch(this.value)" onkeydown="if(event.key==='Enter'){const b=document.querySelector('#gSearchRes button[data-gsearch-idx=\"0\"]');if(b){event.preventDefault();b.click();}}" autofocus /><div id="gSearchRes" style="margin-top:12px;max-height:58vh;overflow-y:auto;"></div>`); runFullGlobalSearch(''); };
@@ -9289,8 +9856,13 @@ function selectOfficialBancaExamples(count) {
   return { picked, totalMatching: scored.length };
 }
 
+/* Tópicos da Árvore cujo card do Mapa não sai certo pela busca de palavras: '' = sem card (tópico "Base", pré-requisito) */
+const TOPIC_MAPA_OVERRIDE = { pb1: '', pb2: '', a3: 'E6' };
 function findMapaScopeForTopic(subj, topicStr) {
-  const blocks = (typeof REAL !== 'undefined' && Array.isArray(REAL.mapa)) ? REAL.mapa : [];
+  const tpo = typeof getTopics === 'function' && topicStr ? getTopics().find(t => topicNameIs(t, topicStr)) : null;
+  if (tpo && (tpo.id in TOPIC_MAPA_OVERRIDE)) return TOPIC_MAPA_OVERRIDE[tpo.id] ? (MAPA_EDITAL.find(b => b.code === TOPIC_MAPA_OVERRIDE[tpo.id]) || null) : null;
+  // Lista real do Mapa do Edital (antes lia REAL.mapa, que não existe — por isso o limite nunca entrava nos prompts)
+  const blocks = (typeof MAPA_EDITAL !== 'undefined' && Array.isArray(MAPA_EDITAL)) ? MAPA_EDITAL : ((typeof REAL !== 'undefined' && Array.isArray(REAL.mapa)) ? REAL.mapa : []);
   if (!blocks.length || !topicStr) return null;
   const nt = normTxt(topicStr);
   const tokens = nt.split(/[^a-z0-9]+/).filter(w => w.length >= 4);
@@ -9358,6 +9930,17 @@ function selectPersonalDifficultyExamples(count, poolMode) {
   }));
 }
 
+/* MEL-06: prompt de planejamento "Resumido" (só o que muda a decisão: atrasos, fracos, próximas 2 semanas) */
+function aiPromptIsShort() { return /^plan_/.test(aiState.goalId || '') && aiState.promptSize === 'resumido'; }
+function setAiPromptSize(v) { aiState.promptSize = v; document.querySelectorAll('[data-aisize]').forEach(b => b.classList.toggle('active', b.dataset.aisize === v)); _refreshAiPromptBox(); _updateAiSizeHint(); }
+function _updateAiSizeHint() {
+  const el = document.getElementById('aiSizeHint'); if (!el) return;
+  const keep = aiState.promptSize; const sizes = {};
+  ['completo', 'resumido'].forEach(v => { aiState.promptSize = v; try { sizes[v] = buildAiPromptText().length; } catch (e) { sizes[v] = 0; } });
+  aiState.promptSize = keep;
+  const k = n => Math.round(n / 1000) + ' mil';
+  el.textContent = 'Completo: ~' + k(sizes.completo) + ' caracteres · Resumido: ~' + k(sizes.resumido) + ' (cabe melhor nas versões gratuitas das IAs)';
+}
 function buildAiContextXml(opts) {
   const d = aiState.selectedData || {};
   const customOnly = Boolean(opts && opts.customTopicOnly);
@@ -9378,8 +9961,13 @@ function buildAiContextXml(opts) {
       // Planejamento: a IA precisa do edital INTEIRO (todas as matérias e os dois cargos), com o id e a prioridade de cada assunto
       const prMap = {};
       try { computeTopicPriorityIndex(aiState.examId).forEach(p => { if (p.tid) prMap[p.tid] = p; }); } catch (e) {}
-      const all = getTopics().filter(t => !t.exam || t.exam === aiState.examId || /ambos/i.test(t.exam));
-      if (all.length) blocks.push(`<conteudo_programatico completo="sim" total_assuntos="${all.length}" estudados="${all.filter(t => t.studied).length}">\n${all.map(t => { const p = prMap[t.id]; return `  <assunto id="${_xmlEsc(t.id)}" materia="${_xmlEsc(t.subj)}" cargo="${_xmlEsc(t.cargo || 'Ambos')}" dominio="${_xmlEsc(t.nivel || 'Sem classificação')}" estudado="${t.studied ? 'sim' : 'nao'}"${p ? ` prioridade="${p.score}" motivo_prioridade="${_xmlEsc(p.reason)}"` : ''}>${_xmlEsc(t.name)}</assunto>`; }).join('\n')}\n</conteudo_programatico>`);
+      const allExam = getTopics().filter(t => !t.exam || t.exam === aiState.examId || /ambos/i.test(t.exam));
+      const shortP = aiPromptIsShort();
+      const all = shortP ? allExam.filter(t => !(t.studied && /domin/i.test(String(t.nivel || '')))) : allExam;
+      if (shortP) {
+        const top = all.map(t => ({ t, p: prMap[t.id] })).sort((a, b) => (Number(b.p && b.p.score) || 0) - (Number(a.p && a.p.score) || 0)).slice(0, 30);
+        blocks.push(`<assuntos_prioritarios versao="resumida" total_edital="${allExam.length}" estudados="${allExam.filter(t => t.studied).length}" dominados_omitidos="${allExam.length - all.length}" listados="${top.length}">\n<!-- id · matéria · domínio · estudado · prioridade · assunto (os 30 de maior prioridade; use estes ids) -->\n${top.map(({ t, p }) => `${t.id} · ${t.subj} · ${t.nivel || 'sem nível'} · ${t.studied ? 'estudado' : 'não estudado'} · ${p ? p.score : '-'} · ${_xmlEsc(t.name)}`).join('\n')}\n</assuntos_prioritarios>`);
+      } else if (all.length) blocks.push(`<conteudo_programatico completo="${shortP ? 'não: só assuntos ainda não dominados (os dominados foram omitidos para encurtar)' : 'sim'}" total_assuntos="${allExam.length}" estudados="${allExam.filter(t => t.studied).length}"${shortP ? ` listados="${all.length}"` : ''}>\n${all.map(t => { const p = prMap[t.id]; return `  <assunto id="${_xmlEsc(t.id)}" materia="${_xmlEsc(t.subj)}" cargo="${_xmlEsc(t.cargo || 'Ambos')}" dominio="${_xmlEsc(t.nivel || 'Sem classificação')}" estudado="${t.studied ? 'sim' : 'nao'}"${p ? ` prioridade="${p.score}" motivo_prioridade="${_xmlEsc(p.reason)}"` : ''}>${_xmlEsc(t.name)}</assunto>`; }).join('\n')}\n</conteudo_programatico>`);
     }
     const topics = isPlanningCtx ? [] : getTopics().filter(t => {
       if (aiState.subj && aiState.subj !== 'Todas' && t.subj !== aiState.subj) return false;
@@ -9436,8 +10024,8 @@ function buildAiContextXml(opts) {
     const pendErr = typeof getAllErrors === 'function' ? getAllErrors().filter(e => !e.rev).length : 0;
     let revList = '';
     if (/^plan_/.test(aiState.goalId || '')) {
-      const lim = addDaysISO(getTodayISO(), 40);
-      const rs = getAllReviews().filter(r => r.status !== 'done' && r.due && r.due <= lim);
+      const lim = addDaysISO(getTodayISO(), aiPromptIsShort() ? 14 : 40);
+      const rs = getAllReviews().filter(r => r.status !== 'done' && r.due && r.due <= lim).slice(0, aiPromptIsShort() ? 40 : 150);
       revList = rs.length ? `\n  <lista_revisoes_marcadas total="${rs.length}">\n${rs.slice(0, 150).map(r => `    <revisao data="${_xmlEsc(r.due)}" situacao="${r.status === 'overdue' ? 'atrasada' : (r.status === 'today' ? 'hoje' : 'futura')}" materia="${_xmlEsc(r.subj || '')}" etapa="${_xmlEsc(r.stage || '')}">${_xmlEsc(r.topic || '')}</revisao>`).join('\n')}\n  </lista_revisoes_marcadas>` : '';
     }
     blocks.push(`<revisoes_pendencias>\n  <revisoes atrasadas="${rc.overdue}" hoje="${rc.today}" futuras="${rc.upcoming}" concluidas="${rc.done}" />\n  <erros_pendentes_total>${pendErr}</erros_pendentes_total>${revList}\n</revisoes_pendencias>`);
@@ -9448,7 +10036,7 @@ function buildAiContextXml(opts) {
     // Planejamento: a IA vê TODOS os dias que faltam até a prova (com data prevista); outros objetivos: só os próximos 10
     const isPlanning = /^plan_/.test(aiState.goalId || '');
     const pendAll = days.filter(x => !x.done);
-    const pend = isPlanning ? pendAll : pendAll.slice(0, 10);
+    const pend = isPlanning ? (aiPromptIsShort() ? pendAll.slice(0, 14) : pendAll) : pendAll.slice(0, 10);
     const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(aiState.examId === 'CETESB') : { activeDayNum: 1, overdueCount: 0 };
     { // data prevista para dias sem data: o dia ativo é hoje e os seguintes vêm um por dia
       let cursor = getTodayISO();
@@ -9499,9 +10087,10 @@ function buildAiPromptText() {
       ? `\n<questoes_e_erros_por_palavras_chave palavras_chave="${_xmlEsc(customTopicTrim)}" erros="${kwMatches.matchedErrors.length}" questoes="${kwMatches.matchedQuestions.length}">\n${kwMatches.matchedErrors.map(e => `  <erro id="${_xmlEsc(e.id)}" materia="${_xmlEsc(e.subj)}" assunto="${_xmlEsc(e.topic)}">\n    <texto>${_xmlEsc(String(e.txt||'').slice(0, 420))}</texto>\n    <gabarito>${_xmlEsc(String(e.ok||'').slice(0, 320))}</gabarito>\n  </erro>`).join('\n')}\n${kwMatches.matchedQuestions.map(q => `  <questao id="${_xmlEsc(q.id)}" materia="${_xmlEsc(q.subj)}" assunto="${_xmlEsc(q.topic)}">\n    <enunciado>${_xmlEsc(String(q.q||'').slice(0, 420))}</enunciado>\n    ${q.exp ? `<gabarito>${_xmlEsc(String(q.exp).slice(0, 300))}</gabarito>` : ''}\n  </questao>`).join('\n')}\n</questoes_e_erros_por_palavras_chave>`
       : `\n<tema_solicitado_sem_questoes_no_banco materia="${_xmlEsc(aiState.subj)}" tema="${_xmlEsc(customTopicTrim)}">Nenhuma questão ou erro prévio cadastrado no banco para "${_xmlEsc(customTopicTrim)}". Elabore a revisão completa mesmo assim com base no seu conhecimento da banca ${_xmlEsc(prof.banca)}.</tema_solicitado_sem_questoes_no_banco>`)
     : '';
-  const mapaScope = (isRevGoal && typeof findMapaScopeForTopic === 'function') ? findMapaScopeForTopic(aiState.subj, customTopicTrim || (focusRev && focusRev.topic) || (topicObj && topicObj.name) || '') : null;
+  const isTopicQGoal = ['rev_questions', 'gen_questions', 'train_weaknesses', 'err_exercises'].includes(aiState.goalId) && Boolean(customTopicTrim || aiState.tid || focusRev || focusErr);
+  const mapaScope = ((isRevGoal || isTopicQGoal) && typeof findMapaScopeForTopic === 'function') ? findMapaScopeForTopic(aiState.subj, customTopicTrim || (focusRev && focusRev.topic) || (topicObj && topicObj.name) || '') : null;
   const mapaXml = mapaScope
-    ? `\n<escopo_edital_e_limite bloco="${_xmlEsc(mapaScope.code)}" titulo="${_xmlEsc(mapaScope.title)}">\n  <base_antes_de_tudo>${_xmlEsc(mapaScope.base || '')}</base_antes_de_tudo>\n  <como_a_banca_cobra>${_xmlEsc(mapaScope.banca || '')}</como_a_banca_cobra>\n  <o_que_cai_na_prova>${_xmlEsc((mapaScope.cai || []).join('; '))}</o_que_cai_na_prova>\n  <pare_aqui_nao_va_alem>${_xmlEsc(mapaScope.pare || '')}</pare_aqui_nao_va_alem>\n</escopo_edital_e_limite>`
+    ? `\n<escopo_edital_e_limite bloco="${_xmlEsc(mapaScope.code)}" titulo="${_xmlEsc(mapaScope.title)}" cargo="${_xmlEsc(mapaScope.cargo || 'AMBOS')}" fonte="Mapa do Edital do StudyEra (Anexo II do Edital 01/2026)">\n  <base_antes_de_tudo>${_xmlEsc(mapaScope.base || '')}</base_antes_de_tudo>\n  <como_a_banca_cobra>${_xmlEsc(mapaScope.banca || '')}</como_a_banca_cobra>\n  <o_que_cai_na_prova>${_xmlEsc((mapaScope.cai || []).join('; '))}</o_que_cai_na_prova>\n  <pare_aqui_nao_va_alem>${_xmlEsc(mapaScope.pare || '')}</pare_aqui_nao_va_alem>\n</escopo_edital_e_limite>`
     : '';
   const contextXml = contextXmlBase + focusXml + revXml + kwXml + mapaXml;
 
@@ -9530,7 +10119,7 @@ function buildAiPromptText() {
       : '[\n      "O servidor entregou o relatório à diretora ontem.",\n      "O atendimento ocorre de 8h à 17h.",\n      "Refiro-me à pessoas comprometidas com o setor.",\n      "O documento foi redigido à lápis.",\n      "Fomos à pé até o protocolo."\n    ]';
     const jsonExample = `<few_shot_example>\n[\n  {\n    "exam": "${aiState.examId}",\n    "cargo": "${cargoJsonVal}",\n    "subj": "Português",\n    "topic": "Crase",\n    "lv": "M",\n    "banca": "${prof.banca} (IA)",\n    "q": "Assinale a alternativa em que o emprego do acento indicativo de crase está em conformidade com a norma-padrão.",\n    "opts": ${sampleOpts},\n    "ans": 0,\n    "exp": "Correta a alternativa A: há preposição 'a' exigida pelo verbo 'entregar' + artigo 'a' antes de 'diretora'."\n  }\n]\n</few_shot_example>`;
 
-    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" ("Português" | "Matemática" | "Informática" | "Específicos"), "topic", "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
+    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n${mapaScope ? '0. ESCOPO DO EDITAL: cobre apenas o que está em <o_que_cai_na_prova> do bloco <escopo_edital_e_limite> (no estilo de <como_a_banca_cobra>) e NÃO cobre nada além de <pare_aqui_nao_va_alem>.\n' : ''}1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" ("Português" | "Matemática" | "Informática" | "Específicos"), "topic", "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
   }
 
   const isPlanGoal = ['plan_eval', 'plan_prio', 'perf_analyze', 'perf_gaps', 'perf_strategy', 'err_diagnose'].includes(aiState.goalId);
@@ -9538,7 +10127,7 @@ function buildAiPromptText() {
   const focusTopicVal = customTopicTrim || (focusErr && focusErr.topic) || (focusRev && focusRev.topic) || (topicObj && topicObj.name) || 'Assunto revisado';
   const focusTidVal = (focusRev && focusRev.tid) || (topicObj && topicObj.id) || '';
   const focusErrIdVal = (focusErr && focusErr.id) || '';
-  const revTopicInstr = `Elabore uma revisão OBJETIVA, porém BEM DESCRITIVA especificamente sobre "${focusTopicVal}" (Matéria: ${focusSubjVal}). Foque 100% em "${focusTopicVal}", mesmo que não existam questões ou erros cadastrados no banco para este tema. Estruture para estudo ativo: 1) Conceitos principais e regras essenciais; 2) Exceções importantes e o que NÃO pode esquecer de jeito nenhum; 3) Pontos de atenção e pegadinhas reais da banca ${prof.banca}; 4) Prática ativa com nível real de prova: além das perguntas de conceito, inclua OBRIGATORIAMENTE pelo menos 2 a 3 questões difíceis no padrão ${prof.banca} (com armadilhas e aplicação prática) e analise os erros/questões relacionados no contexto (se houver).`;
+  const revTopicInstr = `Elabore uma revisão OBJETIVA, porém BEM DESCRITIVA especificamente sobre "${focusTopicVal}" (Matéria: ${focusSubjVal}). Foque 100% em "${focusTopicVal}", mesmo que não existam questões ou erros cadastrados no banco para este tema. ${mapaScope ? 'RESPEITE o escopo em <escopo_edital_e_limite>: revise o que está em <o_que_cai_na_prova> e não aprofunde além de <pare_aqui_nao_va_alem>. ' : ''}Estruture para estudo ativo: 1) Conceitos principais e regras essenciais; 2) Exceções importantes e o que NÃO pode esquecer de jeito nenhum; 3) Pontos de atenção e pegadinhas reais da banca ${prof.banca}; 4) Prática ativa com nível real de prova: além das perguntas de conceito, inclua OBRIGATORIAMENTE pelo menos 2 a 3 questões difíceis no padrão ${prof.banca} (com armadilhas e aplicação prática) e analise os erros/questões relacionados no contexto (se houver).`;
   const studyNewInstr = `Elabore uma AULA COMPLETA DO ZERO sobre "${focusTopicVal}" (Matéria: ${focusSubjVal}) para o nível da banca ${prof.banca} (${prof.inst}). ${mapaScope ? `RESPEITE RIGOROSAMENTE o escopo em <escopo_edital_e_limite> e o limite <pare_aqui_nao_va_alem> (não aprofunde em conteúdo que não cai nesta prova). ` : ''}Estruture assim: 1) Conceito do zero e base fundamental (linguagem clara e didática); 2) Regras principais, passo a passo e exemplos resolvidos; 3) Exceções, o que mais cai e pegadinhas reais da banca ${prof.banca}; 4) Bloco prático para testar agora: 2 perguntas de conceito + pelo menos 2 a 3 questões difíceis no padrão real ${prof.banca}.`;
   const taskPrompts = {
     perf_analyze: 'Analise o desempenho geral do estudante cruzando % de acerto, confiabilidade estatística da amostra, evolução, simulados e carga horária.',
@@ -10815,6 +11404,11 @@ function openAiAssistantModal(forceImport) {
             <span style="font-size:11px;color:var(--text-muted);">${selectPersonalDifficultyExamples(15, aiState.errorPool).length} erro(s) selecionado(s) no filtro atual</span>
           </div>` : ''}
       ` : ''}
+      ${/^plan_/.test(aiState.goalId || '') ? `<div style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;"><strong>Tamanho do prompt:</strong>
+          <button type="button" class="sim-chip ${aiState.promptSize !== 'resumido' ? 'active' : ''}" data-aisize="completo" onclick="setAiPromptSize('completo')" style="font-size:11.5px;padding:4px 10px;">Completo</button>
+          <button type="button" class="sim-chip ${aiState.promptSize === 'resumido' ? 'active' : ''}" data-aisize="resumido" onclick="setAiPromptSize('resumido')" style="font-size:11.5px;padding:4px 10px;">Resumido</button></div>
+        <div id="aiSizeHint" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div></div>` : ''}
       <details style="margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
         <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text);">Personalizar dados do contexto &amp; visualizar prompt</summary>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;">
@@ -10834,6 +11428,7 @@ function openAiAssistantModal(forceImport) {
     `}
   `);
   _refreshAiPromptBox();
+  _updateAiSizeHint();
 }
 document.getElementById('notifBtn').onclick = openNotificationsModal;
 document.getElementById('btnAddExamSide').onclick = () => openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Adicionar concurso</h3><input class="input" id="neName" placeholder="Ex.: TJ-SP" style="margin-bottom:12px;" /><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="const n=document.getElementById('neName').value.trim();if(n){state.exams.push({id:n.toUpperCase(),name:n,full:n,date:'2027-06-20',cargos:['Geral'],color:'#EB8568'});saveState();renderExamSelectors();closeModal();showToast('Concurso adicionado!');}">Criar</button></div>`);
@@ -10868,6 +11463,53 @@ loadLocalArrays().then(() => {
   if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
   initFirebase();
 });
+/* ==================== MEL-10: ACESSIBILIDADE BÁSICA ====================
+   - Botões só com ícone recebem um nome (lido pelo leitor de tela; não muda o visual).
+   - Cards e linhas clicáveis passam a funcionar pelo teclado (Tab + Enter/Espaço).
+   - No celular/tablet, botões pequenos ganham uma área de toque maior invisível (o desenho não muda). */
+const A11Y_FN_LABELS = {
+  togglePlanBlockDone: 'Marcar como concluído', toggleTask: 'Marcar tarefa como concluída', toggleTodayTask: 'Marcar tarefa como concluída',
+  redoErrorInBank: 'Refazer esta questão', saveInlineErrorNote: 'Salvar anotação', openWeeklyGoalModal: 'Editar meta semanal',
+  openSessionForm: 'Adicionar sessão de estudo', openMuralAiModal: 'IA do mural de lições', openAiAssistantModal: 'Assistente de IA',
+  importExternalFromText: 'Importar', addPrioSuggestionToday: 'Trazer para o plano de hoje', openFocusMode: 'Abrir modo foco',
+  toggleTimer: 'Iniciar ou pausar o cronômetro', stopTimerAndSave: 'Parar e salvar o tempo', closeModal: 'Fechar', openErrorsForSub: 'Ver erros desta matéria',
+  deleteSession: 'Apagar sessão', editSession: 'Editar sessão', openMovePlanItem: 'Mudar de dia', openAiForTopic: 'Abrir IA para este assunto'
+};
+const A11Y_ICON_LABELS = {
+  play: 'Iniciar', pause: 'Pausar', square: 'Parar', 'trash-2': 'Apagar', trash: 'Apagar', pencil: 'Editar', edit: 'Editar', 'edit-2': 'Editar', 'edit-3': 'Editar',
+  x: 'Fechar', plus: 'Adicionar', check: 'Concluir', sparkles: 'Assistente de IA', 'chevron-left': 'Anterior', 'chevron-right': 'Próximo',
+  'chevron-down': 'Abrir', 'chevron-up': 'Fechar', 'maximize-2': 'Modo foco', 'refresh-cw': 'Atualizar', 'rotate-ccw': 'Voltar', copy: 'Copiar',
+  calendar: 'Calendário', settings: 'Ajustes', search: 'Buscar', bell: 'Avisos', star: 'Prioridade', 'arrow-right-left': 'Mudar de dia', menu: 'Menu',
+  'more-horizontal': 'Mais opções', 'more-vertical': 'Mais opções', info: 'Informações', 'external-link': 'Abrir em nova aba', download: 'Baixar', upload: 'Enviar'
+};
+function a11yLabelFor(el) {
+  const oc = (el.getAttribute('onclick') || '').replace(/event\.stopPropagation\(\);?\s*/g, '');
+  const f = (oc.match(/[A-Za-z_$][\w$]*(?=\()/) || [])[0];
+  if (f === 'goView') { const v = (oc.match(/goView\(['"](\w+)/) || [])[1]; return 'Abrir ' + ((VIEW_TITLES[v] && VIEW_TITLES[v][0]) || v || 'tela'); }
+  if (f && A11Y_FN_LABELS[f]) return A11Y_FN_LABELS[f];
+  const ic = el.querySelector('svg.lucide, [data-lucide]');
+  const name = ic ? (ic.getAttribute('data-lucide') || ([...ic.classList].find(c => c.startsWith('lucide-')) || '').slice(7)) : '';
+  return A11Y_ICON_LABELS[name] || '';
+}
+const A11Y_NATIVE = new Set(['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY', 'OPTION']);
+function a11yFix(root) {
+  (root || document).querySelectorAll('button, a[href], [onclick]').forEach(el => {
+    if (!A11Y_NATIVE.has(el.tagName) && !el.hasAttribute('role')) { el.setAttribute('role', 'button'); if (!el.hasAttribute('tabindex')) el.tabIndex = 0; }
+    if (el.hasAttribute('aria-label') || (el.getAttribute('title') || '').trim()) return;
+    if ((el.textContent || '').trim() && (el.innerText || '').trim()) return; // texto escondido (ex.: só no computador) não conta
+    const l = a11yLabelFor(el); if (l) el.setAttribute('aria-label', l);
+  });
+}
+let _a11yTimer = null;
+function a11yInit() {
+  a11yFix(document);
+  try { new MutationObserver(() => { clearTimeout(_a11yTimer); _a11yTimer = setTimeout(() => a11yFix(document), 250); }).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+  document.addEventListener('keydown', e => {
+    const t = e.target;
+    if ((e.key === 'Enter' || e.key === ' ') && t && t.getAttribute && t.getAttribute('role') === 'button' && !A11Y_NATIVE.has(t.tagName)) { e.preventDefault(); t.click(); }
+  });
+}
+a11yInit();
 setTimeout(buildHomeCharts, 80);
 setInterval(checkDayRollover, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDayRollover(); });
