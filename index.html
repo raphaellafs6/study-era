@@ -10359,7 +10359,7 @@ function buildAiPromptText() {
     study_new_topic: studyNewInstr
   };
   const masteryFeedInstr = isRevGoal
-    ? `\n\n4) Bloco de atualização automática para o StudyEra (OBRIGATÓRIO ao final):\nInclua um bloco \`\`\`json ... \`\`\` exato para que o usuário possa colar no StudyEra (em "Importar JSON da IA" ou "Registrar sessão / colar texto") e atualizar automaticamente o domínio, o aproveitamento do dia e os pontos de atenção:\n\`\`\`json\n{\n  "studyera_mastery": true,\n  "subj": "${focusSubjVal}",\n  "topic": "${focusTopicVal}",\n  "tid": "${focusTidVal}",\n  "nivel": "Fraco | Médio | Bom | Domino",\n  "studied": true,\n  "agendar_revisao": true,\n  "questoes_feitas": 0,\n  "questoes_acertos": 0,${focusErrIdVal ? `\n  "error_id": "${focusErrIdVal}",\n  "error_stage": "rev",\n  "error_note": "Lembrete conceitual curto sobre o que não errar mais",` : ''}\n  "motivo": "Resumo curto do nível de domínio com base nos acertos/erros",\n  "pontos_atencao": ["Regra crítica ou pegadinha de destaque (vai para o caderno de lembretes/pontos de atenção)"],\n  "recomendacao": "Próximo passo prático"\n}\n\`\`\`\nRegras do JSON: use em "nivel" exatamente "Fraco", "Médio", "Bom" ou "Domino". Se o usuário respondeu questões nesta revisão, preencha "questoes_feitas" e "questoes_acertos" (elas contarão no aproveitamento do dia e gráficos da matéria, sem alterar a nota prevista). Em "pontos_atencao", inclua apenas pontos realmente críticos ("break"/pegadinhas) para ir ao caderno de lembretes. Se o usuário responder às perguntas da revisão depois na conversa, gere um novo bloco JSON atualizado ao final.`
+    ? `\n\n4) Bloco de atualização automática para o StudyEra (OBRIGATÓRIO SEMPRE AO FINAL):\nEnvie SEMPRE ao final da sua resposta (e também sempre que o usuário responder às questões na conversa, gerando um novo bloco JSON completo e atualizado) um bloco \`\`\`json ... \`\`\` exato para colar no StudyEra e atualizar domínio, aproveitamento, pontos de atenção e Caderno de Erros:\n\`\`\`json\n{\n  "studyera_mastery": true,\n  "subj": "${focusSubjVal}",\n  "topic": "${focusTopicVal}",\n  "tid": "${focusTidVal}",\n  "nivel": "Fraco | Médio | Bom | Domino",\n  "studied": true,\n  "agendar_revisao": true,\n  "questoes_feitas": 0,\n  "questoes_acertos": 0,${focusErrIdVal ? `\n  "error_id": "${focusErrIdVal}",\n  "error_stage": "rev",\n  "error_note": "Lembrete conceitual curto sobre o que não errar mais",` : ''}\n  "erros_caderno": [\n    {\n      "subj": "${focusSubjVal}",\n      "topic": "${focusTopicVal}",\n      "enunciado": "Enunciado completo da questão que o estudante errou (ou conceito que errou)",\n      "marquei": "Alternativa ou resposta que o estudante marcou",\n      "correta": "Alternativa correta / gabarito oficial",\n      "explicacao": "Por que a correta está certa e por que a marcada está errada",\n      "motivo": "Falta de conhecimento | Interpretação | Atenção / pegadinha | Cálculo",\n      "lembrete": "Lembrete curto de 1 linha para não errar mais"\n    }\n  ],\n  "motivo": "Resumo curto do nível de domínio com base nos acertos/erros",\n  "pontos_atencao": ["Regra crítica ou pegadinha de destaque (vai para o caderno de lembretes/pontos de atenção)"],\n  "recomendacao": "Próximo passo prático"\n}\n\`\`\`\nRegras obrigatórias do JSON:\n- Use em "nivel" exatamente "Fraco", "Médio", "Bom" ou "Domino".\n- Se o usuário respondeu questões, preencha "questoes_feitas" e "questoes_acertos".\n- Para CADA questão que o usuário errou (ou chutou/teve dúvida), preencha um objeto completo em "erros_caderno" com "enunciado", "marquei", "correta", "explicacao", "motivo" e "lembrete" para entrar completo no Caderno de Erros. Se não houve erros, envie "erros_caderno": [].\n- Em "pontos_atencao", inclua apenas pontos realmente críticos/pegadinhas.\n- SEMPRE envie o bloco JSON completo ao final de cada resposta com questões/avaliação, nunca omita campos.`
     : (isPlanGoal
       ? `\n\n4) Bloco JSON detalhado para aplicar no StudyEra (OBRIGATÓRIO ao final):\nResuma TODAS as suas sugestões de forma detalhada em um bloco \`\`\`json ... \`\`\` (ou arquivo .json) compatível com o importador do StudyEra, para que o usuário possa revisar e aprovar cada ajuste:\n\`\`\`json\n{\n  "studyera_plan_update": true,\n  "resumo": "Resumo estratégico detalhado das prioridades e ajustes até a prova",\n  "plano_dias": [\n    { "dayNum": 18, "b1": "Novo bloco 1 (use exatamente os números de <cronograma_e_prova>)", "b2": "Novo bloco 2", "motivo": "Justificativa detalhada do ajuste neste dia" }\n  ],\n  "dias_concluidos": [\n    { "dayNum": 18, "motivo": "Dia atrasado cujos blocos foram todos redistribuídos para outros dias (use só nesse caso)" }\n  ],\n  "tarefas_hoje": [\n    { "subj": "Português", "topic": "Crase", "min": 60, "prioridade": true, "motivo": "Justificativa detalhada da prioridade para hoje" }\n  ],\n  "revisoes": [\n    { "acao": "agendar", "subj": "Português", "topic": "Crase", "data": "2026-12-16", "motivo": "Por que revisar nesta data" },\n    { "acao": "concluir", "topic": "Assunto já consolidado", "motivo": "Por que encerrar" }\n  ],\n  "dominios": [\n    { "subj": "Português", "topic": "Crase", "nivel": "Fraco | Médio | Bom | Domino", "studied": true, "motivo": "Diagnóstico do domínio" }\n  ],\n  "pontos_atencao": ["Ponto de atenção detalhado 1", "Ponto de atenção detalhado 2"]\n}\n\`\`\`\nRegras do JSON: inclua apenas as listas que realmente tiverem sugestões aplicáveis; quando redistribuir TODO o conteúdo de um dia atrasado para outros dias, coloque esse dia em "dias_concluidos" (o site o encerra e ele sai dos atrasados); confira <plano_de_hoje> e <lista_revisoes_marcadas> antes de criar tarefas ou revisões, para não repetir; use apenas matérias válidas ("Português", "Matemática", "Informática", "Específicos") e dias reais de <cronograma_e_prova> (para acrescentar dias depois do último, use os números seguintes ao último dia); explique o "motivo" em cada item.`
       : '');
@@ -10798,7 +10798,8 @@ function parseAiMasteryJson(rawText) {
       errorNote: String(x.error_note || '').trim(),
       motivo: String(x.motivo || x.reason || '').trim(),
       recomendacao: String(x.recomendacao || '').trim(),
-      pontos_atencao: Array.isArray(x.pontos_atencao) ? x.pontos_atencao.map(p => String(p || '').trim()).filter(Boolean) : []
+      pontos_atencao: Array.isArray(x.pontos_atencao) ? x.pontos_atencao.map(p => String(p || '').trim()).filter(Boolean) : [],
+      errosCaderno: Array.isArray(x.erros_caderno || x.erros) ? (x.erros_caderno || x.erros).filter(e => e && (e.enunciado || e.txt || e.correta)) : []
     };
   });
   return items.length ? { items } : null;
@@ -10851,6 +10852,39 @@ function applyAiMasteryItems(items) {
       if (it.errorNote && typeof saveErrorNote === 'function') saveErrorNote(it.errorId, it.errorNote);
       if (!tid) updated++;
     }
+    (it.errosCaderno || []).forEach((er, idx) => {
+      if (!Array.isArray(state.customErrors)) state.customErrors = [];
+      const enun = String(er.enunciado || er.txt || '').trim();
+      const marq = String(er.marquei || '').trim();
+      const corr = String(er.correta || er.ok || '').trim();
+      const expl = String(er.explicacao || '').trim();
+      const lembrete = String(er.lembrete || er.note || '').trim();
+      const mot = String(er.motivo || er.mot || 'Falta de conhecimento').trim();
+      const errSubj = _normAiSubj(er.subj || it.subj);
+      const errTopic = String(er.topic || it.topic || 'Geral').trim();
+      const txtFull = enun + (marq ? `\nMarquei: ${marq}` : '');
+      const okFull = [corr, expl].filter(Boolean).join(' — ');
+      if (!txtFull && !okFull) return;
+      const dup = state.customErrors.some(e => normTxt(e.txt || '') === normTxt(txtFull) && e.subj === errSubj);
+      if (!dup) {
+        state.customErrors.unshift({
+          id: 'ce_ai_' + Date.now() + '_' + idx,
+          date: today,
+          subj: errSubj,
+          topic: errTopic,
+          tid: tid || '',
+          mot,
+          rev: false,
+          stage: 'pend',
+          attempts: 1,
+          note: lembrete,
+          txt: txtFull || errTopic,
+          ok: okFull || 'Revisar conceito'
+        });
+        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(errSubj, errTopic, tid || '');
+        if (!tid) updated++;
+      }
+    });
     (it.pontos_atencao || []).forEach((pt, idx) => {
       if (!existingPa.has(normTxt(pt))) {
         existingPa.add(normTxt(pt));
