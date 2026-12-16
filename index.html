@@ -962,6 +962,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
               <button class="btn btn-primary btn-sm" id="homeTimerBtn" onclick="toggleTimer()" style="flex:1;"><i data-lucide="play" style="width:13px;height:13px;"></i><span>Iniciar</span></button>
               <button class="btn btn-danger btn-sm" id="homeStopBtn" onclick="stopTimerAndSave()" title="Parar e registrar a sessão"><i data-lucide="square" style="width:13px;height:13px;"></i><span>Parar</span></button>
               <button class="btn btn-outline btn-sm" onclick="toggleQuestionTimer()" title="Contar tempo da questão fora do app"><i data-lucide="stopwatch" style="width:13px;height:13px;"></i><span id="miniQBtnTxt">Questão</span></button>
+              <button class="btn btn-outline btn-sm timer-pip-btn" onclick="toggleTimerPip()" title="Mini cronômetro flutuante: fica por cima de qualquer programa" style="display:none;">📌</button>
             </div>
           </div>
 
@@ -1196,7 +1197,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1;">
             <input class="input" id="errSearch" oninput="renderErrors()" placeholder="Buscar enunciado ou assunto..." style="max-width:250px;" />
             <select class="select-box" id="errSubjFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
-            <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Não classificado</option></select>
+            <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Causa ainda não identificada</option><option>Não classificado</option></select>
+            <select class="select-box" id="errTypeFilter" onchange="renderErrors()" style="width:auto;" title="Tipo de erro"><option value="">Com e sem questão</option><option value="conceito">Só erro de conceito</option><option value="questao">Só com questão para refazer</option></select>
             <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="open">Fila ativa (não superados)</option><option value="pend">Pendentes</option><option value="trat">Em tratamento</option><option value="cons">Em consolidação</option><option value="rev">Superados</option></select>
             <select class="select-box" id="errSortOrder" onchange="renderErrors()" style="width:auto;" title="Ordenar por data"><option value="new">Mais novos primeiro</option><option value="old">Mais antigos primeiro</option></select>
           </div>
@@ -1314,6 +1316,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
   <span class="tabular" id="floatQClock" style="font-size:12px;padding:2px 7px;border-radius:99px;background:rgba(255,255,255,0.16);display:none;">Q 00:00</span>
   <button onclick="toggleTimer()" style="color:inherit;"><i data-lucide="pause" style="width:14px;height:14px;"></i></button>
   <button onclick="openExpandedTimerModal()" style="color:inherit;"><i data-lucide="arrow-up-right" style="width:14px;height:14px;"></i></button>
+  <button class="timer-pip-btn" onclick="toggleTimerPip()" style="color:inherit;display:none;" title="Mini cronômetro flutuante">📌</button>
 </div>
 
 <div class="focus-overlay" id="focusOverlay">
@@ -3056,10 +3059,14 @@ function scheduleErrorReviews(subj, topic, tid) {
   if (!topic) return;
   state.customReviews = state.customReviews || [];
   const today = getTodayISO();
-  const already = getAllReviews().some(r => r.status !== 'done' && r.due >= today && (tid ? r.tid === tid : r.topic === topic));
-  if (already) return false;
+  // Já existe revisão pendente do assunto que vence em até 3 dias (ou atrasada)? Ela basta.
+  // Se só existe revisão distante (ex.: daqui a 25 dias), o erro de hoje ganha uma revisão para amanhã: o erro não pode esperar tanto.
+  const pend = getAllReviews().filter(r => r.status !== 'done' && r.due && (tid ? r.tid === tid : r.topic === topic));
+  const soon = new Date(); soon.setDate(soon.getDate() + 3);
+  if (pend.some(r => r.due <= getTodayISO(soon))) return false;
   const base = Date.now();
-  [[1, 'R1 (1d)'], [7, 'R7 (7d)'], [30, 'R30 (30d)']].forEach(([n, st], i) => {
+  const steps = pend.length ? [[1, 'R1 (1d)']] : [[1, 'R1 (1d)'], [7, 'R7 (7d)'], [30, 'R30 (30d)']];
+  steps.forEach(([n, st], i) => {
     const d = new Date(); d.setDate(d.getDate() + n);
     state.customReviews.push({ id: 'er_' + base + '_' + i, tid: tid || '', topic, subj, cargo: 'Ambos',
       exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', stage: st + ' · erro', due: getTodayISO(d), status: 'upcoming', fromError: true });
@@ -3602,7 +3609,111 @@ function syncTimerUI() {
   const fb = document.getElementById('focusPlayBtn'); if (fb) fb.textContent = timer.running?'Pausar':'Retomar';
   const qlb = document.getElementById('qLapStartBtn'); if (qlb) qlb.textContent = qTimer.running?'Pausar questão':'Iniciar questão';
   updateFloatingTimer(); renderQuestionLaps();
+  updateTimerTitleBadge(); updateTimerPip(); syncTimerPipButtons();
   if (window.lucide) lucide.createIcons();
+}
+/* ==================== CRONÔMETRO VISÍVEL COM O SITE MINIMIZADO ====================
+   1) Nome da aba/janela vira "🔴 25:12 · Assunto" (aparece na aba e na barra de tarefas) + bolinha no ícone do app instalado.
+   2) Mini janela flutuante (Document Picture-in-Picture, Chrome/Edge no computador): fica por cima de qualquer programa. */
+// var (não const/let): o cronômetro pode ser restaurado antes desta linha rodar no carregamento
+var _timerBaseTitle = null, _timerBadgeOn = false, timerPipWin = null;
+function timerLabel() { return timer.activityTopic || timer.subj || 'Estudo'; }
+function timerClockText() { return timer.mode === 'stopwatch' ? fmtClockHMS(timer.elapsedSec) : fmtClock(timer.leftSec); }
+function updateTimerTitleBadge() {
+  const active = timer.running || timerElapsedSec() > 0;
+  if (_timerBaseTitle === null) _timerBaseTitle = /^(🔴|⏸)/.test(document.title) ? 'studyera. — Make it your era.' : document.title;
+  const t = active ? `${timer.running ? '🔴' : '⏸'} ${timerClockText()} · ${timerLabel()}` : _timerBaseTitle;
+  if (document.title !== t) document.title = t;
+  const want = !!timer.running;
+  if (want !== _timerBadgeOn && 'setAppBadge' in navigator) {
+    _timerBadgeOn = want;
+    (want ? navigator.setAppBadge() : navigator.clearAppBadge()).catch(() => {});
+  }
+}
+function timerPipSupported() { return 'documentPictureInPicture' in window; }
+function timerPipAuto() { return localStorage.getItem('studyera_timer_pip_auto') !== '0'; }
+function setTimerPipAuto(on) { localStorage.setItem('studyera_timer_pip_auto', on ? '1' : '0'); showToast(on ? 'A mini janela vai abrir sozinha ao iniciar o cronômetro.' : 'A mini janela só abre pelo botão 📌.'); }
+function maybeAutoOpenTimerPip() { if (timerPipSupported() && timerPipAuto() && !timerPipWin) openTimerPip(true); }
+async function openTimerPip(silent) {
+  if (!timerPipSupported()) { if (!silent) showToast('Este navegador não abre a mini janela. Use Chrome ou Edge no computador.'); return; }
+  if (timerPipWin) return;
+  let w;
+  try { w = await documentPictureInPicture.requestWindow({ width: 270, height: 150 }); }
+  catch (e) { if (!silent) showToast('Não deu para abrir a mini janela agora. Tente de novo pelo botão 📌.'); return; }
+  timerPipWin = w;
+  // Mesmo visual do site: copia as folhas de estilo e o tema atual para a mini janela
+  const d = w.document;
+  d.title = 'studyera · cronômetro';
+  [...document.styleSheets].forEach(ss => {
+    try {
+      const css = [...ss.cssRules].map(r => r.cssText).join('\n');
+      const el = d.createElement('style'); el.textContent = css; d.head.appendChild(el);
+    } catch (e) {
+      if (ss.href) { const l = d.createElement('link'); l.rel = 'stylesheet'; l.href = ss.href; d.head.appendChild(l); }
+    }
+  });
+  syncTimerPipTheme(d);
+  const st = d.createElement('style');
+  st.textContent = `
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { background: var(--bg); padding: 8px; box-sizing: border-box; }
+    .pip-card { height: 100%; box-sizing: border-box; min-height: 0 !important; padding: 11px 14px !important; border-radius: 16px; display: flex; flex-direction: column; justify-content: center; gap: 7px; }
+    .pip-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .pip-state { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--danger); flex: none; }
+    .pip-state.off { color: var(--text-muted); }
+    .live-rec-dot.off { background: var(--text-soft); animation: none; }
+    .pip-lbl { font-size: 12px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .pip-clk { font-size: 30px; font-weight: 800; line-height: 1; color: var(--text); }
+    .pip-b { display: flex; gap: 6px; }
+    .pip-b .btn { flex: 1; }
+    .pip-b svg { width: 13px; height: 13px; }`;
+  d.head.appendChild(st);
+  const ico = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+  w._icoPause = ico('<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>');
+  w._icoPlay = ico('<polygon points="6 3 20 12 6 21 6 3"/>');
+  const icoStop = ico('<rect x="5" y="5" width="14" height="14" rx="2"/>');
+  d.body.innerHTML = `<div class="hero-card tint-4 pip-card">
+    <div class="pip-top"><span id="dot" class="live-rec-dot"></span><span id="state" class="pip-state">Gravando</span><span id="lbl" class="pip-lbl"></span></div>
+    <div id="clk" class="pip-clk tabular font-display">00:00:00</div>
+    <div class="pip-b"><button id="pp" type="button" class="btn btn-primary btn-sm"></button><button id="sv" type="button" class="btn btn-danger btn-sm" title="Parar e registrar a sessão">${icoStop}<span>Parar</span></button></div>
+  </div>`;
+  d.getElementById('pp').addEventListener('click', () => toggleTimer());
+  d.getElementById('sv').addEventListener('click', () => stopTimerAndSave());
+  w.addEventListener('pagehide', () => { timerPipWin = null; syncTimerPipButtons(); });
+  updateTimerPip();
+  syncTimerPipButtons();
+}
+function closeTimerPip() { if (timerPipWin) { try { timerPipWin.close(); } catch (e) {} timerPipWin = null; syncTimerPipButtons(); } }
+function toggleTimerPip() { if (timerPipWin) closeTimerPip(); else openTimerPip(false); }
+function updateTimerPip() {
+  if (!timerPipWin) return;
+  // Parou e salvou (zerado): a mini janela some sozinha
+  if (!timer.running && timerElapsedSec() === 0) { closeTimerPip(); return; }
+  const d = timerPipWin.document;
+  const set = (id, fn) => { const el = d.getElementById(id); if (el) fn(el); };
+  syncTimerPipTheme(d);
+  set('clk', el => { el.textContent = timerClockText(); });
+  set('state', el => { el.textContent = timer.running ? 'Gravando' : 'Pausado'; el.classList.toggle('off', !timer.running); });
+  set('lbl', el => { const t = '· ' + timerLabel(); if (el.textContent !== t) { el.textContent = t; el.title = timerLabel(); } });
+  set('dot', el => { el.classList.toggle('off', !timer.running); });
+  set('pp', el => {
+    const want = timer.running ? 'pause' : 'play';
+    if (el.dataset.k !== want) { el.dataset.k = want; el.innerHTML = `${timer.running ? timerPipWin._icoPause : timerPipWin._icoPlay}<span>${timer.running ? 'Pausar' : 'Retomar'}</span>`; }
+  });
+}
+/* A mini janela acompanha o tema do site (claro, escuro, cores) */
+function syncTimerPipTheme(d) {
+  const src = document.documentElement;
+  ['data-theme', 'data-layout'].forEach(a => { const v = src.getAttribute(a); if (v === null) d.documentElement.removeAttribute(a); else if (d.documentElement.getAttribute(a) !== v) d.documentElement.setAttribute(a, v); });
+  if (d.body && d.body.className !== document.body.className) d.body.className = document.body.className;
+}
+function syncTimerPipButtons() {
+  const ok = timerPipSupported();
+  document.querySelectorAll('.timer-pip-btn').forEach(b => {
+    b.style.display = ok ? '' : 'none';
+    b.classList.toggle('btn-primary', !!timerPipWin);
+    b.title = timerPipWin ? 'Fechar a mini janela do cronômetro' : 'Mini cronômetro flutuante: fica por cima de qualquer programa';
+  });
 }
 function updateFloatingTimer() {
   const fl = document.getElementById('floatingTimer');
@@ -3694,6 +3805,7 @@ function toggleTimer() {
     splitTimerAtMidnight(false); // estava pausado: o que foi contado até agora fica no dia em que foi estudado
     timer.running = true;
     startTimerIntervalOnly();
+    maybeAutoOpenTimerPip(); // o clique em Iniciar permite abrir a mini janela
   }
   persistTimerState();
   syncTimerUI();
@@ -3752,6 +3864,10 @@ function openExpandedTimerModal() {
       <h3 style="font-size:18px;">Cronômetro de estudos &amp; Questão</h3>
       <button class="btn btn-soft btn-sm" onclick="closeModal();openFocusMode();">Modo Foco tela cheia</button>
     </div>
+    ${timerPipSupported() ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-4px 0 12px;font-size:12px;">
+      <button class="btn btn-soft btn-sm" onclick="toggleTimerPip()">📌 ${timerPipWin ? 'Fechar mini cronômetro' : 'Mini cronômetro flutuante'}</button>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" ${timerPipAuto() ? 'checked' : ''} onchange="setTimerPipAuto(this.checked)"> abrir sozinho ao iniciar</label>
+    </div>` : ''}
     <div style="text-align:center;padding:16px;border-radius:16px;background:var(--surface-2);margin-bottom:14px;">
       <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
         <span style="font-size:12px;color:var(--text-muted);font-weight:600;">Matéria:</span>
@@ -3817,6 +3933,7 @@ function startActivityTimer(subj, topic, mins, activityId) {
   persistTimerState();
   syncTimerUI();
   showToast(`Sessão progressiva iniciada: ${cleanSubj}${planMin ? ` (ref. ${planMin} min)` : ''}`);
+  maybeAutoOpenTimerPip();
 }
 function openFocusMode() { document.getElementById('focusOverlay').classList.add('show'); syncTimerUI(); }
 function closeFocusMode() { document.getElementById('focusOverlay').classList.remove('show'); }
@@ -4203,7 +4320,7 @@ function submitSolverAnswer(oi) {
     } else {
       state.customErrors.unshift({
         id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
-        mot:'Falta de conhecimento', rev:false, stage:'pend', attempts:1, note:'',
+        mot:'Causa ainda não identificada', rev:false, stage:'pend', attempts:1, note:'',
         txt: q.q + (q.opts && q.opts[oi] ? `\nMarquei: ${q.opts[oi]}` : ''),
         ok: `${(q.opts && q.opts[q.ans]) || ''}${q.exp ? ' — ' + q.exp : ''}`
       });
@@ -4223,6 +4340,30 @@ function submitSolverAnswer(oi) {
     ? `Conceito consolidado! ${promotedConcept} erro(s) superado(s) em ${q.topic || q.subj}!`
     : (linked.length ? 'Acertou! Erro em consolidação — acerte outra questão do assunto em outro dia para superar.' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`);
   showToast(isOk ? okMsg : (linked.length ? `Errou de novo (${solverSec}s). Marcado Em tratamento — revise seu lembrete!` : `Errou (${solverSec}s). Salvo no Caderno de Erros!`));
+}
+/* PED-02: motivo do erro em 1 toque, logo depois de errar. O motivo orienta o tratamento (teoria, atenção ao enunciado, memorização...). */
+const SOLVER_CAUSE_CHIPS = [
+  ['Não sabia', 'Falta de conhecimento'], ['Confundi conceitos', 'Confusão entre conceitos'], ['Li errado o enunciado', 'Interpretação do enunciado'],
+  ['Caí na pegadinha', 'Interpretação das alternativas'], ['Esqueci', 'Falha de memorização'], ['Desatenção', 'Desatenção'], ['Errei a conta', 'Erro de cálculo']
+];
+function solverCauseChips(err) {
+  if (!err) return '';
+  const cur = String((state.errorMotOverrides && state.errorMotOverrides[err.id]) || err.mot || '');
+  const chips = SOLVER_CAUSE_CHIPS.filter(([, m]) => m !== 'Erro de cálculo' || err.subj === 'Matemática' || cur === m);
+  const chosen = chips.some(([, m]) => m === cur) ? cur : '';
+  return `<div style="margin-bottom:8px;">
+    <div style="font-size:12px;font-weight:700;margin-bottom:5px;">${chosen ? 'Motivo do erro (toque para trocar):' : 'Por que você errou? Um toque:'}</div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;">${chips.map(([lbl, m]) => `<button type="button" class="sim-chip ${chosen === m ? 'active' : ''}" style="font-size:11.5px;" onclick="setSolverErrCause('${escHtml(err.id)}','${m}')">${lbl}</button>`).join('')}</div>
+  </div>`;
+}
+function setSolverErrCause(id, mot) {
+  state.errorMotOverrides = state.errorMotOverrides || {};
+  state.errorMotOverrides[id] = mot;
+  const ce = (state.customErrors || []).find(x => x.id === id);
+  if (ce) ce.mot = mot;
+  saveState();
+  renderSolverCardOnly();
+  showToast('Motivo salvo: ' + mot);
 }
 function saveSolverErrorNote(errId) {
   const inp = document.getElementById('solverErrNoteInp');
@@ -4550,9 +4691,10 @@ function renderSolverCardOnly() {
             <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
             ${primaryErr ? `<span class="badge ${errStage==='rev'?'success':(errStage==='cons'?'primary':'warn')}" style="font-size:11px;">${stLabels[errStage]||'Pendente'}${errAtt>1?' · '+errAtt+'x':''}</span>` : ''}
           </div>
-          ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${q.exp}</div>` : ''}
+          ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${safeRichText(q.exp)}</div>` : ''}
           ${primaryErr ? `
             <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--border);">
+              ${!isOk ? solverCauseChips(primaryErr) : ''}
               ${errNote ? `<div style="margin-bottom:6px;padding:7px 10px;border-radius:8px;background:${!isOk?'var(--warn-bg)':'var(--surface)'};color:var(--text);font-size:12px;line-height:1.45;"><strong>${noteInfo.isAuto ? '✨ Lembrete automático:' : '💡 Seu lembrete:'}</strong> ${escHtml(errNote)}</div>` : ''}
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <input class="input" id="solverErrNoteInp" value="${escHtml(errNote)}" placeholder="Editar ou complementar lembrete conceitual..." style="flex:1;min-width:200px;font-size:12px;padding:6px 10px;" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSolverErrorNote('${primaryErr.id}');}" />
@@ -5293,6 +5435,12 @@ let sessOpts = {}, sessMeta = null;
 let sessPastedImgs = [];
 
 function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+/* Texto que veio de fora (IA, extensão, JSON colado): mostra só formatação simples (negrito, itálico, quebra de linha, listas).
+   Qualquer outra marcação aparece como texto, então nunca roda código dentro do site. */
+function safeRichText(s) {
+  return escHtml(s).replace(/&lt;(\/?)(b|i|u|em|strong|br|p|ul|ol|li|sub|sup)\s*\/?&gt;/gi, '<$1$2>');
+}
+function isAiQuestion(q) { return !!q && (q.source === 'ai' || /\(IA\b/i.test(String(q.banca || ''))); }
 
 function _compressPastedImage(blob, cb) {
   const reader = new FileReader();
@@ -5942,7 +6090,7 @@ function renderSelfCheckBlock(q) {
   if (solverAnswered !== null) return '';
   if (solverRevealId !== q.id) return `<div style="padding:12px;border-radius:12px;background:var(--surface-2);font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Questão sem alternativas clicáveis: responda de cabeça e depois confira a resposta.</div>
     <button class="btn btn-primary" onclick="solverRevealId='${q.id}';renderSolverCardOnly();">Mostrar resposta</button>`;
-  return `<div style="padding:13px 15px;border-radius:12px;background:var(--surface-2);font-size:13px;margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp || '—'}</div>
+  return `<div style="padding:13px 15px;border-radius:12px;background:var(--surface-2);font-size:13px;margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp ? safeRichText(q.exp) : '—'}</div>
     <div style="display:flex;gap:8px;"><button class="btn btn-success" onclick="submitSolverAnswer(0)">Acertei</button><button class="btn btn-danger" onclick="submitSolverAnswer(1)">Errei</button></div>`;
 }
 let _lastDeletedPA = null;
@@ -6176,21 +6324,28 @@ function getEquivalentTopicIds(tid) {
   return [...new Set([tid, ...base, ...custom])];
 }
 function getTopicsWithNewStats() {
-  const add = {}; const g = id => add[id] || (add[id] = { min: 0, qF: 0, qA: 0, sharedQ: 0 });
+  const add = {}; const g = id => add[id] || (add[id] = { min: 0, qF: 0, qA: 0, sharedQ: 0, qFia: 0, qAia: 0 });
   (state.customSessions || []).forEach(s => { if (s.tid) g(s.tid).min += Number(s.min) || 0; });
   (state.qLog || []).forEach(e => { if (e.tid && e.src === 'sessao') { g(e.tid).qF += e.n; g(e.tid).qA += e.a; } });
   const qmap = {}; getAllQuestions().forEach(q => { qmap[q.id] = q; });
-  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => { const q = qmap[id]; if (q && q.tid) { g(q.tid).qF++; if (v === 'ok') g(q.tid).qA++; } });
+  // Questões da IA contam à parte (qFia/qAia): costumam ser mais fáceis que as da banca e inflariam o acerto do assunto
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
+    const q = qmap[id];
+    if (!q || !q.tid) return;
+    if (isAiQuestion(q)) { g(q.tid).qFia++; if (v === 'ok') g(q.tid).qAia++; return; }
+    g(q.tid).qF++; if (v === 'ok') g(q.tid).qA++;
+  });
   return getTopics().map(t => {
     const eqIds = getEquivalentTopicIds(t.id);
-    let min = t.min || 0, qF = t.qF || 0, qA = t.qA || 0, sharedQ = 0;
+    let min = t.min || 0, qF = t.qF || 0, qA = t.qA || 0, sharedQ = 0, qFia = 0, qAia = 0;
     eqIds.forEach(eid => {
       const x = add[eid];
       if (!x) return;
       if (eid === t.id) { min += x.min; qF += x.qF; qA += x.qA; }
       else { sharedQ += x.qF; qF += x.qF; qA += x.qA; }
+      qFia += x.qFia; qAia += x.qAia;
     });
-    return (min !== (t.min || 0) || qF !== (t.qF || 0) || sharedQ) ? Object.assign({}, t, { min, qF, qA, sharedQ }) : t;
+    return (min !== (t.min || 0) || qF !== (t.qF || 0) || sharedQ || qFia) ? Object.assign({}, t, { min, qF, qA, sharedQ, qFia, qAia }) : t;
   });
 }
 
@@ -7869,7 +8024,7 @@ function goToTopicQuestions(tid) {
 }
 
 function openTopicActionModal(tid) {
-  const t = getTopicById(tid);
+  const t = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats().find(x => x.id === tid) : null) || getTopicById(tid);
   if (!t) return;
   const qCount = getAllQuestions().filter(q => q.tid === t.id).length;
   const subjQCount = getAllQuestions().filter(q => q.subj === t.subj).length;
@@ -7908,14 +8063,14 @@ function openTopicActionModal(tid) {
     </div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);padding-top:8px;border-top:1px solid var(--border);">
-      <span>Acertos: <strong>${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}</strong> · Tempo: <strong>${t.min?fmtHM(t.min):'—'}</strong></span>
+      <span>Acertos: <strong>${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}</strong>${t.qFia ? ` <span title="Questões geradas por IA, contadas à parte do acerto real">· IA ${Math.round(t.qAia/t.qFia*100)}% (${t.qAia}/${t.qFia})</span>` : ''} · Tempo: <strong>${t.min?fmtHM(t.min):'—'}</strong></span>
       <button class="btn btn-outline btn-sm" onclick="closeModal()">Fechar</button>
     </div>
   `);
 }
 
 function renderMastery(){
-  const topics = getTopics();
+  const topics = typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : getTopics();
   const bank = getAllQuestions();
   const qByTid = {};
   bank.forEach(q => { if (q.tid) qByTid[q.tid] = (qByTid[q.tid]||0) + 1; });
@@ -7940,7 +8095,7 @@ function renderMastery(){
             <option value="Domino" ${t.nivel==='Domino'?'selected':''}>Dominado</option>
           </select>
         </td>
-        <td class="tabular">${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}</td>
+        <td class="tabular">${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}${t.qFia ? `<div style="font-size:10.5px;color:var(--text-muted);" title="Questões geradas por IA, contadas à parte">IA ${Math.round(t.qAia/t.qFia*100)}% (${t.qAia}/${t.qFia})</div>` : ''}</td>
         <td class="tabular">${t.min?fmtHM(t.min):'—'}</td>
         <td style="white-space:nowrap;">
           <div style="display:inline-flex;gap:4px;flex-wrap:wrap;">
@@ -9169,7 +9324,10 @@ function renderErrors(){
       ${muralPool.length ? Object.entries(bySubjNotes).map(([s, items]) => `<div><div style="font-size:11.5px;font-weight:700;color:var(--primary);margin-bottom:4px;">${escHtml(s)} (${items.length})</div><div style="display:flex;flex-direction:column;gap:4px;">${items.slice(0,12).map(e=>{ const ni=getErrorNoteInfo(e); return `<div style="font-size:12px;padding:6px 9px;border-radius:8px;background:var(--surface-2);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><span><span class="badge ${ni.isAuto?'warn':'success'}" style="font-size:10px;margin-right:4px;">${ni.isAuto?'Genérico':'✨ IA'}</span>${escHtml(ni.text)}</span><button class="btn btn-soft btn-sm" style="padding:1px 7px;font-size:10.5px;" onclick="redoErrorInBank('${e.id}')">Refazer</button></div>`; }).join('')}</div></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);">Nenhum lembrete ativo para este filtro.</div>'}
     </div>
   </details>`;
-  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
+  // Tipo: "erro de conceito" = registrado sem questão com alternativas (não dá para refazer no banco)
+  const tf=document.getElementById('errTypeFilter')?.value||'';
+  const _typeIds = tf ? new Set(getPracticeQuestions().map(x=>x.id)) : null;
+  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&(!tf||(tf==='conceito'?!errorHasClickableQ(e,_typeIds):errorHasClickableQ(e,_typeIds)))&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
     .map((e,i)=>[e,i]).sort((x,y)=>{ const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
   const pat = getErrorPatterns();
@@ -9717,6 +9875,12 @@ function computePerformanceInsights() {
   return { reliability: rel, recPct, histPct, trend, coveragePct, coveredTopics, totalTopics: topics.length, firstTryN, reviewFixedN, repeatedWrongN, recs: finalRecs };
 }
 
+/* Estrelas do card do Mapa do Edital ligado ao assunto (o mesmo card usado nos prompts). 0 = sem card. */
+function topicMapaStars(t) {
+  if (!t || typeof findMapaScopeForTopic !== 'function') return 0;
+  const card = findMapaScopeForTopic(t.subj, t.name);
+  return card ? (Number(card.stars) || 0) : 0;
+}
 function computeTopicPriorityIndex(examKey) {
   const topics = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
     .filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey);
@@ -9730,21 +9894,37 @@ function computeTopicPriorityIndex(examKey) {
   const timeTightFactor = daysLeft <= 15 || dailyMin < 240 ? 1.15 : 1.0;
   const editalW = (typeof getNotaCfg === 'function' && getNotaCfg().w) ? getNotaCfg().w : { 'Português': 10, 'Matemática': 10, 'Específicos': 20 };
   const maxW = Math.max(1, ...Object.values(editalW));
+  // Acerto médio de cada matéria (base para assuntos com poucas questões)
+  const subjSum = {};
+  topics.forEach(t => { const s = subjSum[t.subj] || (subjSum[t.subj] = [0, 0]); s[0] += Number(t.qA) || 0; s[1] += Number(t.qF) || 0; });
+  const subjAcc = {};
+  Object.entries(subjSum).forEach(([s, [a, n]]) => { if (n >= 20) subjAcc[s] = a / n; });
+  // Último dia em que cada assunto foi estudado (sessões e questões do assunto)
+  const lastByTid = {};
+  const bump = (tid, d) => { if (tid && d && (!lastByTid[tid] || d > lastByTid[tid])) lastByTid[tid] = String(d).slice(0, 10); };
+  (state.customSessions || []).forEach(s => bump(s.tid, s.date));
+  (state.qLog || []).forEach(e => bump(e.tid, e.d));
 
   return topics.map(t => {
     const qF = Number(t.qF) || 0, qA = Number(t.qA) || 0;
-    const acc = qF >= 3 ? (qA / qF) : null;
+    // Poucas questões oscilam demais (3 de 3 = 100%): o acerto é puxado para a média da matéria,
+    // como se houvesse 10 questões a mais com esse acerto médio. Com muitas questões esse apoio some sozinho.
+    const prior = subjAcc[t.subj] != null ? subjAcc[t.subj] : 0.7;
+    const acc = qF >= 1 ? ((qA + 10 * prior) / (qF + 10)) : null;
     const tErrs = errs.filter(e => (e.tid && e.tid === t.id) || normTxt(e.topic) === normTxt(t.name)).length;
     const tRevs = revs.filter(r => (r.tid && r.tid === t.id) || normTxt(r.topic) === normTxt(t.name)).length;
 
     const factors = [];
-    if (acc !== null) factors.push({ w: 0.30, v: Math.max(0, Math.min(1, 1 - acc)) });
+    // Se você marcou o assunto como Fraco, ele não cai abaixo de "meio fraco" só por causa do acerto
+    if (acc !== null) factors.push({ w: 0.30, v: Math.max(0, Math.min(1, 1 - acc), (t.nivel === 'Fraco' || t.nivel === 'Difícil') ? 0.5 : 0) });
     else if (t.nivel === 'Fraco' || t.nivel === 'Difícil') factors.push({ w: 0.30, v: 0.85 });
     else if (t.nivel === 'Médio') factors.push({ w: 0.30, v: 0.50 });
 
     const grpSubj = t.subj === 'Informática' ? 'Específicos' : t.subj;
     const subjWeightNorm = (editalW[grpSubj] || 10) / maxW;
-    const relScore = t.peso ? Math.min(1, (t.peso / 3) * 0.5 + subjWeightNorm * 0.5) : subjWeightNorm;
+    // Peso do assunto = estrelas do Mapa do Edital (3 = cai muito, 1 = cai pouco)
+    const peso = Number(t.peso) || topicMapaStars(t);
+    const relScore = peso ? Math.min(1, (peso / 3) * 0.5 + subjWeightNorm * 0.5) : subjWeightNorm;
     factors.push({ w: 0.25, v: Math.min(1, relScore * timeTightFactor) });
 
     const covScore = !t.studied ? (daysLeft <= 14 ? 0.75 : 1.0) : (qF < 10 ? 0.65 : 0.15);
@@ -9753,8 +9933,12 @@ function computeTopicPriorityIndex(examKey) {
     const pendScore = Math.min(1, (tErrs * 0.25) + (tRevs * 0.45));
     factors.push({ w: 0.15, v: pendScore });
 
-    if (t.lastStudied) {
-      const daysAgo = Math.max(0, Math.round((new Date(today + 'T12:00:00') - new Date(t.lastStudied + 'T12:00:00')) / 86400000));
+    // Tempo parado: antes lia t.lastStudied, que não existe (o campo é lastStudy) — assunto esquecido não subia
+    let idleDays = null;
+    const lastSt = [t.lastStudy, t.lastStudied, lastByTid[t.id]].filter(d => /^\d{4}-\d{2}-\d{2}/.test(String(d || ''))).map(d => String(d).slice(0, 10)).sort().pop();
+    if (lastSt) {
+      const daysAgo = Math.max(0, Math.round((new Date(today + 'T12:00:00') - new Date(lastSt + 'T12:00:00')) / 86400000));
+      idleDays = daysAgo;
       factors.push({ w: 0.10, v: Math.min(1, daysAgo / 21) });
     } else if (!t.studied) {
       factors.push({ w: 0.10, v: 0.8 });
@@ -9764,11 +9948,14 @@ function computeTopicPriorityIndex(examKey) {
     const score = Math.round(factors.reduce((s, f) => s + (f.v * (f.w / totalW)), 0) * 100);
 
     const reasons = [];
-    if (acc !== null && acc < 0.7) reasons.push(`acerto ${Math.round(acc * 100)}%`);
+    if (qF >= 3 && qA / qF < 0.7) reasons.push(`acerto ${Math.round(qA / qF * 100)}%`);
+    if (peso === 3) reasons.push('cai muito na prova');
+    if ((t.nivel === 'Fraco' || t.nivel === 'Difícil') && !(qF >= 3 && qA / qF < 0.7)) reasons.push('você marcou como Fraco');
     if (tErrs > 0) reasons.push(`${tErrs} erro(s)`);
     if (tRevs > 0) reasons.push(`${tRevs} revisão(ões)`);
     if (!t.studied) reasons.push('não estudado');
-    else if (qF < 5) reasons.push('poucas questões');
+    else if (qF < 10) reasons.push(qF ? `poucas questões (${qF})` : 'sem questões');
+    if (t.studied && idleDays !== null && idleDays >= 14) reasons.push(`parado há ${idleDays} dias`);
     if (subjWeightNorm >= 0.9) reasons.push('alto peso no edital');
 
     return { tid: t.id, subj: t.subj, topic: t.name, score, reason: reasons.length ? reasons.join(', ') : 'manutenção de desempenho' };
@@ -9825,9 +10012,29 @@ function rateReviewItem(id, rating) {
   showToast(`Revisão registrada (${rating})! Próxima em ${fmtDateBR(nextDue)}.`);
 }
 
+/* QUEST-01: regras contra vícios comuns de questões feitas por IA (correta sempre a mais longa, tudo no mesmo nível, distratores genéricos) */
+function aiQuestionBalanceRule() {
+  const lv = aiState.lv;
+  const mix = lv === 'F' ? 'a maioria "F" (fácil), com 1 ou 2 "M"' : (lv === 'D' ? 'a maioria "D" (difícil), com algumas "M"' : 'cerca de 30% "F", 50% "M" e 20% "D"');
+  return `\n7. EQUILÍBRIO (evite os vícios comuns de questões feitas por IA):\n   - Níveis: ${mix}; marque em "lv" o nível real de cada questão.\n   - Gabaritos distribuídos entre as letras, sem padrão.\n   - Tamanho: alternativas com tamanhos parecidos; a correta NÃO pode ser a mais longa em mais de 1 a cada 3 questões.\n   - Distratores: cada alternativa errada representa um erro típico concreto (regra confundida, exceção esquecida, conta feita do jeito errado); em "exp", diga qual erro cada distrator representa.\n8. CONFERÊNCIA FINAL: antes de responder, resolva cada questão do zero, sem olhar o gabarito que você definiu. Se chegar a outra resposta, ou se duas alternativas forem defensáveis, reescreva a questão.`;
+}
+/* Palavras que identificam o assunto nos exemplos reais (ex.: "Crase" acha questões que falam de crase/acento grave) */
+const AI_TOPIC_STOP = new Set(['regras', 'casos', 'emprego', 'sobre', 'geral', 'gerais', 'nocoes', 'basicas', 'basico', 'basicos', 'conceitos', 'tipos', 'partir', 'entre', 'outros', 'outras', 'classes', 'palavras', 'analise', 'estudo', 'aplicacao', 'questoes', 'leitura', 'versao', 'recente', 'mais', 'principais']);
+function aiTopicKeywords(name) {
+  const n = normTxt(name || '');
+  const ks = n.split(/[^a-z0-9]+/).filter(w => w.length >= 5 && !AI_TOPIC_STOP.has(w));
+  if (/crase/.test(n)) ks.push('acento grave');
+  return [...new Set(ks)].slice(0, 8);
+}
+/* Tira links e linhas "Link: ..." dos exemplos (só gastavam espaço no prompt) */
+function _stripRefLinks(s) {
+  return String(s || '').replace(/^[ \t]*(link|fonte|url)[ \t]*:.*$/gim, '').replace(/https?:\/\/\S+/g, '').replace(/\n{3,}/g, '\n\n').trim();
+}
 function selectOfficialBancaExamples(count) {
   const limit = Math.max(1, Math.min(25, Number(count) || 8));
   const prof = getAiExamProfile(aiState.examId);
+  const tObj = aiState.tid && typeof getTopicById === 'function' ? getTopicById(aiState.tid) : null;
+  const topicKeys = aiTopicKeywords(tObj ? `${tObj.nameBase || tObj.name}` : (aiState.customTopic || ''));
   const targetBanca = normTxt(prof.banca);
   const allQ = typeof getAllQuestions === 'function' ? getAllQuestions() : [];
   const usedKeys = new Set();
@@ -9835,23 +10042,34 @@ function selectOfficialBancaExamples(count) {
 
   allQ.forEach(q => {
     // Exclusivamente questões comprovadamente reais da banca selecionada (nunca IA, nunca banca desconhecida)
-    if (!q || !q.real || q.source === 'ai' || q.selfCheck || !Array.isArray(q.opts) || q.opts.length < 2 || q.ans < 0 || q.ans >= q.opts.length) return;
+    if (!q || !q.real || q.source === 'ai' || q.selfCheck || !Array.isArray(q.opts) || q.opts.length < 2 || q.ans >= q.opts.length) return;
     if (!q.banca || !normTxt(q.banca).includes(targetBanca)) return;
+    // Sem gabarito salvo só entra se for do assunto pedido: serve para mostrar o ESTILO da banca nesse assunto
+    const sameTopic = (aiState.tid && q.tid === aiState.tid) || (tObj && q.topic && topicNameIs(tObj, q.topic));
+    if (!(q.ans >= 0) && !sameTopic) return;
     if (aiState.subj && aiState.subj !== 'Todas' && q.subj !== aiState.subj) return;
     const key = _normStemDup(q.q);
     if (usedKeys.has(key)) return;
     usedKeys.add(key);
 
     let w = 2;
-    if (aiState.tid && q.tid === aiState.tid) w += 6;
+    // Do mesmo assunto pesa muito mais: a IA precisa ver como a banca cobra ESTE assunto
+    if (aiState.tid && q.tid === aiState.tid) w += 8;
+    else if (tObj && q.topic && topicNameIs(tObj, q.topic)) w += 8;
+    if (topicKeys.length) {
+      const hay = normTxt(`${q.topic || ''} ${q.q} ${q.exp || ''}`);
+      const hits = topicKeys.filter(k => hay.includes(k)).length;
+      w += Math.min(6, hits * 3);
+    }
     if (q.opts.length === prof.alts) w += 3;
     if (q.exp && q.exp.length > 15) w += 1;
+    if (!(q.ans >= 0)) w -= 2;
     scored.push({ q, w });
   });
 
   scored.sort((a, b) => b.w - a.w);
   const picked = scored.slice(0, limit).map(({ q }) => ({
-    subj: q.subj, topic: q.topic, banca: q.banca, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp || ''
+    subj: q.subj, topic: q.topic, banca: q.banca, q: _stripRefLinks(q.q), opts: q.opts, ans: q.ans, exp: _stripRefLinks(q.exp || '')
   }));
   return { picked, totalMatching: scored.length };
 }
@@ -9984,7 +10202,7 @@ function buildAiContextXml(opts) {
   if (d.realRefs) {
     const { picked, totalMatching } = selectOfficialBancaExamples(aiState.refCount);
     if (picked.length) {
-      blocks.push(`<exemplos_oficiais_banca selecionadas="${picked.length}" disponiveis="${totalMatching}">\n${picked.map(r => `  <questao materia="${_xmlEsc(r.subj)}" assunto="${_xmlEsc(r.topic)}" banca="${_xmlEsc(r.banca)}">\n    <enunciado>${_xmlEsc(r.q)}</enunciado>\n    <alternativas>\n${r.opts.map((o, i) => `      <alt idx="${i}" letra="${String.fromCharCode(65 + i)}">${_xmlEsc(o)}</alt>`).join('\n')}\n    </alternativas>\n    <gabarito_indice>${r.ans}</gabarito_indice>${r.exp ? `\n    <explicacao>${_xmlEsc(r.exp)}</explicacao>` : ''}\n  </questao>`).join('\n')}\n</exemplos_oficiais_banca>`);
+      blocks.push(`<exemplos_oficiais_banca selecionadas="${picked.length}" disponiveis="${totalMatching}">\n${picked.map(r => `  <questao materia="${_xmlEsc(r.subj)}" assunto="${_xmlEsc(r.topic)}" banca="${_xmlEsc(r.banca)}">\n    <enunciado>${_xmlEsc(r.q)}</enunciado>\n    <alternativas>\n${r.opts.map((o, i) => `      <alt idx="${i}" letra="${String.fromCharCode(65 + i)}">${_xmlEsc(o)}</alt>`).join('\n')}\n    </alternativas>\n    ${r.ans >= 0 ? `<gabarito_indice>${r.ans}</gabarito_indice>` : '<gabarito_indice>não informado (use só para ver o estilo)</gabarito_indice>'}${r.exp ? `\n    <explicacao>${_xmlEsc(r.exp)}</explicacao>` : ''}\n  </questao>`).join('\n')}\n</exemplos_oficiais_banca>`);
     } else {
       blocks.push(`<exemplos_oficiais_banca status="insuficiente"><!-- Nenhuma questão real oficial da banca encontrada para este filtro --></exemplos_oficiais_banca>`);
     }
@@ -10119,7 +10337,7 @@ function buildAiPromptText() {
       : '[\n      "O servidor entregou o relatório à diretora ontem.",\n      "O atendimento ocorre de 8h à 17h.",\n      "Refiro-me à pessoas comprometidas com o setor.",\n      "O documento foi redigido à lápis.",\n      "Fomos à pé até o protocolo."\n    ]';
     const jsonExample = `<few_shot_example>\n[\n  {\n    "exam": "${aiState.examId}",\n    "cargo": "${cargoJsonVal}",\n    "subj": "Português",\n    "topic": "Crase",\n    "lv": "M",\n    "banca": "${prof.banca} (IA)",\n    "q": "Assinale a alternativa em que o emprego do acento indicativo de crase está em conformidade com a norma-padrão.",\n    "opts": ${sampleOpts},\n    "ans": 0,\n    "exp": "Correta a alternativa A: há preposição 'a' exigida pelo verbo 'entregar' + artigo 'a' antes de 'diretora'."\n  }\n]\n</few_shot_example>`;
 
-    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n${mapaScope ? '0. ESCOPO DO EDITAL: cobre apenas o que está em <o_que_cai_na_prova> do bloco <escopo_edital_e_limite> (no estilo de <como_a_banca_cobra>) e NÃO cobre nada além de <pare_aqui_nao_va_alem>.\n' : ''}1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" ("Português" | "Matemática" | "Informática" | "Específicos"), "topic", "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
+    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n${mapaScope ? '0. ESCOPO DO EDITAL: cobre apenas o que está em <o_que_cai_na_prova> do bloco <escopo_edital_e_limite> (no estilo de <como_a_banca_cobra>) e NÃO cobre nada além de <pare_aqui_nao_va_alem>.\n' : ''}1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}${aiQuestionBalanceRule()}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" ("Português" | "Matemática" | "Informática" | "Específicos"), "topic", "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
   }
 
   const isPlanGoal = ['plan_eval', 'plan_prio', 'perf_analyze', 'perf_gaps', 'perf_strategy', 'err_diagnose'].includes(aiState.goalId);
@@ -10358,12 +10576,70 @@ function _normAiSubj(s) {
   return 'Específicos';
 }
 
+/* Lê o JSON colado mesmo com os "defeitos" mais comuns de IA: texto antes/depois, vírgula sobrando no fim, aspas curvas em volta das chaves */
+function _aiJsonRepairParse(txt) {
+  let t = String(txt || '').trim();
+  const tries = [t];
+  const a = t.search(/[\[{]/), b = Math.max(t.lastIndexOf(']'), t.lastIndexOf('}'));
+  if (a >= 0 && b > a) { t = t.slice(a, b + 1); tries.push(t); }
+  t = t.replace(/([\[{,:]\s*)[“”]/g, '$1"').replace(/[“”](\s*[:,\]}])/g, '"$1'); tries.push(t);
+  t = t.replace(/,\s*([\]}])/g, '$1'); tries.push(t);
+  for (const x of tries) { try { return JSON.parse(x); } catch (e) {} }
+  return undefined;
+}
+/* Acha o assunto da Árvore para o nome que a IA escreveu. guess = true quando foi deduzido (sinônimo, card do Mapa, palavras em comum). */
+const AI_TOPIC_SYNONYMS = [
+  [/acento grave|craseado/, /\bcrase\b/],
+  [/planilha/, /\bexcel\b/],
+  [/editor de texto|processador de texto/, /\bword\b/],
+  [/correio eletronico|e-?mail|navegador|internet/, /outlook|correio|internet|navegador/],
+  [/sistema operacional|explorador de arquivos/, /windows/],
+  [/apresentac(ao|oes) de slides|slides/, /powerpoint/]
+];
+function aiMatchTopicEx(subj, topicRaw) {
+  const nt = normTxt(topicRaw || '').trim();
+  if (!nt) return { t: null, guess: false };
+  const same = (typeof getTopics === 'function' ? getTopics() : []).filter(t => t.subj === subj);
+  const exact = same.find(t => topicNameIs(t, topicRaw)) || same.find(t => normTxt(t.name).includes(nt) || (t.nameBase && normTxt(t.nameBase).includes(nt)));
+  if (exact) return { t: exact, guess: false };
+  // Sinônimos comuns que a IA usa no lugar do nome da Árvore
+  const syn = AI_TOPIC_SYNONYMS.find(([re]) => re.test(nt));
+  if (syn) {
+    const hit = same.filter(t => syn[1].test(normTxt(`${t.name} ${t.nameBase || ''}`)));
+    if (hit.length === 1) return { t: hit[0], guess: true };
+  }
+  const toks = nt.split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+  const score = t => { const hay = normTxt(`${t.name} ${t.nameBase || ''}`); return toks.filter(w => hay.includes(w)).length; };
+  let pool = same;
+  const card = typeof findMapaScopeForTopic === 'function' ? findMapaScopeForTopic(subj, topicRaw) : null;
+  if (card) {
+    const hits = same.filter(t => { const c = findMapaScopeForTopic(t.subj, t.name); return c && c.code === card.code; });
+    if (hits.length === 1) return { t: hits[0], guess: true };
+    if (hits.length > 1) pool = hits;
+  }
+  let best = null, bs = 0, tie = false;
+  pool.forEach(t => { const s = score(t); if (s > bs) { bs = s; best = t; tie = false; } else if (s === bs && s > 0) tie = true; });
+  if (best && !tie) return { t: best, guess: true };
+  return { t: null, guess: false };
+}
+function aiPreviewTopicOptions(it) {
+  const ts = (typeof getTopics === 'function' ? getTopics() : []).filter(t => t.subj === it.subj);
+  return (it.tid ? '' : `<option value="" selected>⚠ "${escHtml(String(it.topic || '').slice(0, 40))}" · escolha o assunto</option>`)
+    + ts.map(t => `<option value="${escHtml(t.id)}" ${t.id === it.tid ? 'selected' : ''}>${escHtml(t.name.slice(0, 70))}</option>`).join('');
+}
 function parseAiQuestionsJson(rawText, targetExamId) {
   let clean = String(rawText || '').trim();
   const fence = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) clean = fence[1].trim();
   let parsed;
-  try { parsed = JSON.parse(clean); } catch (e) { return { error: 'JSON inválido: verifique se copiou apenas o bloco JSON completo.' }; }
+  parsed = _aiJsonRepairParse(clean);
+  if (parsed === undefined) return { error: 'JSON inválido: verifique se copiou apenas o bloco JSON completo.' };
+  // Formatos comuns de IA: {"questoes":[...]}, {"items":[...]} ou uma questão solta {"q":...}
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !parsed.studyera_simulado) {
+    const k = ['questoes', 'questões', 'questions', 'itens', 'items', 'data'].find(k => Array.isArray(parsed[k]));
+    if (k) parsed = parsed[k];
+    else if (parsed.q || parsed.enunciado) parsed = [parsed];
+  }
   const simW = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed.studyera_simulado || null) : null;
   let simMeta = null;
   if (simW && typeof simW === 'object') {
@@ -10387,7 +10663,9 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     const opts = optsRaw.map(o => String(o || '').replace(/^[A-Ea-e]\s*[\)\.\-:]\s+/, '').trim()).filter(Boolean);
     let ans = raw.ans;
     if (typeof ans === 'string') {
-      const m = ans.trim().toUpperCase().match(/^([A-E])/);
+      const up = ans.trim().toUpperCase();
+      // "C", "C)", "(C)", "Alternativa C", "Letra C", "Gabarito: C"
+      const m = up.match(/(?:ALTERNATIVA|LETRA|OP[CÇ][AÃ]O|GABARITO|RESPOSTA)\s*[:\-]?\s*\(?([A-E])\b/) || up.match(/^\(?([A-E])(?:\)|\.|:|\s|$)/);
       ans = m ? (m[1].charCodeAt(0) - 65) : Number(ans);
     }
 
@@ -10424,10 +10702,13 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     const subj = _normAiSubj(raw.subj || raw.materia || aiState.subj);
     const topicRaw = String(raw.topic || raw.assunto || '').trim();
     const subtopic = String(raw.subtopic || raw.subassunto || '').trim();
-    const matchedTopic = topicRaw ? topics.find(t => t.subj === subj && (normTxt(t.name) === normTxt(topicRaw) || normTxt(t.name).includes(normTxt(topicRaw)))) : null;
+    const tm = topicRaw ? aiMatchTopicEx(subj, topicRaw) : { t: null, guess: false };
+    const matchedTopic = tm.t;
     const topic = matchedTopic ? matchedTopic.name : (topicRaw || (aiState.tid ? (topics.find(t => t.id === aiState.tid)?.name || subj) : subj));
     const tid = matchedTopic ? matchedTopic.id : (aiState.tid || '');
-    const lv = ['F', 'M', 'D'].includes(String(raw.lv || '').toUpperCase()) ? String(raw.lv).toUpperCase() : (aiState.lv === 'F' || aiState.lv === 'D' ? aiState.lv : 'M');
+    // "F"/"M"/"D" ou por extenso ("Fácil", "Médio", "Difícil")
+    const lvTxt = normTxt(String(raw.lv || raw.nivel || raw.dificuldade || '')).trim();
+    const lv = /^f/.test(lvTxt) ? 'F' : (/^d/.test(lvTxt) ? 'D' : (/^m/.test(lvTxt) ? 'M' : (aiState.lv === 'F' || aiState.lv === 'D' ? aiState.lv : 'M')));
     const banca = String(raw.banca || `${prof.banca} (IA)`).trim();
     let rawCargo = String(raw.cargo || aiState.cargo || 'ambos').trim();
     // Nome de cargo escrito de outro jeito ("Suporte Técnico", "Administrativo", "os dois"): acerta para o nome cadastrado
@@ -10444,7 +10725,7 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     }
     const cargo = isBothCargo ? 'ambos' : rawCargo;
 
-    valid.push({ exam, cargo, subj, topic, subtopic, tid, lv, banca, q: qTxt, opts, ans, exp });
+    valid.push({ exam, cargo, subj, topic, subtopic, tid, lv, banca, q: qTxt, opts, ans, exp, topicGuess: !!(matchedTopic && tm.guess), topicAsked: topicRaw });
   });
 
   return { valid, duplicates, invalid, simMeta };
@@ -10452,12 +10733,21 @@ function parseAiQuestionsJson(rawText, targetExamId) {
 function updateAiPreviewField(idx, field, val) {
   const it = aiState.previewItems && aiState.previewItems[idx];
   if (!it) return;
+  if (field === 'tid') {
+    const t = val ? getTopicById(val) : null;
+    it.tid = t ? t.id : '';
+    if (t) it.topic = t.name;
+    it.topicGuess = false;
+    return;
+  }
   it[field] = val;
   if (field === 'subj' || field === 'topic') {
-    const topics = typeof getTopics === 'function' ? getTopics() : [];
-    const m = topics.find(t => t.subj === it.subj && (normTxt(t.name) === normTxt(it.topic) || normTxt(t.name).includes(normTxt(it.topic))));
+    const m = aiMatchTopicEx(it.subj, it.topic).t;
     it.tid = m ? m.id : '';
     if (m) it.topic = m.name;
+    it.topicGuess = false;
+    const sel = document.getElementById('aiPrevTopic_' + idx);
+    if (sel) sel.innerHTML = aiPreviewTopicOptions(it);
   }
 }
 
@@ -11086,7 +11376,8 @@ function previewAiJsonImport(textOverride) {
               <select class="select-box" style="width:auto;padding:1px 6px;font-size:11px;" onchange="updateAiPreviewField(${i},'subj',this.value);">
                 ${['Português','Matemática','Específicos','Informática'].map(s => `<option ${q.subj===s?'selected':''}>${s}</option>`).join('')}
               </select>
-              <input class="input" style="width:auto;max-width:150px;padding:1px 6px;font-size:11px;" value="${escHtml(q.topic)}" title="Corrigir assunto" onchange="updateAiPreviewField(${i},'topic',this.value.trim()||aiState.previewItems[${i}].subj);" />
+              <select class="select-box" id="aiPrevTopic_${i}" style="width:auto;max-width:200px;padding:1px 6px;font-size:11px;${!q.tid ? 'border-color:var(--danger);' : (q.topicGuess ? 'border-color:var(--warn);' : '')}" title="Assunto da Árvore" onchange="updateAiPreviewField(${i},'tid',this.value);">${aiPreviewTopicOptions(q)}</select>
+              ${q.topicGuess ? `<span class="badge warn" title="A IA escreveu &quot;${escHtml(q.topicAsked || q.topic)}&quot;; o site deduziu o assunto. Confira.">assunto deduzido</span>` : ''}
               <span class="badge neutral">Gab: ${String.fromCharCode(65 + q.ans)}</span>
             </div>
             <div><strong>#${i + 1}:</strong> ${escHtml(q.q.slice(0, 120))}${q.q.length > 120 ? '...' : ''}</div>
