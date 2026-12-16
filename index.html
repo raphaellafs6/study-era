@@ -2630,8 +2630,8 @@ function getTodayPlanItems(isC) {
     }
   });
 
-  // 2) Dia agendado para hoje OU próximo dia pendente do plano (ex: Dia 19), ignorando dias explicitamente agendados para o futuro
-  const scheduledToday = days.find(d => d.date === todayISO && !(d.done && d.b1DoneAt !== todayISO && d.b2DoneAt !== todayISO));
+  // 2) Dia agendado para hoje (ainda pendente) OU próximo dia pendente do plano (ex: Dia 20), ignorando dias explicitamente agendados para o futuro
+  const scheduledToday = days.find(d => d.date === todayISO && !d.done);
   const nextPending = scheduledToday
     || days.find(d => !d.done && !usedDays.has(d.dayNum) && !(d.date && d.date > todayISO))
     || (!items.length ? days.find(d => !d.done && !usedDays.has(d.dayNum)) : null);
@@ -3420,6 +3420,7 @@ function finishQuestionLap(ok) {
 }
 function creditAutoStudyTime(subj, sec, label) {
   if (!sec || sec < 1) return;
+  if (typeof timer !== 'undefined' && timer.running) return;
   const todayISO = getTodayISO();
   state.autoSubjSec[subj] = (state.autoSubjSec[subj]||0) + sec;
   const addMin = sec / 60;
