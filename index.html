@@ -1196,7 +1196,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1;">
             <input class="input" id="errSearch" oninput="renderErrors()" placeholder="Buscar enunciado ou assunto..." style="max-width:250px;" />
-            <select class="select-box" id="errSubjFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
+            <select class="select-box" id="errSubjFilter" onchange="const t=document.getElementById('errTopicFilter');if(t)t.value='';renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
+            <select class="select-box" id="errTopicFilter" onchange="renderErrors()" style="width:auto;max-width:240px;" title="Assunto (só os que têm erros abertos, do que mais tem para o que menos tem)"><option value="">Todos assuntos</option></select>
             <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Causa ainda não identificada</option><option>Não classificado</option></select>
             <select class="select-box" id="errTypeFilter" onchange="renderErrors()" style="width:auto;" title="Tipo de erro"><option value="">Com e sem questão</option><option value="conceito">Só erro de conceito</option><option value="questao">Só com questão para refazer</option></select>
             <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="open">Fila ativa (não superados)</option><option value="pend">Pendentes</option><option value="trat">Em tratamento</option><option value="cons">Em consolidação</option><option value="rev">Superados</option></select>
@@ -5300,7 +5301,7 @@ function startFilteredErrorsSession() {
   const sf = document.getElementById('errSubjFilter')?.value||'';
   const mf = document.getElementById('errMotFilter')?.value||'';
   const stf = document.getElementById('errStatusFilter')?.value||'';
-  const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
+  const matched = allE.filter(errFilterPredicate()).filter(e => stf || getErrorStage(e) === 'pend');
   const practiceIds = new Set(getPracticeQuestions().map(x => x.id));
   const qids = [...new Set(matched.filter(e => errorHasClickableQ(e, practiceIds)).map(e => e.qid))];
   if (!qids.length) { showToast(matched.length ? 'Esses erros são de conceito (sem questão com alternativas): revise aqui no Caderno de erros.' : 'Nenhum erro encontrado nos filtros atuais.'); return; }
@@ -9251,6 +9252,203 @@ function saveInlineErrorNote(id) {
   renderErrors();
   showToast(inp.value.trim() ? 'Lembrete conceitual salvo!' : 'Lembrete removido.');
 }
+/* ==================== CADERNO DE ERROS: filtro por assunto + ida e volta à IA ==================== */
+const ERR_AI_MAX = 40;
+function errTopicKey(e) { return String(e.topic || e.subj || 'Geral'); }
+function shortErrTopic(t, n) {
+  let s = String(t || '').replace(/^Base:\s*/i, '');
+  const cut = s.search(/[:(]/);
+  if (cut > 10) s = s.slice(0, cut).trim();
+  return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+}
+/* Mesmo filtro para a lista, "Refazer no banco", "Simulado dos erros" e "Levar para a IA" */
+function errFilterPredicate() {
+  const g = id => document.getElementById(id)?.value || '';
+  const q = g('errSearch').toLowerCase(), sf = g('errSubjFilter'), tp = g('errTopicFilter'), mf = g('errMotFilter'), tf = g('errTypeFilter'), stf = g('errStatusFilter');
+  const ids = tf ? new Set(getPracticeQuestions().map(x => x.id)) : null;
+  return e => (!sf || e.subj === sf) && (!tp || errTopicKey(e) === tp)
+    && (!mf || suggestErrorCause(e) === mf || e.mot === mf)
+    && (!tf || (tf === 'conceito' ? !errorHasClickableQ(e, ids) : errorHasClickableQ(e, ids)))
+    && matchesErrStatusFilter(e, stf)
+    && (!q || String(e.txt || '').toLowerCase().includes(q) || String(e.topic || '').toLowerCase().includes(q));
+}
+function renderErrTopicOptions(allE) {
+  const sel = document.getElementById('errTopicFilter'); if (!sel) return;
+  const sf = document.getElementById('errSubjFilter')?.value || '', cur = sel.value;
+  const c = {};
+  allE.forEach(e => { if ((sf && e.subj !== sf) || getErrorStage(e) !== 'pend') return; const t = errTopicKey(e); c[t] = (c[t] || 0) + 1; });
+  const arr = Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (cur && !c[cur]) arr.push([cur, 0]);
+  sel.innerHTML = '<option value="">Todos assuntos</option>' + arr.map(([t, n]) => `<option value="${escHtml(t)}"${t === cur ? ' selected' : ''}>${escHtml(shortErrTopic(t, 46))} (${n} pend.)</option>`).join('');
+}
+function pickErrTopic(i) {
+  const x = (window._errTopT || [])[i]; if (!x) return;
+  const [s, t] = x, ts = document.getElementById('errTopicFilter'), ss = document.getElementById('errSubjFilter'), st = document.getElementById('errStatusFilter');
+  const off = ts && ts.value === t;
+  if (ss) ss.value = s;
+  renderErrTopicOptions(getAllErrors());
+  if (ts) ts.value = off ? '' : t;
+  if (st && !off && (!st.value || st.value === 'open')) st.value = 'pend';
+  renderErrors();
+}
+/* Pedido para a IA em 2 etapas: (1) explica cada erro em poucas linhas, escreve as regras e passa um treino no chat;
+   (2) corrige, avalia o desempenho e devolve um bloco com as lições e só as questões do treino que você errou */
+function errAiBaseList() {
+  const stf = document.getElementById('errStatusFilter')?.value || '';
+  // Sem filtro de status: só os pendentes (os que você ainda não tratou)
+  return getAllErrors().filter(errFilterPredicate()).filter(e => stf ? true : getErrorStage(e) === 'pend');
+}
+function copyErrorsAiPrompt() {
+  let list = errAiBaseList();
+  if (!list.length) { showToast('Nenhum erro pendente nesse filtro.'); return; }
+  const total = list.length; list = list.slice(0, ERR_AI_MAX);
+  const qm = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
+  const exam = state.activeExam && state.activeExam !== 'ALL' ? state.activeExam : 'SETEC';
+  const prof = getAiExamProfile(exam), L = 'ABCDE';
+  const clip = (s, n) => { s = String(s || '').replace(/[ \t]+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
+  const practiceIds = new Set(getPracticeQuestions().map(x => x.id));
+  const nRedo = list.filter(e => errorHasClickableQ(e, practiceIds)).length;
+  const blocks = list.map((e, i) => {
+    const q = e.qid && qm[e.qid], hasOpts = q && Array.isArray(q.opts) && q.opts.length;
+    const redo = errorHasClickableQ(e, practiceIds);
+    const marq = (String(e.txt || '').match(/Marquei\s*:\s*([^\n]+)/i) || [])[1] || '';
+    const enun = hasOpts && q.q ? q.q : String(e.txt || '').replace(/\n?\s*Marquei\s*:[^\n]*/i, '');
+    const out = [`ERRO ${i + 1} [id: ${e.id}] · ${e.subj} · ${errTopicKey(e)} · TIPO: ${redo ? 'REFAZER (não revele a resposta)' : 'CONCEITO'}`, (hasOpts ? 'Questão: ' : 'O que errei / dúvida: ') + clip(enun, 650)];
+    if (hasOpts) { out.push(q.opts.map((o, k) => `${L[k]}) ${clip(o, 170)}`).join('\n')); if (Number.isInteger(q.ans) && q.opts[q.ans] != null) out.push('Gabarito: ' + L[q.ans]); }
+    if (marq) out.push('Eu marquei: ' + clip(marq, 170));
+    if (e.ok) out.push('Resposta certa (anotada): ' + clip(e.ok, 260));
+    const ni = getErrorNoteInfo(e); if (!ni.isAuto && ni.text) out.push('Minha anotação: ' + clip(ni.text, 220));
+    return out.join('\n');
+  });
+  const tp = document.getElementById('errTopicFilter')?.value || '', sf = document.getElementById('errSubjFilter')?.value || '';
+  const scope = tp ? `"${tp}"` : (sf ? sf : 'várias matérias');
+  const nQ = Math.min(10, Math.max(5, Math.ceil(list.length / 3)));
+  const optEx = Array.from({ length: prof.alts }, (_, k) => `"texto da ${L[k]}"`).join(',');
+  const txt = `Estou estudando para o concurso ${exam} (banca ${prof.banca}). Abaixo estão ${list.length} erros meus de ${scope}${nRedo ? ` (${nRedo} deles eu vou refazer depois no meu site, marcados como TIPO REFAZER)` : ''}. Quero entender RÁPIDO, treinar aqui no chat e não errar de novo. Vamos em 2 etapas.
+
+ETAPA 1 (responda agora), em português, OBJETIVO, sem introdução e sem textão:
+1) Para CADA erro, na ordem ("Erro 1", "Erro 2"...), no máximo 3 linhas, conforme o TIPO:
+   • TIPO CONCEITO: explique o conceito por completo: o que é certo, por que, e qual foi a pegadinha ou confusão (com 1 exemplo curto se ajudar).
+   • TIPO REFAZER: vou refazer essa mesma questão depois no meu site, então NÃO entregue a resposta. Não diga qual alternativa é a correta, não repita o texto da alternativa correta e não diga se a que eu marquei estava certa ou errada. Explique só o conceito ou a regra que a questão cobra e o que observar para resolver (ex.: "veja se o termo se liga ao substantivo ou ao verbo"). Use um exemplo DIFERENTE do da questão. Eu te passo o gabarito só para você saber o ponto exato que eu errei.
+2) REGRAS DO ASSUNTO: junte as confusões que se repetem e escreva cada regra em 1 linha, no formato "isto × aquilo: como diferenciar".
+3) TREINO: crie ${nQ} questões INÉDITAS parecidas com as que eu errei, no estilo da banca ${prof.banca}, cada uma com exatamente ${prof.alts} alternativas (A a ${L[prof.alts - 1]}), cobrando as regras do item 2, mas com frases e exemplos diferentes das questões TIPO REFAZER (não copie nem adapte de leve essas questões). Varie a posição da correta e não deixe a correta ser sempre a mais longa. Numere as questões e NÃO mostre o gabarito. Termine pedindo minhas respostas (ex.: 1-B, 2-D...).
+
+ETAPA 2 (só depois que eu mandar minhas respostas):
+4) Corrija cada questão em 1 ou 2 linhas e avalie meu desempenho: acertos/total, quais regras ainda estão fracas e o que revisar.
+5) No FINAL, um único bloco \`\`\`json para eu colar no meu site, exatamente neste formato:
+{"studyera_erros":{
+  "licoes":[{"n":1,"id":"<id do erro, copiado exatamente>","regra":"lição em 1 ou 2 linhas: o que é certo × o que eu confundi"}],
+  "desempenho":{"acertos":0,"total":${nQ},"resumo":"1 linha: o que ainda está fraco"},
+  "questoes_erradas":[{"subj":"Português | Matemática | Específicos | Informática","topic":"<assunto>","lv":"M","q":"enunciado completo","opts":[${optEx}],"ans":0,"marquei":1,"exp":"explicação curta do gabarito"}]
+}}
+Regras do bloco: uma lição para CADA um dos ${list.length} erros (id copiado exatamente); nas lições dos erros TIPO REFAZER, escreva só a regra geral, sem dizer a resposta daquela questão; em "questoes_erradas" entram SÓ as questões do treino que eu errei, completas (se acertei todas, deixe a lista vazia); "ans" é o número da correta e "marquei" o número da que eu marquei (0 = A, 1 = B...); aspas retas; nada escrito depois do bloco.
+
+MEUS ERROS:
+
+${blocks.join('\n\n')}`;
+  try { localStorage.setItem('studyera_err_ai_batch', JSON.stringify(list.map(e => e.id))); } catch (e) {}
+  _copyText(txt, total > list.length ? `Copiado (${list.length} de ${total}). Cole no ChatGPT ou no Gemini; o resto vai na próxima rodada.` : 'Copiado! Cole no ChatGPT ou no Gemini.');
+  openErrAiPasteModal(list.length);
+}
+let _errAiPending = null;
+function openErrAiPasteModal(n) {
+  _errAiPending = null;
+  openModal(`<h3 style="font-size:17px;font-weight:800;margin-bottom:6px;">📥 Resposta da IA · Caderno de erros</h3>
+    <div style="font-size:12.5px;color:var(--text-muted);line-height:1.55;margin-bottom:10px;">${n ? `✅ <strong>Pedido com ${n} erro(s) copiado.</strong> Cole no ChatGPT ou no Gemini, leia a explicação, faça as questões do treino lá no chat e mande suas respostas. Quando ela corrigir e mandar o bloco do final, cole a resposta aqui.` : 'Depois que a IA corrigir seu treino, cole aqui a resposta dela (o site acha o bloco do final sozinho).'}</div>
+    <textarea id="errAiPaste" class="input" style="width:100%;min-height:130px;font-family:ui-monospace,monospace;font-size:12px;" placeholder="Cole aqui a resposta da IA..."></textarea>
+    <div id="errAiPrev" style="margin-top:10px;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="closeModal()">Fechar</button>
+      <button class="btn btn-soft" onclick="previewErrAiPaste()">Ler resposta</button>
+      <button class="btn btn-primary" id="errAiOk" style="display:none;" onclick="confirmErrAiPaste()">Salvar</button>
+    </div>`);
+}
+function parseErrAiPaste(raw) {
+  const s = String(raw || '').trim(); if (!s) return null;
+  const fences = [...s.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim()).reverse();
+  for (const c of [...fences, s]) {
+    let p; try { p = _aiJsonRepairParse(c); } catch (e) { p = undefined; }
+    if (p && typeof p === 'object') { const o = p.studyera_erros || p; if (o && (Array.isArray(o.licoes) || Array.isArray(o.questoes_erradas) || Array.isArray(o.questoes))) return o; }
+  }
+  return null;
+}
+function previewErrAiPaste() {
+  const box = document.getElementById('errAiPrev'), okBtn = document.getElementById('errAiOk');
+  const o = parseErrAiPaste(document.getElementById('errAiPaste')?.value);
+  if (!o) { box.innerHTML = '<div style="color:var(--danger);font-size:12.5px;">Não achei o bloco da IA. Confira se copiou a resposta até o fim (o bloco começa com {"studyera_erros"...). Se ela ainda não corrigiu o treino, mande suas respostas para ela primeiro.</div>'; okBtn.style.display = 'none'; return; }
+  const em = {}; getAllErrors().forEach(e => { em[e.id] = e; });
+  const practiceIds = new Set(getPracticeQuestions().map(x => x.id));
+  let batch = []; try { batch = JSON.parse(localStorage.getItem('studyera_err_ai_batch') || '[]'); } catch (e) {}
+  const seen = new Set(), lessons = []; let lost = 0;
+  (o.licoes || []).forEach(l => {
+    if (!l || typeof l !== 'object') return;
+    const regra = String(l.regra || l.licao || l.lição || '').trim();
+    let id = String(l.id || '').trim();
+    if (!em[id] && Number.isInteger(Number(l.n)) && batch[Number(l.n) - 1]) id = batch[Number(l.n) - 1];
+    if (!em[id] || !regra || seen.has(id)) { lost++; return; }
+    seen.add(id); lessons.push({ id, regra: regra.slice(0, 400), e: em[id], conceito: !errorHasClickableQ(em[id], practiceIds) });
+  });
+  // Questões do treino que você errou no chat: viram questão no banco + erro pendente no caderno
+  const rawWrong = (Array.isArray(o.questoes_erradas) ? o.questoes_erradas : (Array.isArray(o.questoes) ? o.questoes : [])).filter(x => x && typeof x === 'object');
+  const exam = state.activeExam && state.activeExam !== 'ALL' ? state.activeExam : 'SETEC';
+  const pq = rawWrong.length ? parseAiQuestionsJson(JSON.stringify(rawWrong), exam) : { valid: [], duplicates: [], invalid: [] };
+  const markBy = {};
+  rawWrong.forEach(r => { let m = r.marquei; if (typeof m === 'string') { const t = m.trim().toUpperCase(); m = /^[A-E]/.test(t) ? t.charCodeAt(0) - 65 : Number(t); } markBy[_normStemDup(String(r.q || r.enunciado || ''))] = Number.isInteger(m) ? m : -1; });
+  const wrong = (pq.valid || []).map(it => Object.assign({}, it, { marquei: markBy[_normStemDup(it.q)] ?? -1 }));
+  const dz = o.desempenho && typeof o.desempenho === 'object' ? o.desempenho : null;
+  const nConc = lessons.filter(l => l.conceito).length, nQ = lessons.length - nConc;
+  _errAiPending = { lessons, wrong, dz };
+  box.innerHTML = `<div style="display:flex;flex-direction:column;gap:7px;font-size:12.5px;">
+    ${dz ? `<div style="padding:9px 11px;border-radius:9px;background:var(--surface-2);"><strong>📊 Treino no chat: ${Number(dz.acertos) || 0}/${Number(dz.total) || 0} acertos</strong>${dz.resumo ? `<br><span style="color:var(--text-muted);">${escHtml(String(dz.resumo).slice(0, 300))}</span>` : ''}</div>` : ''}
+    <div style="padding:9px 11px;border-radius:9px;background:var(--success-bg, var(--surface-2));">✔️ <strong>${nConc} erro(s) de conceito</strong> → viram <strong>Superado</strong>, com a lição salva</div>
+    ${nQ ? `<div style="padding:9px 11px;border-radius:9px;background:var(--surface-2);">📝 <strong>${nQ} erro(s) com questão</strong> → ganham a lição e continuam <strong>pendentes</strong> para você refazer no banco</div>` : ''}
+    <div style="padding:9px 11px;border-radius:9px;background:var(--danger-bg);">❌ <strong>${wrong.length} questão(ões) que você errou no chat</strong> → entram no banco e no caderno como pendentes${(pq.duplicates || []).length ? ` · ${pq.duplicates.length} repetida(s) ignorada(s)` : ''}${(pq.invalid || []).length ? ` · <span style="color:var(--danger);">${pq.invalid.length} com problema: ${escHtml(pq.invalid.slice(0, 2).map(x => x.reason).join('; '))}</span>` : ''}</div>
+    ${lost ? `<div style="color:var(--danger);">${lost} lição(ões) não reconhecida(s) (a IA mudou o id do erro)</div>` : ''}
+    ${lessons.length ? `<details><summary style="cursor:pointer;color:var(--text-muted);">Ver as ${lessons.length} lições</summary><div style="max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:5px;margin-top:6px;">${lessons.map(l => `<div style="padding:7px 9px;border-radius:9px;background:var(--surface-2);"><span style="color:var(--text-muted);font-size:11px;">${l.conceito ? 'Conceito' : 'Questão'} · ${escHtml(shortErrTopic(errTopicKey(l.e), 40))}</span><br>💡 ${escHtml(l.regra)}</div>`).join('')}</div></details>` : ''}
+  </div>`;
+  okBtn.style.display = lessons.length || wrong.length ? '' : 'none';
+}
+function confirmErrAiPaste() {
+  const p = _errAiPending; if (!p) return;
+  let sup = 0; const redo = [];
+  p.lessons.forEach(l => {
+    const before = getErrorStage(l.e);
+    saveErrorNote(l.id, '💡 ' + l.regra);
+    if (l.conceito) { setErrorStage(l.id, 'rev'); sup++; }
+    else { if (before === 'pend') setErrorStage(l.id, 'pend'); if (l.e.qid) redo.push(l.e.qid); }
+  });
+  state.customQuestions = state.customQuestions || []; state.customErrors = state.customErrors || []; state.wrongQIds = state.wrongQIds || [];
+  const baseTs = Date.now(), yr = new Date().getFullYear(), today = getTodayISO(), newQ = [], topics = new Set();
+  p.wrong.forEach((it, idx) => {
+    const id = `aiq_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+    state.customQuestions.unshift({ id, exam: it.exam || 'SETEC', subj: it.subj, topic: it.topic, subtopic: it.subtopic || '', tid: it.tid || '', cargo: it.cargo || 'ambos', banca: it.banca, ano: yr, lv: it.lv || 'M', q: it.q, opts: it.opts, ans: it.ans, exp: it.exp, selfCheck: false, real: false, savedOnly: true, source: 'ai', fromErrors: true });
+    const mk = Number.isInteger(it.marquei) && it.opts[it.marquei] != null ? it.marquei : -1;
+    state.customErrors.unshift({ id: `ce_${baseTs}_ai${idx}`, qid: id, date: today, subj: it.subj, topic: it.topic, tid: it.tid || '', mot: 'Causa ainda não identificada', rev: false, stage: 'pend', attempts: 1, note: '',
+      txt: it.q + (mk >= 0 ? `\nMarquei: ${it.opts[mk]}` : ''), ok: `${it.opts[it.ans] || ''}${it.exp ? ' — ' + it.exp : ''}` });
+    if (!state.wrongQIds.includes(id)) state.wrongQIds.unshift(id);
+    topics.add(it.subj + '|' + (it.tid || it.topic));
+    newQ.push(id);
+  });
+  topics.forEach(k => { const [s, t] = k.split('|'); try { scheduleErrorReviews(s, t, t); } catch (e) {} });
+  _errAiPending = null;
+  saveState();
+  if (currentView === 'erros') renderErrors();
+  window._errAiNewQids = [...new Set([...redo, ...newQ])];
+  const n = window._errAiNewQids.length;
+  openModal(`<h3 style="font-size:17px;font-weight:800;margin-bottom:8px;">✅ Pronto</h3>
+    <div style="font-size:13px;line-height:1.75;">${p.dz ? `📊 Treino no chat: ${Number(p.dz.acertos) || 0}/${Number(p.dz.total) || 0}<br>` : ''}✔️ ${sup} erro(s) de conceito superado(s)<br>📝 ${redo.length} erro(s) com questão esperando você refazer<br>❌ ${newQ.length} questão(ões) errada(s) no chat foram para o banco</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="closeModal()">Fechar</button>
+      ${n ? `<button class="btn btn-primary" onclick="startErrAiWorkout()">▶ Refazer agora no banco (${n})</button>` : ''}
+    </div>`);
+}
+function startErrAiWorkout() {
+  const qids = window._errAiNewQids || []; closeModal(); if (!qids.length) return;
+  goView('questoes');
+  solverFilter = { subj:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds: qids, workoutLabel: `Refazendo erros do assunto (${qids.length})` };
+  solverIdx = 0; solverCut = {}; solverAnswered = null;
+  setQSubtab('resolver');
+}
 function startSimFromFilteredErrors() {
   if (ensureAllErrorQuestions()) saveState();
   const allE = getAllErrors();
@@ -9258,7 +9456,7 @@ function startSimFromFilteredErrors() {
   const sf = document.getElementById('errSubjFilter')?.value||'';
   const mf = document.getElementById('errMotFilter')?.value||'';
   const stf = document.getElementById('errStatusFilter')?.value||'';
-  const matched = allE.filter(e => (!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)));
+  const matched = allE.filter(errFilterPredicate());
   if (!matched.length) { showToast('Nenhum erro encontrado com esses filtros.'); return; }
   const idSet = new Set(matched.map(e => e.qid).filter(Boolean));
   const tidSet = new Set(matched.map(e => e.tid).filter(Boolean));
@@ -9327,8 +9525,9 @@ function renderErrors(){
   // Tipo: "erro de conceito" = registrado sem questão com alternativas (não dá para refazer no banco)
   const tf=document.getElementById('errTypeFilter')?.value||'';
   const _typeIds = tf ? new Set(getPracticeQuestions().map(x=>x.id)) : null;
-  const list=allE.filter(e=>(!sf||e.subj===sf)&&(!mf||suggestErrorCause(e)===mf||e.mot===mf)&&(!tf||(tf==='conceito'?!errorHasClickableQ(e,_typeIds):errorHasClickableQ(e,_typeIds)))&&matchesErrStatusFilter(e,stf)&&(!q||e.txt.toLowerCase().includes(q)||e.topic.toLowerCase().includes(q)))
-    .map((e,i)=>[e,i]).sort((x,y)=>{ const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
+  renderErrTopicOptions(allE);
+  const list=allE.filter(errFilterPredicate())
+    .map((e,i)=>[e,i]).sort((x,y)=>{ const pp=(getErrorStage(x[0])==='pend'?0:1)-(getErrorStage(y[0])==='pend'?0:1); if(pp) return pp; const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
   document.getElementById('errCountBadge').textContent=`${list.length} erros`;
   const pat = getErrorPatterns();
   const patBanner = pat.totalPend ? `<div style="padding:10px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
@@ -9337,7 +9536,33 @@ function renderErrors(){
   </div>` : '';
   const stMeta = { pend:['Pendente','danger'], trat:['Em tratamento','warn'], cons:['Em consolidação','primary'], rev:['Superado','success'] };
   const _errPracticeIds = new Set(getPracticeQuestions().map(q => q.id));
-  document.getElementById('errorsList').innerHTML = stageStrip + muralHtml + patBanner + list.slice(0,25).map(e=>{
+  // Principais erros (assuntos com mais erros abertos) + barra de ação do filtro atual
+  const tpSel = document.getElementById('errTopicFilter')?.value || '';
+  const tcount = {};
+  allE.forEach(e => { if (getErrorStage(e) !== 'pend' || (sf && e.subj !== sf)) return; const k = e.subj + '\u0001' + errTopicKey(e); tcount[k] = (tcount[k] || 0) + 1; });
+  window._errTopT = Object.entries(tcount).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, c]) => [...k.split('\u0001'), c]);
+  const topChips = window._errTopT.length ? `<div style="padding:10px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-direction:column;gap:7px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:12.5px;font-weight:700;">🎯 Onde estão seus erros pendentes${sf ? ' · ' + escHtml(sf) : ''} <span style="font-weight:500;color:var(--text-muted);">(clique para filtrar)</span></span>
+      <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="openAiAssistantModal()">✨ Diagnosticar / Gerar questões</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">${window._errTopT.map(([s, t, c], i) => `<button type="button" class="btn ${tpSel === t ? 'btn-primary' : 'btn-outline'} btn-sm" style="padding:4px 10px;font-size:11.5px;" title="${escHtml(s + ' · ' + t)}" onclick="pickErrTopic(${i})">${escHtml(shortErrTopic(t, 34))} <span class="tabular" style="font-weight:800;opacity:.8;">${c}</span></button>`).join('')}</div>
+  </div>` : '';
+  // Sem filtro de status, a barra conta e age só sobre os PENDENTES (os que você ainda não tratou)
+  const _barOpen = list.filter(e => stf || getErrorStage(e) === 'pend');
+  const _barQ = new Set(_barOpen.filter(e => errorHasClickableQ(e, _errPracticeIds)).map(e => e.qid)).size;
+  const _barC = _barOpen.filter(e => !errorHasClickableQ(e, _errPracticeIds)).length;
+  const _barLbl = tpSel ? shortErrTopic(tpSel, 60) : (sf || 'Todos os erros');
+  const _stLbl = { '': 'pendente(s)', pend: 'pendente(s)', open: 'não superado(s)', trat: 'em tratamento', cons: 'em consolidação', rev: 'superado(s)' }[stf] || 'erro(s)';
+  const actBar = _barOpen.length ? `<div style="padding:11px 13px;border-radius:12px;background:var(--primary-soft);border:1.5px solid var(--primary);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <span style="font-size:12.5px;"><strong>${escHtml(_barLbl)}</strong> · <strong style="color:var(--danger);">${_barOpen.length} ${_stLbl}</strong>: ${_barQ} com questão · ${_barC} de conceito</span>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      ${_barQ ? `<button class="btn btn-primary btn-sm" onclick="startFilteredErrorsSession()" title="Abre só essas questões erradas no Praticar. Acertou = Superado.">▶ Refazer ${_barQ} no banco</button>` : ''}
+      <button class="btn btn-soft btn-sm" onclick="copyErrorsAiPrompt()" title="Copia um pedido pronto: a IA explica cada erro em poucas linhas, escreve a regra e cria questões parecidas">✨ Levar ${Math.min(_barOpen.length, ERR_AI_MAX)} para a IA</button>
+      <button class="btn btn-outline btn-sm" onclick="openErrAiPasteModal()">📥 Colar resposta da IA</button>
+    </div>
+  </div>` : '';
+  document.getElementById('errorsList').innerHTML = stageStrip + topChips + actBar + muralHtml + list.slice(0,25).map(e=>{
     const cInfo = getErrorCauseInfo(e);
     const cause = cInfo.cause;
     const st = getErrorStage(e);
