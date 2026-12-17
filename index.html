@@ -6766,7 +6766,7 @@ function renderHome() {
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
-            <span class="pend-big-num tabular" title="Revisões atrasadas" style="color:${pendRevsOverdue ? 'var(--danger)' : (pendRevsToday ? 'var(--primary)' : 'var(--success)')};">${pendRevsOverdue || pendRevsToday}</span>
+            <span class="pend-big-num tabular" title="Revisões pendentes (${pendRevsOverdue} atrasadas + ${pendRevsToday} para hoje)" style="color:${pendRevsOverdue ? 'var(--danger)' : (pendRevsToday ? 'var(--primary)' : 'var(--success)')};">${pendRevs.length}</span>
             <i data-lucide="chevron-right" style="width:16px;height:16px;color:var(--text-soft);"></i>
           </div>
         </div>
