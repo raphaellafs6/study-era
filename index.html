@@ -8663,9 +8663,8 @@ function renderPendingSims() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${Object.entries(SUNDAY_SIM_KINDS).map(([k, K], i) => `<button class="btn btn-soft btn-sm" onclick="openSundaySimAi('${k}')">✨ ${i + 1} · ${K.short}</button>`).join('')}</div></div>
     <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">Gere cada um com a IA (nível banca INDEPAC), importe a resposta na mesma janela e ele aparece aqui pronto para fazer. Todo simulado conta na nota prevista.</p>
     ${list.length ? list.map(p => `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:6px;">
-      <div style="flex:1;min-width:200px;"><strong>${escHtml(p.title)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${p.qids.length} questões · ${p.limitMin ? p.limitMin + ' min' : 'tempo livre'} · gerado em ${fmtDateBR(p.date)}${p.ia ? ' pelo <strong>' + escHtml(p.ia) + '</strong>' : ''}${p.qids.length < 40 ? ' · <span style="color:var(--warn,#D97706);">faltam ' + (40 - p.qids.length) + (pendingSimMissing(p).length ? ' (' + pendingSimMissing(p).map(([g, n]) => n + ' de ' + g).join(', ') + ')' : '') + '</span>' : ''}</div></div>
-      ${p.qids.length < 40 && SUNDAY_SIM_KINDS[p.tipo] ? `<button class="btn btn-soft btn-sm" onclick="copyPendingSimMissingRequest('${p.id}')" title="Copia o pedido das questões que faltam para colar na mesma conversa da IA">📋 Pedir à IA o que falta</button>` : ''}
-      <button class="btn btn-primary btn-sm" onclick="startPendingSim('${p.id}')">▶ Fazer agora</button>
+      <div style="flex:1;min-width:200px;"><strong>${escHtml(p.title)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${p.qids.length} questões · ${p.limitMin ? p.limitMin + ' min' : 'tempo livre'} · gerado em ${fmtDateBR(p.date)}${p.ia ? ' pelo <strong>' + escHtml(p.ia) + '</strong>' : ''}${p.qids.length < 40 ? ' · <strong style="color:var(--warn,#D97706);">INCOMPLETO: faltam ' + (40 - p.qids.length) + (pendingSimMissing(p).length ? ' (' + pendingSimMissing(p).map(([g, n]) => n + ' de ' + g).join(', ') + ')' : '') + '</strong>' : ' · <strong style="color:var(--success);">Completo (40/40)</strong>'}</div></div>
+      ${p.qids.length < 40 && SUNDAY_SIM_KINDS[p.tipo] ? `<button class="btn btn-primary btn-sm" onclick="copyPendingSimMissingRequest('${p.id}')" title="Copia o pedido das questões que faltam para colar na mesma conversa da IA">📋 Pedir à IA as ${40 - p.qids.length} que faltam</button><button class="btn btn-outline btn-sm" onclick="startPendingSim('${p.id}')">▶ Fazer assim mesmo (${p.qids.length}/40)</button>` : `<button class="btn btn-primary btn-sm" onclick="startPendingSim('${p.id}')">▶ Fazer agora</button>`}
       <button class="btn btn-outline btn-sm" onclick="deletePendingSim('${p.id}')">Apagar</button>
     </div>`).join('') : '<div style="font-size:12.5px;color:var(--text-muted);">Nenhum simulado esperando. Use os botões acima para gerar.</div>'}
   </div>`;
@@ -10801,7 +10800,7 @@ NÍVEL DE BANCA (o mais importante):
 VALIDAÇÃO OBRIGATÓRIA antes de responder: confira cada gabarito, cálculo e artigo de lei; uma única alternativa correta; gabaritos bem distribuídos entre A, B, C e D (cerca de 10 de cada, nunca 4 iguais seguidos).
 Em "exp": por que a correta está certa, por que cada distrator está errado e qual regra/artigo decide a questão.
 
-Se a resposta ficar grande demais, envie o LOTE 1 (questões 1 a 20) e espere eu escrever "próximo lote" para mandar o LOTE 2 (21 a 40), cada lote no mesmo formato e com o MESMO "titulo".
+IMPORTANTE: este simulado precisa ter TODAS as 40 questões. Se a resposta ficar grande demais para uma única mensagem, envie o LOTE 1 (questões 1 a 20) e avise claramente no final: "Enviei 20 de 40 questões. Responda 'próximo lote' para eu gerar as questões 21 a 40", cada lote no mesmo formato JSON e com o MESMO "titulo".
 </instructions>${getBancaProfileBlock(prof)}
 
 <context_data>
@@ -10909,25 +10908,32 @@ function aiPreviewTopicOptions(it) {
 }
 function parseAiQuestionsJson(rawText, targetExamId) {
   let clean = String(rawText || '').trim();
-  const fence = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) clean = fence[1].trim();
-  let parsed;
-  parsed = _aiJsonRepairParse(clean);
-  if (parsed === undefined) return { error: 'JSON inválido: verifique se copiou apenas o bloco JSON completo.' };
-  // Formatos comuns de IA: {"questoes":[...]}, {"items":[...]} ou uma questão solta {"q":...}
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !parsed.studyera_simulado) {
-    const k = ['questoes', 'questões', 'questions', 'itens', 'items', 'data'].find(k => Array.isArray(parsed[k]));
-    if (k) parsed = parsed[k];
-    else if (parsed.q || parsed.enunciado) parsed = [parsed];
+  const fences = [...clean.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim()).filter(Boolean);
+  const blocks = fences.length ? fences : [clean];
+  let simW = null;
+  let arr = [];
+  for (const blk of blocks) {
+    let p = _aiJsonRepairParse(blk);
+    if (p === undefined) {
+      if (blocks.length === 1) return { error: 'JSON inválido: verifique se copiou apenas o bloco JSON completo.' };
+      continue;
+    }
+    if (p && typeof p === 'object' && !Array.isArray(p) && !p.studyera_simulado) {
+      const k = ['questoes', 'questões', 'questions', 'itens', 'items', 'data'].find(key => Array.isArray(p[key]));
+      if (k) p = p[k];
+      else if (p.q || p.enunciado) p = [p];
+    }
+    const w = p && typeof p === 'object' && !Array.isArray(p) ? (p.studyera_simulado || null) : null;
+    if (w && !simW) simW = w;
+    const part = w ? (Array.isArray(w.questoes) ? w.questoes : (Array.isArray(w.questions) ? w.questions : [])) : (Array.isArray(p) ? p : (Array.isArray(p?.questions) ? p.questions : (Array.isArray(p?.items) ? p.items : [])));
+    if (part.length) arr.push(...part);
   }
-  const simW = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed.studyera_simulado || null) : null;
+  if (!arr.length) return { error: 'JSON inválido ou nenhuma lista de questões encontrada no bloco.' };
   let simMeta = null;
   if (simW && typeof simW === 'object') {
     const tipo = SUNDAY_SIM_KINDS[simW.tipo] ? simW.tipo : '';
     simMeta = { tipo, titulo: String(simW.titulo || (tipo ? 'Simulado de domingo · ' + SUNDAY_SIM_KINDS[tipo].short : 'Simulado da IA')).trim(), cargo: String(simW.cargo || (tipo ? SUNDAY_SIM_KINDS[tipo].cargo : 'ambos')), tempo: Math.max(0, Math.min(360, Number(simW.tempo_min) || (tipo ? SUNDAY_SIM_KINDS[tipo].min : 180))), lote: Number(simW.lote) || 1, ia: normAiName(simW.ia) || AI_TOOL_NAMES[aiState.lastAiTool] || '', data: /^\d{4}-\d{2}-\d{2}$/.test(String(simW.data_geracao || '')) ? String(simW.data_geracao) : getTodayISO() };
   }
-  const arr = simW ? (Array.isArray(simW.questoes) ? simW.questoes : (Array.isArray(simW.questions) ? simW.questions : null)) : (Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.questions) ? parsed.questions : (Array.isArray(parsed?.items) ? parsed.items : null)));
-  if (!arr || !arr.length) return { error: 'Nenhuma lista de questões encontrada no JSON.' };
 
   const existingStems = new Set((typeof getAllQuestions === 'function' ? getAllQuestions() : []).map(q => _normStemDup(q.q)));
   const batchStems = new Set();
@@ -10939,7 +10945,8 @@ function parseAiQuestionsJson(rawText, targetExamId) {
   arr.forEach((raw, idx) => {
     if (!raw || typeof raw !== 'object') { invalid.push({ idx: idx + 1, reason: 'Item não é objeto' }); return; }
     const qTxt = String(raw.q || raw.enunciado || '').trim();
-    const optsRaw = Array.isArray(raw.opts) ? raw.opts : (Array.isArray(raw.alternativas) ? raw.alternativas : []);
+    const rawOptsSrc = raw.opts !== undefined ? raw.opts : raw.alternativas;
+    const optsRaw = Array.isArray(rawOptsSrc) ? rawOptsSrc : (rawOptsSrc && typeof rawOptsSrc === 'object' ? Object.values(rawOptsSrc) : []);
     const opts = optsRaw.map(o => String(o || '').replace(/^[A-Ea-e]\s*[\)\.\-:]\s+/, '').trim()).filter(Boolean);
     let ans = raw.ans;
     if (typeof ans === 'string') {
@@ -10949,7 +10956,8 @@ function parseAiQuestionsJson(rawText, targetExamId) {
       ans = m ? (m[1].charCodeAt(0) - 65) : Number(ans);
     }
 
-    const rawExam = String(raw.exam || '').trim().toUpperCase();
+    const rawExamRaw = String(raw.exam || '').trim().toUpperCase();
+    const rawExam = rawExamRaw.includes('SETEC') ? 'SETEC' : (rawExamRaw.includes('CETESB') ? 'CETESB' : rawExamRaw);
     const exam = validExams.has(rawExam) ? rawExam : defExam;
     if (rawExam && !validExams.has(rawExam)) {
       invalid.push({ idx: idx + 1, reason: `Concurso "${rawExam}" não cadastrado` });
@@ -10993,9 +11001,12 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     let rawCargo = String(raw.cargo || aiState.cargo || 'ambos').trim();
     // Nome de cargo escrito de outro jeito ("Suporte Técnico", "Administrativo", "os dois"): acerta para o nome cadastrado
     if (examObj && Array.isArray(examObj.cargos) && rawCargo && !examObj.cargos.some(c => normTxt(c) === normTxt(rawCargo))) {
-      const n = normTxt(rawCargo), hits = examObj.cargos.filter(c => { const k = normTxt(c); return k.includes(n) || n.includes(k) || k.split(/\s+/).filter(w => w.length >= 5 && !/agente|tecnico/.test(w)).some(w => n.includes(w)); });
+      const n = normTxt(rawCargo);
+      const hits = examObj.cargos.filter(c => { const k = normTxt(c); return k.includes(n) || n.includes(k) || k.split(/\s+/).filter(w => w.length >= 5 && !/agente|tecnico/.test(w)).some(w => n.includes(w)); });
       if (/ambos|todos|os dois|comum|geral/.test(n) || hits.length > 1) rawCargo = 'ambos';
       else if (hits.length === 1) rawCargo = hits[0];
+      else if (/\badm\b/.test(n)) rawCargo = examObj.cargos.find(c => /administrativ/i.test(c)) || rawCargo;
+      else if (/\bsup\b/.test(n)) rawCargo = examObj.cargos.find(c => /suporte/i.test(c)) || rawCargo;
     }
     const isBothCargo = /ambos/i.test(rawCargo);
     const cargoValid = isBothCargo || !examObj || !examObj.cargos || !rawCargo || examObj.cargos.some(c => normTxt(c) === normTxt(rawCargo));
@@ -11697,11 +11708,16 @@ function previewAiJsonImport(textOverride) {
             <div><strong>#${i + 1}:</strong> ${escHtml(q.q.slice(0, 120))}${q.q.length > 120 ? '...' : ''}</div>
           </div>`).join('')}
         </div>
-        ${_sm ? `<div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--primary);font-size:12.5px;margin-bottom:8px;"><strong>📝 ${escHtml(_sm.titulo)}</strong> · ${res.valid.length} questão(ões) · ${_sm.tempo ? _sm.tempo + ' min' : 'tempo livre'}<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12px;">Feito por: <select class="select-box" style="width:auto;padding:2px 8px;font-size:12px;" onchange="aiState.previewSimMeta.ia=this.value;">${['', 'Gemini', 'ChatGPT', 'Claude', ...(_sm.ia && !['Gemini','ChatGPT','Claude'].includes(_sm.ia) ? [_sm.ia] : [])].map(v => `<option value="${escHtml(v)}" ${(_sm.ia||'')===v?'selected':''}>${v || '— escolha a IA —'}</option>`).join('')}</select> · gerado em ${fmtDateBR(_sm.data || getTodayISO())}</div>${_smMerge ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Lote ${_sm.lote}: junta com o simulado salvo (${_smMerge.qids.length} questões), total ${_smMerge.qids.length + res.valid.length}.</div>` : ''}<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">As questões ficam escondidas do Praticar até você fazer o simulado. O resultado conta na nota prevista.</div></div>
+        ${_sm ? (() => {
+          const totalAfter = (_smMerge ? _smMerge.qids.length : 0) + res.valid.length;
+          const isSundayPartial = Boolean(SUNDAY_SIM_KINDS[_sm.tipo] && totalAfter < 40);
+          return `<div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid ${isSundayPartial ? 'var(--warn, #D97706)' : 'var(--primary)'};font-size:12.5px;margin-bottom:8px;"><strong>📝 ${escHtml(_sm.titulo)}</strong> · ${res.valid.length} questão(ões) neste lote${_smMerge ? ` · total ${totalAfter}` : ''} · ${_sm.tempo ? _sm.tempo + ' min' : 'tempo livre'}<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12px;">Feito por: <select class="select-box" style="width:auto;padding:2px 8px;font-size:12px;" onchange="aiState.previewSimMeta.ia=this.value;">${['', 'Gemini', 'ChatGPT', 'Claude', ...(_sm.ia && !['Gemini','ChatGPT','Claude'].includes(_sm.ia) ? [_sm.ia] : [])].map(v => `<option value="${escHtml(v)}" ${(_sm.ia||'')===v?'selected':''}>${v || '— escolha a IA —'}</option>`).join('')}</select> · gerado em ${fmtDateBR(_sm.data || getTodayISO())}</div>${_smMerge ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Lote ${_sm.lote}: junta com o simulado salvo (${_smMerge.qids.length} questões), total ${totalAfter}.</div>` : ''}${isSundayPartial ? `<div style="font-size:12px;font-weight:700;color:var(--warn, #D97706);margin-top:4px;">⚠️ Atenção: este simulado ainda está com ${totalAfter} de 40 questões (faltam ${40 - totalAfter}). Salve para completar com o próximo lote ou peça o restante à IA antes de iniciar!</div>` : ''}<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">As questões ficam escondidas do Praticar até você fazer o simulado. O resultado conta na nota prevista.</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Salvar e fazer o simulado agora ▶</button>
-          <button class="btn btn-soft btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar para fazer depois</button>
-          <button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions()" title="Só salvar as questões soltas no banco">Só salvar no Banco</button>` : `<div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${isSundayPartial
+            ? `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar lote (${totalAfter}/40) para completar depois</button><button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Fazer assim mesmo (${totalAfter}/40) ▶</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Salvar e fazer o simulado agora ▶</button><button class="btn btn-soft btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar para fazer depois</button>`}
+          <button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions()" title="Só salvar as questões soltas no banco">Só salvar no Banco</button>`;
+        })() : `<div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions()">Salvar ${res.valid.length} questão(ões) no Banco ✓</button>`}
           <button class="btn btn-outline btn-sm" onclick="aiState.previewItems=null;document.getElementById('aiImportPreviewBox').innerHTML='';">Cancelar prévia</button>
         </div>
@@ -11749,8 +11765,12 @@ function normAiName(x) {
   return String(x).trim().slice(0, 30);
 }
 const AI_TOOL_NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
+function _normSimTitleKey(t) {
+  return normTxt(String(t || '').replace(/\(\s*(?:lote|parte)\s*\d+[^)]*\)/gi, ''));
+}
 function findPendingSimFor(meta) {
-  return (state.pendingSims || []).find(p => p.status === 'pending' && p.title === meta.titulo && (p.tipo || '') === (meta.tipo || '') && (!p.ia || !meta.ia || p.ia === meta.ia)) || null; // simulado antigo (sem IA) aceita o lote e herda o nome
+  const mKey = _normSimTitleKey(meta.titulo);
+  return (state.pendingSims || []).find(p => p.status === 'pending' && _normSimTitleKey(p.title) === mKey && (p.tipo || '') === (meta.tipo || '') && (!p.ia || !meta.ia || p.ia === meta.ia)) || null; // simulado antigo (sem IA) aceita o lote e herda o nome
 }
 function confirmImportAiQuestions(opts) {
   const items = aiState.previewItems;
