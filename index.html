@@ -1186,7 +1186,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
             <div class="card"><div class="card-header"><div class="card-title">Evolução nos simulados</div></div><div class="chart-box mid"><canvas id="chartSimEvo"></canvas></div></div>
             <div class="card"><div class="card-header"><div class="card-title">Aproveitamento por matéria</div></div><div class="chart-box mid"><canvas id="chartSimSubj"></canvas></div></div>
           </div>
-          <div class="card"><div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Simulado / Prova</th><th>Tipo</th><th>Banca</th><th>Questões</th><th>Acertos</th><th>Nota %</th></tr></thead><tbody id="simsTableBody"></tbody></table></div></div>
+          <div class="card"><div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Simulado / Prova</th><th>Tipo</th><th>Banca</th><th>Questões</th><th>Acertos</th><th>Nota %</th><th>Ações</th></tr></thead><tbody id="simsTableBody"></tbody></table></div></div>
         </div>
         <div id="simExamRunner" style="display:none;"></div>
       </section>
@@ -8598,7 +8598,7 @@ function renderSimulados(){
   if (dash) dash.style.display = 'block';
   if (runner) { runner.style.display = 'none'; runner.innerHTML = ''; }
   renderPendingSims();
-  document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${s.name}</strong></td><td><span class="badge primary">${s.type}</span></td><td>${s.banca}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td></tr>`;}).join('');
+  document.getElementById('simsTableBody').innerHTML=[...state.customSims,...REAL.sims].map(s=>{const p=(s.n&&s.ac!=null)?Math.round(s.ac/s.n*100):null;const hasItems=Array.isArray(s.items)&&s.items.length>0;const sid=escHtml(String(s.id||''));return `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td><strong>${escHtml(s.name)}</strong></td><td><span class="badge primary">${escHtml(s.type)}</span></td><td>${escHtml(s.banca)}</td><td class="tabular">${s.n||'—'}</td><td class="tabular">${s.ac!=null?s.ac:'—'}</td><td>${p!=null?`<span class="badge ${p>=75?'success':'warn'}">${p}%</span>`:'—'}</td><td style="white-space:nowrap;">${hasItems?`<button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;margin-right:4px;" onclick="viewSavedSimResult('${sid}')" title="Abrir gabarito comentado deste simulado">👁 Ver</button><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" onclick="openSimAiExportModal('${sid}')" title="Gerar prompt curto com erros e chutes para a IA explicar">✨ IA</button>`:'—'}</td></tr>`;}).join('');
 }
 function buildSimCharts(){
   const c1=getCss('--chart-1'), c2=getCss('--chart-2'), c3=getCss('--chart-3'), c4=getCss('--chart-4'), txt=getCss('--text-muted'), grid=getCss('--border');
@@ -9147,7 +9147,10 @@ function finishCustomSimExam(force) {
     });
   });
 
-  // Salva o simulado na lista de Simulados
+  // Salva o simulado na lista de Simulados (incluindo questões e respostas para revisão e exportação para IA)
+  const elapsedMin = Math.max(1, Math.round(simExam.elapsedSec / 60));
+  simExam.guesses = simExam.guesses || {};
+  simExam.savedSimId = simExam.id;
   state.customSims = state.customSims || [];
   state.customSims.unshift({
     id: simExam.id,
@@ -9162,12 +9165,17 @@ function finishCustomSimExam(force) {
     exam: examName,
     cargo: simExam.cargo || 'ambos',
     bySubj: Object.fromEntries(Object.entries(bySubj).map(([k, v]) => [k, { n: v.n, ac: v.ac }])),
+    elapsedMin,
+    items: simExam.questions.map((q, i) => ({
+      qid: q.id,
+      chosen: simExam.answers[i] !== undefined ? simExam.answers[i] : null,
+      guess: Boolean(simExam.guesses[i])
+    })),
     inNota: true
   });
   if (simExam.pendingId) { const p = (state.pendingSims || []).find(x => x.id === simExam.pendingId); if (p) { p.status = 'done'; p.doneAt = Date.now(); p.resultId = simExam.id; } }
 
   // Registra o tempo de estudo como uma sessão única
-  const elapsedMin = Math.max(1, Math.round(simExam.elapsedSec / 60));
   const subjEntries = Object.entries(bySubj).sort((a, b) => b[1].n - a[1].n);
   const mainSubj = subjEntries.length === 1 ? subjEntries[0][0] : (subjEntries[0] ? subjEntries[0][0] : 'Português');
   state.customSessions = state.customSessions || [];
@@ -9210,6 +9218,7 @@ function renderSimExamResult() {
           <p style="font-size:12.5px;color:var(--text-muted);">Resultado salvo em Simulados, Sessões e Caderno de Erros (${r.wrong} erro(s) enviado(s) para revisão).</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-soft" onclick="openSimAiExportModal('active')"><i data-lucide="sparkles" style="width:15px;height:15px;"></i>Levar para IA (erros e chutes)</button>
           <button class="btn btn-soft" onclick="exitCustomSimExam(true);setTimeout(openBuildSimModal,40);">Montar outro simulado</button>
           <button class="btn btn-primary" onclick="exitCustomSimExam(true)">Voltar para Simulados</button>
         </div>
@@ -9254,8 +9263,9 @@ function renderSimExamResult() {
           const chosen = simExam.answers[i];
           const isOk = chosen === q.ans;
           const isBlank = chosen === undefined;
+          const isGuess = Boolean(isOk && simExam.guesses && simExam.guesses[i]);
           const badgeCls = isBlank ? 'neutral' : (isOk ? 'success' : 'danger');
-          const badgeTxt = isBlank ? 'Em branco' : (isOk ? 'Acertou' : 'Errou');
+          const badgeTxt = isBlank ? 'Em branco' : (isOk ? (isGuess ? 'Acertou (Chute)' : 'Acertou') : 'Errou');
           const chosenLbl = isBlank ? '—' : `${String.fromCharCode(65 + chosen)}) ${q.opts[chosen] || ''}`;
           const rightLbl = `${String.fromCharCode(65 + q.ans)}) ${q.opts[q.ans] || ''}`;
           const qHtml = (typeof formatRichQuestionHtml === 'function') ? formatRichQuestionHtml(q.q, q.sourceUrl, false) : escHtml(q.q);
@@ -9266,7 +9276,10 @@ function renderSimExamResult() {
                 <span class="badge neutral">${escHtml(q.subj)}</span>
                 ${q.topic ? `<span class="badge neutral">${escHtml(q.topic)}</span>` : ''}
               </div>
-              <span class="badge ${badgeCls}">${badgeTxt}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                ${isOk ? `<button type="button" class="btn ${isGuess ? 'btn-soft' : 'btn-outline'} btn-sm" style="padding:2px 8px;font-size:11px;" onclick="toggleSimResultGuess(${i})">${isGuess ? '🎯 Chutei ✓' : '🎯 Marcar chute'}</button>` : ''}
+                <span class="badge ${badgeCls}">${badgeTxt}</span>
+              </div>
             </div>
             <div style="font-size:13.5px;line-height:1.55;margin-bottom:8px;white-space:pre-line;">${qHtml}</div>
             <div style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">
@@ -9290,6 +9303,187 @@ function exitCustomSimExam(skipConfirm) {
   simExam = null;
   renderSimulados();
   setTimeout(buildSimCharts, 30);
+}
+
+function _buildSimRecordPayload(simIdOrActive) {
+  if (simIdOrActive === 'active' && simExam && simExam.questions) {
+    const guesses = simExam.guesses || {};
+    const items = simExam.questions.map((q, i) => ({
+      idx: i, q, chosen: simExam.answers[i] !== undefined ? simExam.answers[i] : null, guess: Boolean(guesses[i])
+    }));
+    const r = simExam.result || {};
+    return { simId: simExam.savedSimId || simExam.id, title: simExam.title, date: getTodayISO(), n: items.length, ac: r.correct ?? items.filter(x => x.chosen === x.q.ans).length, items };
+  }
+  const s = (state.customSims || []).find(x => x.id === simIdOrActive);
+  if (!s || !Array.isArray(s.items) || !s.items.length) return null;
+  const qm = {};
+  (typeof getAllQuestions === 'function' ? getAllQuestions() : []).forEach(q => { qm[q.id] = q; });
+  const items = s.items.map((it, i) => ({ idx: i, q: qm[it.qid] || null, chosen: it.chosen, guess: Boolean(it.guess) })).filter(x => x.q);
+  return { simId: s.id, title: s.name, date: s.date, n: s.n || items.length, ac: s.ac ?? items.filter(x => x.chosen === x.q.ans).length, items };
+}
+
+function viewSavedSimResult(simId) {
+  const s = (state.customSims || []).find(x => x.id === simId);
+  if (!s || !Array.isArray(s.items) || !s.items.length) { showToast('Este simulado não tem questões salvas para revisão.'); return; }
+  const qm = {};
+  (typeof getAllQuestions === 'function' ? getAllQuestions() : []).forEach(q => { qm[q.id] = q; });
+  const questions = [], answers = {}, guesses = {}, bySubj = {};
+  let correct = 0, wrong = 0, blank = 0;
+  s.items.forEach(it => {
+    const q = qm[it.qid];
+    if (!q) return;
+    const i = questions.length;
+    questions.push(q);
+    if (it.chosen !== null && it.chosen !== undefined) answers[i] = it.chosen;
+    if (it.guess) guesses[i] = true;
+    const subj = q.subj || 'Geral';
+    if (!bySubj[subj]) bySubj[subj] = { n: 0, ac: 0 };
+    bySubj[subj].n++;
+    if (it.chosen === null || it.chosen === undefined) blank++;
+    else if (it.chosen === q.ans) { correct++; bySubj[subj].ac++; }
+    else wrong++;
+  });
+  if (!questions.length) { showToast('As questões deste simulado não foram encontradas no banco.'); return; }
+  const total = questions.length;
+  const pct = total ? Math.round((correct / total) * 100) : 0;
+  pauseSimExamClock();
+  simExam = {
+    id: s.id,
+    savedSimId: s.id,
+    title: s.name,
+    isReal: s.type === 'Prova real',
+    mode: 'result',
+    questions,
+    answers,
+    guesses,
+    cuts: {},
+    curIdx: 0,
+    limitSec: 0,
+    elapsedSec: (Number(s.elapsedMin) || 0) * 60,
+    result: { total, correct, wrong, blank, pct, bySubj, elapsedMin: Number(s.elapsedMin) || 0 }
+  };
+  if (currentView !== 'simulados') goView('simulados');
+  else renderSimulados();
+}
+
+function toggleSimResultGuess(qIdx) {
+  if (!simExam) return;
+  simExam.guesses = simExam.guesses || {};
+  simExam.guesses[qIdx] = !simExam.guesses[qIdx];
+  const sid = simExam.savedSimId || simExam.id;
+  const saved = (state.customSims || []).find(x => x.id === sid);
+  if (saved && Array.isArray(saved.items) && saved.items[qIdx]) {
+    saved.items[qIdx].guess = Boolean(simExam.guesses[qIdx]);
+  }
+  saveState();
+  renderSimExamResult();
+}
+
+let _simAiExportData = null;
+function openSimAiExportModal(simIdOrActive) {
+  const data = _buildSimRecordPayload(simIdOrActive);
+  if (!data || !data.items.length) { showToast('Não há questões salvas neste simulado para exportar.'); return; }
+  _simAiExportData = {
+    ...data,
+    selected: new Set(data.items.filter(it => (it.chosen !== null && it.chosen !== it.q.ans) || it.guess).map(it => it.idx))
+  };
+  const errItems = data.items.filter(it => it.chosen !== null && it.chosen !== it.q.ans);
+  const blankItems = data.items.filter(it => it.chosen === null || it.chosen === undefined);
+  const okItems = data.items.filter(it => it.chosen === it.q.ans);
+
+  const renderCheckRow = (it, tag, tagCls) => {
+    const chk = _simAiExportData.selected.has(it.idx) ? 'checked' : '';
+    return `<label style="display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border);cursor:pointer;font-size:12px;">
+      <input type="checkbox" data-sim-ai-idx="${it.idx}" ${chk} onchange="toggleSimAiSelect(${it.idx}, this.checked)" style="margin-top:2px;" />
+      <span style="flex:1;min-width:0;"><strong>Q${it.idx + 1}</strong> · ${escHtml(it.q.subj)}${it.q.topic ? ` (${escHtml(it.q.topic)})` : ''} — <span style="color:var(--text-muted);">${escHtml(String(it.q.q || '').replace(/\s+/g, ' ').slice(0, 75))}…</span></span>
+      <span class="badge ${tagCls}" style="font-size:10px;padding:1px 6px;">${tag}</span>
+    </label>`;
+  };
+
+  openModal(`
+    <h3 style="font-size:17px;margin-bottom:4px;">Levar simulado para a IA explicar</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;"><strong>${escHtml(data.title)}</strong> · ${data.ac}/${data.n} acertos. Marque os erros, em branco ou acertos no chute para gerar um prompt direto.</p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      <button type="button" class="btn btn-soft btn-sm" onclick="presetSimAiSelect('errors')">Só erros (${errItems.length})</button>
+      <button type="button" class="btn btn-soft btn-sm" onclick="presetSimAiSelect('errors_guesses')">Erros + Chutes</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="presetSimAiSelect('errors_blank_guesses')">Erros + Branco + Chutes</button>
+    </div>
+    <div style="max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:10px;">
+      ${errItems.length ? `<div style="font-size:11px;font-weight:700;color:var(--danger);text-transform:uppercase;">Erros (${errItems.length})</div>${errItems.map(it => renderCheckRow(it, 'Errou', 'danger')).join('')}` : ''}
+      ${blankItems.length ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-top:4px;">Em branco (${blankItems.length})</div>${blankItems.map(it => renderCheckRow(it, 'Branco', 'neutral')).join('')}` : ''}
+      ${okItems.length ? `<div style="font-size:11px;font-weight:700;color:var(--success);text-transform:uppercase;margin-top:4px;">Acertos (marque se foi chute · ${okItems.length})</div>${okItems.map(it => renderCheckRow(it, it.guess ? 'Chute' : 'Acertou', it.guess ? 'warn' : 'success')).join('')}` : ''}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+      <span id="simAiSelCount" style="font-size:12px;font-weight:700;"></span>
+      <span style="font-size:11px;color:var(--text-muted);">Prompt compacto + formatação TDAH</span>
+    </div>
+    <textarea id="simAiPromptBox" class="input" rows="7" readonly style="font-size:11.5px;line-height:1.45;margin-bottom:12px;font-family:monospace;"></textarea>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-outline" onclick="closeModal()">Fechar</button>
+      <button type="button" class="btn btn-primary" onclick="copySimAiPrompt()">📋 Copiar prompt para a IA</button>
+    </div>
+  `);
+  refreshSimAiPromptBox();
+}
+
+function toggleSimAiSelect(idx, checked) {
+  if (!_simAiExportData) return;
+  if (checked) _simAiExportData.selected.add(idx);
+  else _simAiExportData.selected.delete(idx);
+  refreshSimAiPromptBox();
+}
+
+function presetSimAiSelect(mode) {
+  if (!_simAiExportData) return;
+  _simAiExportData.selected.clear();
+  _simAiExportData.items.forEach(it => {
+    const isErr = it.chosen !== null && it.chosen !== undefined && it.chosen !== it.q.ans;
+    const isBlank = it.chosen === null || it.chosen === undefined;
+    const isGuess = it.chosen === it.q.ans && it.guess;
+    if (mode === 'errors' && isErr) _simAiExportData.selected.add(it.idx);
+    else if (mode === 'errors_guesses' && (isErr || isGuess)) _simAiExportData.selected.add(it.idx);
+    else if (mode === 'errors_blank_guesses' && (isErr || isBlank || isGuess)) _simAiExportData.selected.add(it.idx);
+  });
+  document.querySelectorAll('input[data-sim-ai-idx]').forEach(cb => {
+    cb.checked = _simAiExportData.selected.has(Number(cb.getAttribute('data-sim-ai-idx')));
+  });
+  refreshSimAiPromptBox();
+}
+
+function refreshSimAiPromptBox() {
+  if (!_simAiExportData) return;
+  const picked = _simAiExportData.items.filter(it => _simAiExportData.selected.has(it.idx));
+  const cntEl = document.getElementById('simAiSelCount');
+  if (cntEl) cntEl.textContent = `${picked.length} questão(ões) selecionada(s)`;
+  const box = document.getElementById('simAiPromptBox');
+  if (!box) return;
+  if (!picked.length) {
+    box.value = 'Marque pelo menos uma questão acima (erro, branco ou chute) para gerar o prompt.';
+    return;
+  }
+  const qBlocks = picked.map(it => {
+    const q = it.q;
+    const isBlank = it.chosen === null || it.chosen === undefined;
+    const isOk = it.chosen === q.ans;
+    const status = isBlank ? 'EM BRANCO' : (isOk ? 'ACERTEI NO CHUTE' : 'ERREI');
+    const letras = ['A', 'B', 'C', 'D', 'E'];
+    const alts = (q.opts || []).map((o, oi) => `${letras[oi] || (oi + 1)}) ${o}`).join('\n');
+    const minha = isBlank ? 'Em branco' : `${letras[it.chosen]}) ${q.opts[it.chosen] || ''}`;
+    const gab = `${letras[q.ans]}) ${q.opts[q.ans] || ''}`;
+    const expTxt = q.exp ? `\nExplicação do banco: ${q.exp}` : '';
+    return `[Q${it.idx + 1} · ${q.subj}${q.topic ? ' · ' + q.topic : ''} · ${status}]\n${q.q}\n${alts}\nMinha resposta: ${minha}\nGabarito: ${gab}${expTxt}`;
+  }).join('\n\n---\n\n');
+
+  box.value = `Simulado: ${_simAiExportData.title} (Nota: ${_simAiExportData.ac}/${_simAiExportData.n})\nExplique como resolver passo a passo cada questão abaixo (errei ou acertei no chute), mostrando a regra-chave e por que as outras alternativas estão erradas.\n\nRegras de formatação (TDAH): palavras-chave em **negrito**, parágrafos curtos e espaçados, títulos destacados, esquemas visuais com setas (→), exemplos separados da explicação e sem letras pequenas/texto cinza.\n\n${qBlocks}`;
+}
+
+function copySimAiPrompt() {
+  const box = document.getElementById('simAiPromptBox');
+  if (!box || !_simAiExportData || !_simAiExportData.selected.size) {
+    showToast('Marque pelo menos uma questão para copiar.');
+    return;
+  }
+  _copyText(box.value, 'Prompt copiado! Cole na sua IA para ver a explicação.');
 }
 
 function matchesErrStatusFilter(e, stf) {
