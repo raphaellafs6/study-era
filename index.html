@@ -11129,7 +11129,11 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     simMeta = { tipo, titulo: String(simW.titulo || (tipo ? 'Simulado de domingo · ' + SUNDAY_SIM_KINDS[tipo].short : 'Simulado da IA')).trim(), cargo: String(simW.cargo || (tipo ? SUNDAY_SIM_KINDS[tipo].cargo : 'ambos')), tempo: Math.max(0, Math.min(360, Number(simW.tempo_min) || (tipo ? SUNDAY_SIM_KINDS[tipo].min : 180))), lote: Number(simW.lote) || 1, ia: normAiName(simW.ia) || AI_TOOL_NAMES[aiState.lastAiTool] || '', data: /^\d{4}-\d{2}-\d{2}$/.test(String(simW.data_geracao || '')) ? String(simW.data_geracao) : getTodayISO() };
   }
 
-  const existingStems = new Set((typeof getAllQuestions === 'function' ? getAllQuestions() : []).map(q => _normStemDup(q.q)));
+  const existingMap = new Map();
+  (typeof getAllQuestions === 'function' ? getAllQuestions() : []).forEach(q => {
+    const k = _normStemDup(q.q);
+    if (k && !existingMap.has(k)) existingMap.set(k, q);
+  });
   const batchStems = new Set();
   const topics = typeof getTopics === 'function' ? getTopics() : [];
   const defExam = targetExamId || aiState.importExamId || aiState.examId || 'SETEC';
@@ -11175,8 +11179,17 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     if (exp.length < 10) { invalid.push({ idx: idx + 1, reason: 'Explicação do gabarito ausente ou muito curta', fix: 'escreva a explicação completa no campo "exp"', q: qTxt.slice(0, 90) }); return; }
 
     const stemKey = _normStemDup(qTxt);
-    if (existingStems.has(stemKey) || batchStems.has(stemKey)) {
-      duplicates.push({ idx: idx + 1, q: qTxt.slice(0, 90), subj: String(raw.subj || '') });
+    if (existingMap.has(stemKey) || batchStems.has(stemKey)) {
+      const exQ = existingMap.get(stemKey);
+      const isBatchDup = batchStems.has(stemKey);
+      batchStems.add(stemKey);
+      duplicates.push({
+        idx: idx + 1,
+        q: qTxt.slice(0, 90),
+        subj: String(raw.subj || ''),
+        existingId: !isBatchDup && exQ ? exQ.id : '',
+        canReuseInSim: Boolean(!isBatchDup && exQ && exQ.source === 'ai' && !exQ.simPending)
+      });
       return;
     }
     batchStems.add(stemKey);
@@ -11865,9 +11878,22 @@ function previewAiJsonImport(textOverride) {
   }
   aiState.previewItems = res.valid;
   aiState.previewRejected = { invalid: res.invalid, duplicates: res.simMeta ? res.duplicates : [], meta: res.simMeta || null };
-  // Simulado: vem do formato studyera_simulado ou do objetivo "Gerar simulado" com 10+ questões
-  aiState.previewSimMeta = res.simMeta || (aiState.goalId === 'gen_simulado' && res.valid.length >= 10 ? { tipo: '', titulo: 'Simulado da IA · ' + fmtDateBR(getTodayISO()).slice(0, 5), cargo: 'ambos', tempo: 180, lote: 1, ia: AI_TOOL_NAMES[aiState.lastAiTool] || '', data: getTodayISO() } : null);
-  const _sm = aiState.previewSimMeta, _smMerge = _sm ? findPendingSimFor(_sm) : null;
+  const incompletePending = (state.pendingSims || []).filter(p => p.status === 'pending' && p.qids.length < 40);
+  const reusableDupIds = res.duplicates.filter(d => d.canReuseInSim && d.existingId).map(d => d.existingId);
+  aiState.previewReuseIds = reusableDupIds;
+  // Simulado: vem do formato studyera_simulado, de "Gerar simulado" (10+), ou complementando simulado incompleto
+  aiState.previewSimMeta = res.simMeta
+    || (aiState.goalId === 'gen_simulado' && (res.valid.length + reusableDupIds.length) >= 10 ? { tipo: '', titulo: 'Simulado da IA · ' + fmtDateBR(getTodayISO()).slice(0, 5), cargo: 'ambos', tempo: 180, lote: 1, ia: AI_TOOL_NAMES[aiState.lastAiTool] || '', data: getTodayISO() } : null)
+    || (incompletePending.length && (res.valid.length + reusableDupIds.length) > 0 ? { tipo: incompletePending[0].tipo || '', titulo: incompletePending[0].title, cargo: incompletePending[0].cargo || 'ambos', tempo: incompletePending[0].limitMin || 180, lote: 2, ia: incompletePending[0].ia || AI_TOOL_NAMES[aiState.lastAiTool] || '', data: incompletePending[0].date || getTodayISO() } : null);
+  const _sm = aiState.previewSimMeta, _smMerge = _sm ? (findPendingSimFor(_sm) || (incompletePending.length === 1 ? incompletePending[0] : null)) : null;
+  const simTargetSelHtml = (_sm || incompletePending.length) ? `
+    <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;">
+      <span>Destino:</span>
+      <select class="select-box" id="aiMergePendingSel" style="width:auto;max-width:100%;padding:2px 8px;font-size:12px;" onchange="updateAiSimMergePreview()">
+        <option value="NEW" ${!_smMerge ? 'selected' : ''}>+ Criar novo simulado</option>
+        ${incompletePending.map(p => `<option value="${escHtml(p.id)}" ${_smMerge && _smMerge.id === p.id ? 'selected' : ''}>Complementar: ${escHtml(p.title)} (${p.qids.length}/40)</option>`).join('')}
+      </select>
+    </div>` : '';
   box.innerHTML = `
     <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
@@ -11875,6 +11901,15 @@ function previewAiJsonImport(textOverride) {
         ${res.duplicates.length ? `<span class="badge warn">${res.duplicates.length} duplicada(s) ignorada(s)</span>` : ''}
         ${res.invalid.length ? `<span class="badge danger">${res.invalid.length} inválida(s)</span>` : ''}
       </div>
+      ${reusableDupIds.length ? `<div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid var(--primary);font-size:12px;margin-bottom:8px;">
+        <div style="font-weight:700;margin-bottom:4px;">🔗 ${reusableDupIds.length} questão(ões) já estavam salvas soltas no seu Banco (sem simulado).</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">Se você salvou no Banco antes ou perdeu o simulado, clique abaixo para juntar essas ${reusableDupIds.length} + ${res.valid.length} nova(s) dentro do simulado agora:</div>
+        ${simTargetSelHtml}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true,reuse:true})">🔗 Juntar ${res.valid.length + reusableDupIds.length} questão(ões) no Simulado</button>
+          <button type="button" class="btn btn-soft btn-sm" onclick="confirmImportAiQuestions({asSim:true,reuse:true,start:true})">Juntar e fazer agora ▶</button>
+        </div>
+      </div>` : ''}
       ${(res.invalid.length || (res.simMeta && res.duplicates.length)) ? `<div style="padding:8px 10px;border-radius:9px;background:var(--danger-bg);font-size:12px;margin-bottom:8px;">
         <div style="font-weight:700;color:var(--danger);margin-bottom:4px;">Questões que não entraram:</div>
         ${res.invalid.map(x => `<div style="margin-bottom:3px;"><strong>${x.idx}ª questão deste lote</strong>: ${escHtml(x.reason)}${x.q ? ` <span style="color:var(--text-muted);">— "${escHtml(x.q)}…"</span>` : ''}</div>`).join('')}
@@ -11905,17 +11940,17 @@ function previewAiJsonImport(textOverride) {
         ${_sm ? (() => {
           const totalAfter = (_smMerge ? _smMerge.qids.length : 0) + res.valid.length;
           const isSundayPartial = Boolean(SUNDAY_SIM_KINDS[_sm.tipo] && totalAfter < 40);
-          return `<div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid ${isSundayPartial ? 'var(--warn, #D97706)' : 'var(--primary)'};font-size:12.5px;margin-bottom:8px;"><strong>📝 ${escHtml(_sm.titulo)}</strong> · ${res.valid.length} questão(ões) neste lote${_smMerge ? ` · total ${totalAfter}` : ''} · ${_sm.tempo ? _sm.tempo + ' min' : 'tempo livre'}<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12px;">Feito por: <select class="select-box" style="width:auto;padding:2px 8px;font-size:12px;" onchange="aiState.previewSimMeta.ia=this.value;">${['', 'Gemini', 'ChatGPT', 'Claude', ...(_sm.ia && !['Gemini','ChatGPT','Claude'].includes(_sm.ia) ? [_sm.ia] : [])].map(v => `<option value="${escHtml(v)}" ${(_sm.ia||'')===v?'selected':''}>${v || '— escolha a IA —'}</option>`).join('')}</select> · gerado em ${fmtDateBR(_sm.data || getTodayISO())}</div>${_smMerge ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Lote ${_sm.lote}: junta com o simulado salvo (${_smMerge.qids.length} questões), total ${totalAfter}.</div>` : ''}${isSundayPartial ? `<div style="font-size:12px;font-weight:700;color:var(--warn, #D97706);margin-top:4px;">⚠️ Atenção: este simulado ainda está com ${totalAfter} de 40 questões (faltam ${40 - totalAfter}). Salve para completar com o próximo lote ou peça o restante à IA antes de iniciar!</div>` : ''}<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">As questões ficam escondidas do Praticar até você fazer o simulado. O resultado conta na nota prevista.</div></div>
+          return `<div style="padding:9px 11px;border-radius:9px;background:var(--surface);border:1px solid ${isSundayPartial ? 'var(--warn, #D97706)' : 'var(--primary)'};font-size:12.5px;margin-bottom:8px;"><strong>📝 ${escHtml(_sm.titulo)}</strong> · ${res.valid.length} questão(ões) neste lote${_smMerge ? ` · total ${totalAfter}` : ''} · ${_sm.tempo ? _sm.tempo + ' min' : 'tempo livre'}<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12px;">Feito por: <select class="select-box" style="width:auto;padding:2px 8px;font-size:12px;" onchange="aiState.previewSimMeta.ia=this.value;">${['', 'Gemini', 'ChatGPT', 'Claude', ...(_sm.ia && !['Gemini','ChatGPT','Claude'].includes(_sm.ia) ? [_sm.ia] : [])].map(v => `<option value="${escHtml(v)}" ${(_sm.ia||'')===v?'selected':''}>${v || '— escolha a IA —'}</option>`).join('')}</select> · gerado em ${fmtDateBR(_sm.data || getTodayISO())}</div>${!reusableDupIds.length ? simTargetSelHtml : ''}${_smMerge ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">Junta com o simulado salvo (${_smMerge.qids.length} questões), total ${totalAfter}.</div>` : ''}${isSundayPartial ? `<div style="font-size:12px;font-weight:700;color:var(--warn, #D97706);margin-top:4px;">⚠️ Atenção: este simulado ainda está com ${totalAfter} de 40 questões (faltam ${40 - totalAfter}). Salve no Simulado para completar depois!</div>` : ''}<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">As questões ficam escondidas do Praticar até você fazer o simulado. O resultado conta na nota prevista.</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${isSundayPartial
-            ? `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar lote (${totalAfter}/40) para completar depois</button><button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Fazer assim mesmo (${totalAfter}/40) ▶</button>`
-            : `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Salvar e fazer o simulado agora ▶</button><button class="btn btn-soft btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar para fazer depois</button>`}
-          <button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions()" title="Só salvar as questões soltas no banco">Só salvar no Banco</button>`;
+            ? `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar lote (${totalAfter}/40) no Simulado</button><button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Fazer assim mesmo (${totalAfter}/40) ▶</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions({asSim:true,start:true})">Salvar e fazer o simulado agora ▶</button><button class="btn btn-soft btn-sm" onclick="confirmImportAiQuestions({asSim:true})">Salvar simulado para depois</button>`}
+          <button class="btn btn-outline btn-sm" onclick="confirmImportAiQuestions()" title="Descarta o simulado e salva só as questões soltas no banco">Descartar simulado (só Banco)</button>`;
         })() : `<div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" onclick="confirmImportAiQuestions()">Salvar ${res.valid.length} questão(ões) no Banco ✓</button>`}
-          <button class="btn btn-outline btn-sm" onclick="aiState.previewItems=null;document.getElementById('aiImportPreviewBox').innerHTML='';">Cancelar prévia</button>
+          <button class="btn btn-outline btn-sm" onclick="aiState.previewItems=null;aiState.previewReuseIds=[];document.getElementById('aiImportPreviewBox').innerHTML='';">Cancelar prévia</button>
         </div>
-      ` : '<div style="font-size:12px;color:var(--text-muted);">Nenhuma questão nova válida para importar.</div>'}
+      ` : (!reusableDupIds.length ? '<div style="font-size:12px;color:var(--text-muted);">Nenhuma questão nova válida para importar.</div>' : '')}
     </div>`;
 }
 
@@ -11966,15 +12001,24 @@ function findPendingSimFor(meta) {
   const mKey = _normSimTitleKey(meta.titulo);
   return (state.pendingSims || []).find(p => p.status === 'pending' && _normSimTitleKey(p.title) === mKey && (p.tipo || '') === (meta.tipo || '') && (!p.ia || !meta.ia || p.ia === meta.ia)) || null; // simulado antigo (sem IA) aceita o lote e herda o nome
 }
+function updateAiSimMergePreview() {
+  // Mantém a seleção do usuário no dropdown aiMergePendingSel durante a confirmação
+}
 function confirmImportAiQuestions(opts) {
-  const items = aiState.previewItems;
-  if (!Array.isArray(items) || !items.length) { showToast('Faça a prévia de um JSON válido primeiro.'); return; }
-  const asSim = Boolean(opts && opts.asSim && aiState.previewSimMeta);
+  const items = Array.isArray(aiState.previewItems) ? aiState.previewItems : [];
+  const reuseIds = (opts && opts.reuse && Array.isArray(aiState.previewReuseIds)) ? aiState.previewReuseIds : [];
+  if (!items.length && !reuseIds.length) { showToast('Faça a prévia de um JSON válido primeiro.'); return; }
+  const selMergeId = document.getElementById('aiMergePendingSel')?.value || '';
+  const asSim = Boolean(opts && opts.asSim && (aiState.previewSimMeta || (selMergeId && selMergeId !== 'NEW')));
   let simRec = null;
   if (asSim) {
-    const m = aiState.previewSimMeta;
+    const m = aiState.previewSimMeta || { tipo: '', titulo: 'Simulado da IA · ' + fmtDateBR(getTodayISO()).slice(0, 5), cargo: 'ambos', tempo: 180, ia: AI_TOOL_NAMES[aiState.lastAiTool] || '', data: getTodayISO() };
     state.pendingSims = state.pendingSims || [];
-    simRec = findPendingSimFor(m);
+    if (selMergeId && selMergeId !== 'NEW') {
+      simRec = state.pendingSims.find(p => p.id === selMergeId && p.status === 'pending') || null;
+    } else if (selMergeId !== 'NEW') {
+      simRec = findPendingSimFor(m);
+    }
     if (simRec && !simRec.ia && m.ia) simRec.ia = m.ia;
     if (!simRec) { simRec = { id: 'psim_' + Date.now(), title: m.titulo, tipo: m.tipo || '', cargo: m.cargo || 'ambos', limitMin: m.tempo, qids: [], createdAt: Date.now(), date: m.data || getTodayISO(), ia: m.ia || '', status: 'pending' }; state.pendingSims.unshift(simRec); }
   }
@@ -12009,17 +12053,28 @@ function confirmImportAiQuestions(opts) {
     if (simRec) simRec.qids.push(qid);
     added++;
   });
+  if (simRec && reuseIds.length) {
+    const cqMap = new Map(state.customQuestions.map(q => [q.id, q]));
+    reuseIds.forEach(qid => {
+      const q = cqMap.get(qid);
+      if (q) {
+        q.simPending = simRec.id;
+        q.savedOnly = true;
+      }
+      if (!simRec.qids.includes(qid)) simRec.qids.push(qid);
+    });
+  }
   if (simRec) { // prova na ordem oficial: Português, Matemática, Específicos/Informática
     const ord = { 'Português': 0, 'Matemática': 1, 'Informática': 2, 'Específicos': 2 }, qm = {};
     state.customQuestions.forEach(q => { qm[q.id] = q; });
     simRec.qids = simRec.qids.map((id, i) => [id, i]).sort((a, b) => ((ord[qm[a[0]]?.subj] ?? 3) - (ord[qm[b[0]]?.subj] ?? 3)) || a[1] - b[1]).map(x => x[0]);
   }
-  aiState.previewItems = null; aiState.previewSimMeta = null;
+  aiState.previewItems = null; aiState.previewSimMeta = null; aiState.previewReuseIds = [];
   saveState();
   closeModal();
   if (currentView === 'questoes') renderQSubtab();
-  if (simRec && opts.start) { startPendingSim(simRec.id); return; }
-  if (simRec) { if (currentView === 'simulados') renderSimulados(); showToast(`Simulado "${simRec.title}" salvo com ${simRec.qids.length} questões. Faça em Simulados quando quiser.`); return; }
+  if (simRec && opts && opts.start) { startPendingSim(simRec.id); return; }
+  if (simRec) { if (currentView === 'simulados') renderSimulados(); else renderPendingSims(); showToast(`Simulado "${simRec.title}" salvo com ${simRec.qids.length} questões. Faça em Simulados quando quiser.`); return; }
   showToast(`${added} questão(ões) da IA salva(s) no Banco (não respondidas)!`);
 }
 
