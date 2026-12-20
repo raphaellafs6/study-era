@@ -953,6 +953,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
                 <span class="badge primary tabular" id="miniQTimerBadge" style="display:none;">Q: 00:00</span>
                 <button class="btn btn-outline btn-sm" id="homeFreeModeBtn" style="padding:3px 8px;font-size:11px;" title="Alternar entre Modo Livre (00:00:00 ↑) e Regressivo" onclick="toggleFreeModeQuick()">Livre ↑</button>
+                <button class="btn btn-outline btn-sm" id="homeExamModeBtn" style="padding:3px 8px;font-size:11px;" title="Cronometrar tempo de prova real" onclick="openExamTimerModal()">Prova</button>
               </div>
             </div>
             <select class="select-box" id="homeTimerSubj" title="Matéria do cronômetro (pode trocar com ele rodando)" style="padding:4px 8px;font-size:12px;font-weight:600;margin-bottom:6px;" onchange="setTimerSubj(this.value)">
@@ -3585,7 +3586,7 @@ function timerSubjBreakdown() { const b = Object.assign({}, timer.subjSec || {})
 let qTimer = { running:false, sec:0, interval:null };
 
 function syncTimerUI() {
-  const txt = timer.mode==='stopwatch' ? fmtClockHMS(timer.elapsedSec) : fmtClock(timer.leftSec);
+  const txt = timer.mode==='stopwatch' ? fmtClockHMS(timer.elapsedSec) : ((timer.mode==='exam' || timer.leftSec >= 3600) ? fmtClockHMS(timer.leftSec) : fmtClock(timer.leftSec));
   ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock','headerLiveClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
   ['floatSubj','headerLiveSubj'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=timer.subj; });
   ['homeTimerSubj','sessSubjSelect'].forEach(id=>{ const el=document.getElementById(id); if(el && el.value!==timer.subj) el.value=timer.subj; });
@@ -3612,6 +3613,7 @@ function syncTimerUI() {
   const eb = document.getElementById('expTimerBtn'); if (eb) eb.textContent = timer.running?'Pausar':'Iniciar';
   const eqb = document.getElementById('expQBtn'); if (eqb) eqb.textContent = qTimer.running?'Pausar':'Iniciar questão';
   const hfb = document.getElementById('homeFreeModeBtn'); if (hfb) { hfb.textContent = timer.mode==='stopwatch'?'Livre ↑ ✓':'Livre ↑'; hfb.classList.toggle('btn-primary', timer.mode==='stopwatch'); hfb.classList.toggle('btn-outline', timer.mode!=='stopwatch'); }
+  const heb = document.getElementById('homeExamModeBtn'); if (heb) { heb.textContent = timer.mode==='exam'?'Prova ↓ ✓':'Prova'; heb.classList.toggle('btn-primary', timer.mode==='exam'); heb.classList.toggle('btn-outline', timer.mode!=='exam'); }
   const sb = document.getElementById('sessTimerBtn'); if (sb) sb.innerHTML = `<i data-lucide="${timer.running?'pause':'play'}" style="width:14px;height:14px;"></i><span>${timer.running?'Pausar':'Iniciar'}</span>`;
   const fb = document.getElementById('focusPlayBtn'); if (fb) fb.textContent = timer.running?'Pausar':'Retomar';
   const qlb = document.getElementById('qLapStartBtn'); if (qlb) qlb.textContent = qTimer.running?'Pausar questão':'Iniciar questão';
@@ -3761,11 +3763,21 @@ function timerTick() {
   else timer.leftSec = Math.max(0, timer._base - d);
   if (timer.dayISO !== getTodayISO()) splitTimerAtMidnight(true);
   if (timer.mode !== 'stopwatch') {
+    if (timer.mode === 'exam') {
+      if (timer.totalSec > 1800 && timer.leftSec <= 1800 && timer.leftSec > 600 && !timer._warn30) {
+        timer._warn30 = true;
+        showToast('⏰ Faltam 30 minutos para o fim da prova!');
+      }
+      if (timer.totalSec > 600 && timer.leftSec <= 600 && timer.leftSec > 0 && !timer._warn10) {
+        timer._warn10 = true;
+        showToast('⏰ Atenção: faltam 10 minutos para o fim da prova!');
+      }
+    }
     if (timer.leftSec <= 0) {
       clearInterval(timer.interval);
       timer.running = false;
       persistTimerState();
-      showToast('Sessão concluída!');
+      showToast(timer.mode === 'exam' ? '⏰ Tempo de prova encerrado!' : 'Sessão concluída!');
       stopTimerAndSave();
     }
   }
@@ -3881,14 +3893,15 @@ function openExpandedTimerModal() {
         <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="setTimerSubj(this.value)">
           ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${timer.subj===s?'selected':''}>${s}</option>`).join('')}
         </select>
-        <span class="badge ${isFree?'success':'primary'}">${isFree?'Livre · Progressivo ↑':'Regressivo ↓'}</span>
+        <span class="badge ${isFree?'success':(timer.mode==='exam'?'danger':'primary')}">${isFree?'Livre · Progressivo ↑':(timer.mode==='exam'?'Prova real · Regressivo ↓':'Regressivo ↓')}</span>
       </div>
-      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${isFree?fmtClockHMS(timer.elapsedSec):fmtClock(timer.leftSec)}</div>
+      <div class="font-display tabular" id="expTimerClock" style="font-size:52px;font-weight:800;margin:6px 0;">${isFree?fmtClockHMS(timer.elapsedSec):((timer.mode==='exam'||timer.leftSec>=3600)?fmtClockHMS(timer.leftSec):fmtClock(timer.leftSec))}</div>
       <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:10px;">
         <button class="btn ${isFree?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerFreeMode()">Livre (00:00 ↑)</button>
-        <button class="btn ${!isFree&&timer.totalSec===1500?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(25);openExpandedTimerModal();">25m</button>
-        <button class="btn ${!isFree&&timer.totalSec===3000?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(50);openExpandedTimerModal();">50m</button>
-        <button class="btn ${!isFree&&timer.totalSec===5400?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(90);openExpandedTimerModal();">90m</button>
+        <button class="btn ${!isFree&&timer.mode!=='exam'&&timer.totalSec===1500?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(25);openExpandedTimerModal();">25m</button>
+        <button class="btn ${!isFree&&timer.mode!=='exam'&&timer.totalSec===3000?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(50);openExpandedTimerModal();">50m</button>
+        <button class="btn ${!isFree&&timer.mode!=='exam'&&timer.totalSec===5400?'btn-primary':'btn-outline'} btn-sm" onclick="setTimerPreset(90);openExpandedTimerModal();">90m</button>
+        <button class="btn ${timer.mode==='exam'?'btn-primary':'btn-soft'} btn-sm" onclick="openExamTimerModal()">⏱ Prova real</button>
       </div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
         <button class="btn btn-primary" id="expTimerBtn" onclick="toggleTimer()">${timer.running?'Pausar':'Iniciar'}</button>
@@ -3910,6 +3923,81 @@ function openExpandedTimerModal() {
     </div>`);
 }
 function setTimerPreset(m) { clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode='pomodoro'; timer.totalSec=m*60; timer.leftSec=m*60; persistTimerState(); syncTimerUI(); }
+function openExamTimerModal() {
+  const presets = [
+    { label: '2h', min: 120 },
+    { label: '2h30', min: 150 },
+    { label: '3h', min: 180 },
+    { label: '3h30', min: 210 },
+    { label: '4h', min: 240 },
+    { label: '4h30', min: 270 },
+    { label: '5h', min: 300 }
+  ];
+  const curMin = timer.mode === 'exam' ? Math.round((timer.totalSec || 180 * 60) / 60) : 180;
+  const curH = Math.floor(curMin / 60);
+  const curM = curMin % 60;
+  openModal(`
+    <h3 style="font-size:18px;font-weight:800;margin-bottom:4px;">⏱ Cronometrar Prova Real</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Escolha a duração da prova. Contagem regressiva com aviso quando faltar 30 min e 10 min.</p>
+    <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">Durações rápidas</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+      ${presets.map(p => `<button class="btn ${curMin===p.min?'btn-primary':'btn-outline'} btn-sm" onclick="document.getElementById('examTimerH').value=${Math.floor(p.min/60)};document.getElementById('examTimerM').value=${p.min%60};">${p.label}</button>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+      <div>
+        <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:3px;">Horas</label>
+        <input class="input" type="number" id="examTimerH" min="0" max="12" value="${curH}" style="width:76px;" />
+      </div>
+      <div>
+        <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:3px;">Minutos</label>
+        <input class="input" type="number" id="examTimerM" min="0" max="59" value="${curM}" style="width:76px;" />
+      </div>
+      <div style="flex:1;min-width:150px;">
+        <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:3px;">Nome da prova (opcional)</label>
+        <input class="input" id="examTimerLabel" placeholder="Ex.: Simulado SETEC" value="${timer.mode==='exam'?escHtml(timer.activityTopic||''):''}" />
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-soft" onclick="applyExamTimerFromModal(false)">Só configurar</button>
+      <button class="btn btn-primary" onclick="applyExamTimerFromModal(true)">▶ Iniciar prova</button>
+    </div>
+  `);
+}
+function applyExamTimerFromModal(autoStart) {
+  const h = Math.max(0, Number(document.getElementById('examTimerH')?.value) || 0);
+  const m = Math.max(0, Number(document.getElementById('examTimerM')?.value) || 0);
+  const totalMin = h * 60 + m;
+  if (totalMin < 5) { showToast('Informe pelo menos 5 minutos para a prova.'); return; }
+  const lbl = (document.getElementById('examTimerLabel')?.value || '').trim();
+  startExamTimer(totalMin, lbl, autoStart);
+}
+function startExamTimer(totalMin, label, autoStart) {
+  if (timerElapsedSec() >= 60 && !confirm('Iniciar o modo Prova real zera o tempo atual do cronômetro. Continuar?')) return;
+  clearInterval(timer.interval);
+  timer.running = false;
+  clearTimerSegments();
+  timer.mode = 'exam';
+  timer.subj = 'Geral';
+  timer.totalSec = totalMin * 60;
+  timer.leftSec = totalMin * 60;
+  timer.elapsedSec = 0;
+  timer._warn30 = false;
+  timer._warn10 = false;
+  timer.activityTopic = label || `Prova real (${fmtHM(totalMin)})`;
+  timer.activityPlanMin = totalMin;
+  timer.activityId = '';
+  timer.activityTid = '';
+  persistTimerState();
+  syncTimerUI();
+  closeModal();
+  if (autoStart) {
+    toggleTimer();
+    showToast(`Prova real iniciada: ${fmtHM(totalMin)}!`);
+  } else {
+    showToast(`Prova real configurada: ${fmtHM(totalMin)}. Clique em Iniciar quando começar.`);
+  }
+}
 function setTimerMode(mode, btn) { if (mode===timer.mode) return; if (timerElapsedSec() >= 60 && !confirm('Trocar o tipo de cronômetro zera o tempo atual. Finalize a sessão antes se quiser salvar. Trocar mesmo assim?')) return; clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; persistTimerState(); syncTimerUI(); }
 function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; timer.activityTopic=''; timer.activityPlanMin=0; timer.activityId=''; timer.activityTid=''; clearTimerSegments(); persistTimerState(); syncTimerUI(); }
 function startActivityTimer(subj, topic, mins, activityId) {
@@ -3965,12 +4053,14 @@ function stopTimerAndSave() {
     const actId = timer.activityId || '';
     const actSubj = timer.subj;
 
+    const isExamMode = timer.mode === 'exam';
     const pushTimerSession = (dateStr, subjName, secVal, idxSuffix) => {
+      const finalSubj = isExamMode ? 'Geral' : subjName;
       const mins = Math.max(1, Math.round(secVal / 60));
-      const useAct = Boolean(actTopic && subjName === actSubj);
+      const useAct = Boolean(actTopic && (isExamMode || subjName === actSubj));
       state.customSessions.unshift({
-        id: base + '_' + idxSuffix, ts: endMs + idxSuffix, date: dateStr, subj: subjName,
-        topic: useAct ? actTopic : subjName,
+        id: base + '_' + idxSuffix, ts: endMs + idxSuffix, date: dateStr, subj: finalSubj,
+        topic: useAct ? actTopic : finalSubj,
         tid: useAct ? actTid : '',
         activityId: useAct ? actId : '',
         min: mins, exam, n: 0, a: 0, src: 'timer'
