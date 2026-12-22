@@ -1491,7 +1491,7 @@ function mainDocRef() { return db.collection(CLOUD_DOCS.col).doc(CLOUD_DOCS.main
    "gavetas" (rapha_main/shards/q00..q31 e e00..e15), escolhidas pelo id do item. Só a gaveta que mudou é enviada.
    No aparelho, essas listas ficam no IndexedDB (o localStorage do iPhone/iPad tem ~5 MB). */
 const SHARDS_V = 1;
-const SHARD_SPEC = { customQuestions: { p: 'q', n: 32 }, customErrors: { p: 'e', n: 16 } };
+const SHARD_SPEC = { customQuestions: { p: 'q', n: 32 }, customErrors: { p: 'e', n: 16 }, editais: { p: 'd', n: 8 } }; // editais: um por concurso, fora do documento principal
 const SHARD_KEYS = Object.keys(SHARD_SPEC);
 const SHARD_WARN_BYTES = 700000, SHARD_MAX_BYTES = 1000000;
 function fnv32(s) { let h = 2166136261; s = String(s || ''); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -3773,8 +3773,8 @@ function openExamManager() {
     return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
       <span class="exam-dot" style="background:${escHtml(e.color || 'var(--primary)')};flex:none;"></span>
       <div style="flex:1;min-width:130px;"><strong>${escHtml(e.name)}</strong>${def ? ' <span class="badge primary">padrão</span>' : ''}<div style="font-size:12px;color:var(--text-muted);">${dt ? 'Prova em ' + fmtDateBR(dt) : 'Sem data de prova'}</div></div>
-      <div style="display:flex;gap:6px;">${arq ? `<button class="btn btn-primary btn-sm" onclick="setExamArchived('${id}',false)">Reativar</button>`
-        : `<button class="btn btn-outline btn-sm" onclick="openNewExamModal('${id}')">Editar</button>${def ? '' : `<button class="btn btn-outline btn-sm" onclick="setExamArchived('${id}',true)">Arquivar</button>`}`}</div></div>`;
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">${arq ? `<button class="btn btn-primary btn-sm" onclick="setExamArchived('${id}',false)">Reativar</button>`
+        : `<button class="btn ${getEdital(e.id) ? 'btn-outline' : 'btn-soft'} btn-sm" onclick="openEdital('${id}')">${getEdital(e.id) ? 'Ver edital' : 'Importar edital'}</button><button class="btn btn-outline btn-sm" onclick="openNewExamModal('${id}')">Editar</button>${def ? '' : `<button class="btn btn-outline btn-sm" onclick="setExamArchived('${id}',true)">Arquivar</button>`}`}</div></div>`;
   };
   const arq = (state.exams || []).filter(e => e && !isExamActive(e.id));
   openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Meus concursos</h3>
@@ -3827,9 +3827,8 @@ async function saveNewExam() {
   const cargos = v('neCargos').split(',').map(s => s.trim()).filter(Boolean); if (!cargos.length) cargos.push('Geral');
   if (_editExamId) {
     const e = examById(_editExamId); if (!e) { err('Este concurso não existe mais.'); return; }
-    const oldDate = getExamDate(e.id), date = v('neDate');
-    // O aviso de "Data da prova" acompanha a data nova
-    if (date && date !== oldDate) (state.examAlerts || []).forEach(a => { if (a.type === 'prova' && inExam(a, e.id) && a.date === oldDate) a.date = date; });
+    const date = v('neDate');
+    moveExamAlerts(e.id, date);
     Object.assign(e, { name, full: full || name, date, banca: v('neBanca'), cargos }); // o id nunca muda
     saveState(); renderExamSelectors(); goView(currentView); openExamManager();
     showToast(`${name} atualizado.`);
@@ -3844,6 +3843,367 @@ async function saveNewExam() {
   state.exams.push(ex);
   saveState(); renderExamSelectors(); closeModal();
   showToast(`${name} criado. Escolha-o no seletor de concurso quando for estudar para ele.`);
+}
+/* O aviso de "Data da prova" acompanha a data nova (chamar antes de trocar a data) */
+function moveExamAlerts(id, date) {
+  const old = getExamDate(id);
+  if (date && date !== old) (state.examAlerts || []).forEach(a => { if (a.type === 'prova' && inExam(a, id) && a.date === old) a.date = date; });
+}
+
+/* ==================== EDITAL DO CONCURSO (importar pelo Gemini, conferir, corrigir à mão) ====================
+   - Um edital por concurso em state.editais, com id fixo 'ed_<concurso>' (gavetas d00..d07 na nuvem).
+   - A IA só lê o PDF. Somas, conferências e avisos são contas do site.
+   - O que não veio fica vazio ("não encontrado"); nada é inventado e nada é salvo sem a pessoa conferir.
+   - Cada matéria e assunto tem id próprio, que continua o mesmo ao editar ou importar de novo.
+   - Guardar o edital não muda mapa, nota prevista nem cronograma. */
+const ED_MIN_TIPOS = { acertos: 'acertos', pontos: 'pontos', pct: '%' };
+let _ed = null; // conferência aberta: { exam, d, notes, src }
+function getEdital(examId) { return (state.editais || []).find(e => e && e.id === 'ed_' + examId) || null; }
+function edId(p) { return p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function edKey(s) { return normTxt(s).replace(/\s+/g, ' ').trim(); }
+function edTxt(v, max) { return (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/\s+/g, ' ').trim().slice(0, max || 200) : ''; }
+/* "40", 40, "2,5", "50%", "1.000" → número; qualquer outra coisa → null (não adivinha) */
+function edNum(v) {
+  if (typeof v === 'number') return isFinite(v) && v >= 0 ? v : null;
+  let s = edTxt(v).replace(/\s*%$/, ''); if (!s) return null;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '');
+  s = s.replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+}
+/* Duração em minutos: 270, "270", "4h30", "4h30min", "4 horas" */
+function edDur(v) { const m = /^(\d{1,2})\s*h(?:oras?)?\s*(?:e\s*)?(\d{1,2})?\s*(?:min(?:utos)?)?\.?$/i.exec(edTxt(v)); return m ? Number(m[1]) * 60 + Number(m[2] || 0) : edNum(edTxt(v).replace(/\s*min(utos)?\.?$/i, '')); }
+function edDate(v) {
+  let s = edTxt(v); const br = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (br) s = `${br[3]}-${br[2].padStart(2, '0')}-${br[1].padStart(2, '0')}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const d = new Date(s + 'T12:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s ? s : '';
+}
+function edMin(v) {
+  if (!v || typeof v !== 'object') return null;
+  const n = edNum(v.valor), t = edKey(v.tipo), tipo = /^(pct|%|porcent|percent)/.test(t) ? 'pct' : /^ponto/.test(t) ? 'pontos' : /^(acerto|quest)/.test(t) ? 'acertos' : '';
+  return n != null && tipo ? { valor: n, tipo } : null;
+}
+function edFmt(n) { return n == null ? '' : String(Math.round(n * 100) / 100).replace('.', ','); }
+function edMinTxt(m) { return m ? edFmt(m.valor) + (m.tipo === 'pct' ? '%' : ' ' + ED_MIN_TIPOS[m.tipo]) : ''; }
+/* Lista de assuntos a partir de textos, reaproveitando o id dos que já existiam */
+function edTopics(list, old) {
+  const prev = new Map((old || []).map(t => [edKey(t.nome), t])), seen = new Set(), out = [];
+  (list || []).forEach(x => {
+    const nome = edTxt(x && typeof x === 'object' ? (x.nome || x.assunto || '') : x, 600), k = edKey(nome);
+    if (!k || seen.has(k)) return; seen.add(k);
+    out.push({ id: prev.has(k) ? prev.get(k).id : '', nome });
+  });
+  // Mesmo número de linhas e só o texto de uma mudou: é o mesmo assunto, corrigido
+  if (old && old.length === out.length) out.forEach((t, i) => { if (!t.id && !seen.has(edKey(old[i].nome))) t.id = old[i].id; });
+  out.forEach(t => { if (!t.id) t.id = edId('a'); });
+  return out;
+}
+/* Lê a resposta colada: aceita ```json, texto em volta e resposta em duas partes coladas em seguida */
+function edParse(txt) {
+  const s = String(txt || '').replace(/^\s*```\w*\s*$/gm, '').replace(/[\u200B\uFEFF\u00A0]/g, ' ');
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0) return { err: 'Não achei os dados na resposta. Copie a resposta inteira do Gemini, desde a primeira chave { até a última }.' };
+  const body = b > a ? s.slice(a, b + 1) : s.slice(a);
+  for (const c of [body, body.replace(/,(\s*[}\]])/g, '$1')]) { try { const o = JSON.parse(c); if (o && typeof o === 'object') return { obj: o }; } catch (e) {} }
+  let depth = 0, inS = false, esc = false;
+  for (const ch of s.slice(a)) { if (esc) { esc = false; continue; } if (inS) { if (ch === '\\') esc = true; else if (ch === '"') inS = false; continue; } if (ch === '"') inS = true; else if (ch === '{' || ch === '[') depth++; else if (ch === '}' || ch === ']') depth--; }
+  return { err: depth > 0 || inS ? 'A resposta veio cortada. Peça ao Gemini "continue exatamente de onde parou" e cole a continuação logo abaixo da primeira parte. Se cortar de novo, importe um cargo por vez.' : 'A resposta veio com um erro de formato. Peça ao Gemini: "corrija o JSON e mande de novo completo".' };
+}
+/* Transforma a resposta em um edital limpo. "old" = o já salvo: mantém ids e o que não veio desta vez */
+function edNormalize(o, old) {
+  const notes = [], arr = v => Array.isArray(v) ? v : [], find = (l, n) => (l || []).find(x => edKey(x.nome) === edKey(n));
+  const num = (v, onde, ler) => { const n = (ler || edNum)(v); if (n == null && edTxt(v)) notes.push(`${onde}: não entendi "${edTxt(v, 40)}". Preencha à mão.`); return n; };
+  const min = (v, onde) => { const m = edMin(v); if (!m && v && (typeof v !== 'object' || edTxt(v.valor))) notes.push(`${onde}: não entendi a nota mínima. Preencha à mão.`); return m; };
+  const d = { orgao: edTxt(o.orgao), banca: edTxt(o.banca), numero: edTxt(o.numero, 80), dataProva: edDate(o.dataProva), inscricaoAte: edDate(o.inscricaoAte), materias: [], cargos: [], obs: arr(o.observacoes).map(x => edTxt(x, 400)).filter(Boolean).slice(0, 20).join('\n') };
+  if (!d.dataProva && edTxt(o.dataProva)) notes.push(`Data da prova: não entendi "${edTxt(o.dataProva, 40)}".`);
+  arr(o.materias).forEach(m => {
+    const nome = edTxt(m && m.nome, 160); if (!nome) return;
+    const had = find(d.materias, nome), prev = find(old && old.materias, nome), list = arr(m.assuntos);
+    if (had) { had.topics = edTopics([...had.topics.map(t => t.nome), ...list], [...had.topics, ...((prev && prev.topics) || [])]); return; }
+    d.materias.push({ id: prev ? prev.id : edId('m'), nome, pag: edTxt(m.pagina, 20), topics: edTopics(list, prev && prev.topics) });
+  });
+  arr(o.cargos).forEach(c => {
+    const nome = edTxt(c && c.nome, 160); if (!nome || find(d.cargos, nome)) return;
+    const prev = find(old && old.cargos, nome);
+    d.cargos.push({
+      id: prev ? prev.id : edId('c'), nome, meu: !!(prev && prev.meu), escolaridade: edTxt(c.escolaridade, 160), vagas: edTxt(c.vagas, 60), pag: edTxt(c.pagina, 20),
+      totalQ: num(c.totalQuestoes, nome + ', total de questões'), totalPts: num(c.totalPontos, nome + ', total de pontos'), durMin: num(c.duracaoMinutos, nome + ', duração', edDur), alts: num(c.alternativas, nome + ', alternativas'),
+      min: min(c.minimoGeral, nome), outras: edTxt(c.outrasProvas, 400), pesoModo: /media|prova|bloco/.test(edKey(c.tipoDePeso)) ? 'media' : /quest/.test(edKey(c.tipoDePeso)) ? 'questao' : '', calculo: edTxt(c.calculoDaNota, 600),
+      dist: arr(c.distribuicao).map(r => { const n = edTxt(r && r.materia, 160); return n ? { nome: n, prova: edTxt(r.prova, 120), materias: arr(r.materiasDoBloco).map(x => edTxt(x, 160)).filter(Boolean), q: num(r.questoes, `${nome}, ${n}`), peso: num(r.peso, `${nome}, peso de ${n}`), min: min(r.minimo, `${nome}, ${n}`) } : null; }).filter(Boolean)
+    });
+  });
+  if (d.cargos.length === 1) d.cargos[0].meu = true;
+  if (old) {
+    let kept = 0;
+    const keep = (a, b, ks) => ks.forEach(k => { const vazio = v => v == null || v === ''; if (vazio(a[k]) && !vazio(b[k])) { a[k] = b[k]; kept++; } });
+    keep(d, old, ['orgao', 'banca', 'numero', 'dataProva', 'inscricaoAte', 'obs']);
+    d.cargos.forEach(c => { const p = find(old.cargos, c.nome); if (!p) return; keep(c, p, ['escolaridade', 'vagas', 'totalQ', 'totalPts', 'durMin', 'alts', 'min', 'outras', 'pesoModo', 'calculo']); if (!c.dist.length && p.dist.length) { c.dist = JSON.parse(JSON.stringify(p.dist)); kept++; } });
+    const extra = old.cargos.filter(c => !find(d.cargos, c.nome)), extraM = old.materias.filter(m => !find(d.materias, m.nome));
+    extra.forEach(c => d.cargos.push(JSON.parse(JSON.stringify(c)))); extraM.forEach(m => d.materias.push(JSON.parse(JSON.stringify(m))));
+    const ids = l => new Set(l.materias.flatMap(m => m.topics.map(t => t.id))), A = ids(old), B = ids(d);
+    notes.unshift(`Comparado com o edital salvo: ${[...B].filter(x => !A.has(x)).length} assunto(s) novo(s) e ${[...A].filter(x => !B.has(x)).length} que não apareceu(ram) mais.` + (kept ? ` Mantive ${kept} informação(ões) que não vieram desta vez.` : '') + (extra.length + extraM.length ? ` Também mantive ${[...extra, ...extraM].map(x => x.nome).join(', ')}, que não veio agora; se saiu do edital, remova.` : ''));
+  }
+  return { d, notes };
+}
+/* Conferência feita pelo site: lista de avisos (não impedem de salvar) */
+function edCheck(d) {
+  const w = [], keys = new Set(d.materias.map(m => edKey(m.nome))), used = new Set(), eq = (a, b) => Math.abs(a - b) < 0.011;
+  if (!d.dataProva) w.push('Data da prova: não encontrada.'); else if (d.dataProva < getTodayISO()) w.push('A data da prova já passou. Confira se é o edital certo.');
+  if (!d.cargos.length) w.push('Nenhum cargo encontrado.');
+  else if (!d.cargos.some(c => c.meu)) w.push('Marque o cargo que você vai prestar.');
+  d.cargos.forEach(c => {
+    if (!c.dist.length) w.push(`${c.nome}: não encontrei quantas questões cada matéria tem.`);
+    const qs = c.dist.map(r => r.q), sem = c.dist.filter(r => r.q == null), semP = c.dist.filter(r => r.peso == null);
+    if (sem.length) w.push(`${c.nome}: falta o número de questões de ${sem.map(r => r.nome || 'uma linha sem nome').join(', ')}.`);
+    if (c.totalQ == null) w.push(`${c.nome}: total de questões não encontrado.`);
+    else if (c.dist.length && !sem.length) { const s = qs.reduce((a, b) => a + b, 0); if (!eq(s, c.totalQ)) w.push(`${c.nome}: as matérias somam ${edFmt(s)} questões, mas o total informado é ${edFmt(c.totalQ)}.`); }
+    if (semP.length) w.push(`${c.nome}: falta o peso ou valor em ${semP.map(r => r.nome || 'uma linha sem nome').join(', ')}.`);
+    else if (c.dist.length && !c.pesoModo) w.push(`${c.nome}: escolha se o peso é o valor de cada questão ou o peso na média.`);
+    else if (c.pesoModo === 'questao' && c.totalPts != null && c.dist.length && !sem.length) { const s = c.dist.reduce((a, r) => a + r.q * r.peso, 0); if (!eq(s, c.totalPts)) w.push(`${c.nome}: questões × valor dá ${edFmt(s)} pontos, mas o total informado é ${edFmt(c.totalPts)}.`); }
+    if (!c.min && !c.dist.some(r => r.min)) w.push(`${c.nome}: nota mínima não encontrada.`);
+    if (c.min && ((c.min.tipo === 'pct' && c.min.valor > 100) || (c.min.tipo === 'pontos' && c.totalPts != null && c.min.valor > c.totalPts) || (c.min.tipo === 'acertos' && c.totalQ != null && c.min.valor > c.totalQ))) w.push(`${c.nome}: o mínimo geral (${edMinTxt(c.min)}) é maior que o possível.`);
+    const seen = new Set();
+    c.dist.forEach(r => {
+      const k = edKey(r.nome); if (seen.has(k)) w.push(`${c.nome}: "${r.nome}" aparece duas vezes.`); seen.add(k);
+      (r.materias.length ? r.materias : [r.nome]).forEach(n => { if (keys.has(edKey(n))) used.add(edKey(n)); else if (n) w.push(`${c.nome}: "${n}" está na prova, mas não veio a lista de assuntos.`); });
+      const m = r.min; if (m && ((m.tipo === 'pct' && m.valor > 100) || (m.tipo === 'acertos' && r.q != null && m.valor > r.q) || (m.tipo === 'pontos' && c.pesoModo === 'questao' && r.q != null && r.peso != null && m.valor > r.q * r.peso + 0.01))) w.push(`${c.nome}: o mínimo de ${r.nome} (${edMinTxt(m)}) é maior que o possível.`);
+    });
+  });
+  d.materias.forEach(m => { if (!m.topics.length) w.push(`${m.nome || 'Matéria sem nome'}: nenhum assunto.`); if (d.cargos.some(c => c.dist.length) && !used.has(edKey(m.nome))) w.push(`${m.nome || 'Matéria sem nome'}: nenhum cargo usa esta matéria.`); });
+  return [...new Set(w)];
+}
+function edPrompt(cargos) {
+  return `Leia o PDF do edital de concurso que anexei e responda SÓ com um JSON válido, dentro de um bloco de código, sem nenhum texto antes ou depois.
+
+REGRAS
+1. Use apenas o que está escrito no edital. NUNCA invente, estime ou complete com o que você sabe de outros concursos.
+2. O que não estiver no edital fica null (ou lista vazia).
+3. ${cargos ? `Traga somente estes cargos: ${cargos}. Em "materias", só as matérias desses cargos.` : 'Traga todos os cargos do edital.'}
+4. Copie os assuntos do conteúdo programático com as palavras do edital, um item por assunto, sem resumir, sem juntar e sem pular. Se um item tiver vários assuntos separados por ponto ou ponto e vírgula, separe em itens. Quando forem subitens de um tema, repita o tema na frente (ex.: "MS-Excel 2016: impressão"), para cada item fazer sentido sozinho.
+5. O nome da matéria deve ser IGUAL em "distribuicao" e em "materias". Se os conhecimentos específicos mudam de cargo para cargo, use "Conhecimentos Específicos - Nome do Cargo".
+6. Se o edital só dá o total de um bloco com várias matérias (ex.: "Conhecimentos Gerais: 30 questões"), use o nome do bloco em "materia" e liste as matérias dele em "materiasDoBloco". Não divida as questões por conta própria.
+7. Números sem texto (40, 2.5). Datas no formato AAAA-MM-DD. "tipo" do mínimo: "acertos", "pontos" ou "porcentagem".
+8. "pagina" é a página do PDF onde está a informação.
+9. Se houver retificação junto, vale a retificação, e diga isso em "observacoes".
+
+FORMATO
+{
+  "orgao": "", "banca": "", "numero": "", "dataProva": null, "inscricaoAte": null,
+  "cargos": [{
+    "nome": "", "escolaridade": null, "vagas": null, "pagina": null,
+    "totalQuestoes": null, "totalPontos": null, "duracaoMinutos": null, "alternativas": null,
+    "minimoGeral": { "valor": null, "tipo": null },
+    "tipoDePeso": null, "calculoDaNota": null, "outrasProvas": null,
+    "distribuicao": [{ "prova": null, "materia": "", "materiasDoBloco": [], "questoes": null, "peso": null, "minimo": { "valor": null, "tipo": null } }]
+  }],
+  "materias": [{ "nome": "", "pagina": null, "assuntos": [""] }],
+  "observacoes": [""]
+}
+
+SOBRE O PESO (leia o capítulo do julgamento das provas, não só a tabela):
+- Se o edital diz quantos pontos vale cada questão, "tipoDePeso" é "valor_da_questao" e "peso" são os pontos de cada questão. Se ele dá a fórmula (ex.: 100 dividido pelo número de questões), use o resultado.
+- Se o edital dá peso a uma prova ou bloco na média (ex.: "peso 2 à nota de Conhecimentos Específicos"), "tipoDePeso" é "peso_na_media" e cada matéria recebe o peso da prova dela.
+- "totalPontos" é a nota máxima da prova objetiva. "calculoDaNota" é a regra da nota, com as palavras do edital.
+- "prova" é o grupo da matéria na tabela, como "Conhecimentos Básicos".
+"questoes" conta só a prova objetiva. "outrasProvas" é redação, prova prática ou títulos, se houver. Em "observacoes", coloque critérios de desempate e regras importantes da prova objetiva.`;
+}
+/* ---- Rascunho: fechar a janela sem querer não perde a conferência ---- */
+function edDraftKey() { return STORAGE_KEY + '_edital_rascunho'; }
+function edSaveDraft() { try { if (_ed) localStorage.setItem(edDraftKey(), JSON.stringify(_ed)); } catch (e) {} }
+function edGetDraft(examId) { try { const r = JSON.parse(localStorage.getItem(edDraftKey()) || 'null'); return r && r.exam === examId && r.d ? r : null; } catch (e) { return null; } }
+function edDropDraft() { _ed = null; try { localStorage.removeItem(edDraftKey()); } catch (e) {} }
+function edContinue(examId) { const r = edGetDraft(examId); if (r) { _ed = r; renderEditalForm(); } else openEdital(examId); }
+function edDraftHtml(examId) {
+  return edGetDraft(examId) ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--primary-soft);margin-bottom:12px;font-size:12.5px;"><span style="flex:1;min-width:150px;">Você tem uma conferência que ainda não salvou.</span><button class="btn btn-primary btn-sm" onclick="edContinue('${escHtml(examId)}')">Continuar</button><button class="btn btn-outline btn-sm" onclick="edDropDraft();openEdital('${escHtml(examId)}')">Descartar</button></div>` : '';
+}
+/* ---- Tela do edital salvo ---- */
+function openEdital(examId) {
+  const ex = examById(examId); if (!ex) return;
+  const d = getEdital(examId), id = escHtml(examId);
+  if (!d) { openEditalImport(examId); return; }
+  const nd = '<span style="color:var(--text-muted);">não encontrado</span>', w = edCheck(d), cs = [...d.cargos].sort((a, b) => (b.meu ? 1 : 0) - (a.meu ? 1 : 0));
+  const td = 'padding:6px 6px;border-top:1px solid var(--border);', num = td + 'text-align:right;white-space:nowrap;';
+  const cargo = c => `<div style="padding:12px;border-radius:12px;border:1px solid var(--border);margin-top:10px;">
+    <strong>${escHtml(c.nome)}</strong>${c.meu ? ' <span class="badge primary">vou prestar</span>' : ''}
+    <div style="font-size:12.5px;color:var(--text-muted);margin:4px 0 8px;line-height:1.5;">${[c.totalQ != null ? edFmt(c.totalQ) + ' questões' : '', c.totalPts != null ? edFmt(c.totalPts) + ' pontos' : '', c.durMin != null ? fmtHM(c.durMin) + ' de prova' : '', c.alts != null ? edFmt(c.alts) + ' alternativas' : '', c.min ? 'mínimo geral: ' + edMinTxt(c.min) : '', c.vagas ? 'vagas: ' + escHtml(c.vagas) : '', escHtml(c.escolaridade || ''), c.pag ? 'pág. ' + escHtml(c.pag) : ''].filter(Boolean).join(' · ')}</div>
+    ${c.dist.length ? `<div style="overflow-x:auto;"><table class="tabular" style="width:100%;font-size:12.5px;border-collapse:collapse;"><thead><tr><th style="text-align:left;padding:4px 6px;">Matéria</th><th style="text-align:right;padding:4px 6px;">Questões</th><th style="text-align:right;padding:4px 6px;">${c.pesoModo === 'media' ? 'Peso na média' : c.pesoModo ? 'Valor' : 'Peso ou valor'}</th><th style="text-align:right;padding:4px 6px;">Mínimo</th></tr></thead><tbody>${c.dist.map(r => `<tr><td style="${td}">${escHtml(r.nome)}${r.prova && edKey(r.prova) !== edKey(r.nome) ? `<div style="font-size:11.5px;color:var(--text-muted);">${escHtml(r.prova)}</div>` : ''}${r.materias.length ? `<div style="font-size:11.5px;color:var(--text-muted);">${escHtml(r.materias.join(', '))}</div>` : ''}</td><td style="${num}">${edFmt(r.q) || '—'}</td><td style="${num}">${edFmt(r.peso) || '—'}</td><td style="${num}">${edMinTxt(r.min) || '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${c.calculo ? `<div style="font-size:12.5px;margin-top:8px;line-height:1.5;">Como a nota é calculada: ${escHtml(c.calculo)}</div>` : ''}${c.outras ? `<div style="font-size:12.5px;margin-top:8px;">Outras provas: ${escHtml(c.outras)}</div>` : ''}</div>`;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Edital · ${escHtml(ex.name)}</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">${escHtml([d.orgao, d.banca && 'banca ' + d.banca, d.numero].filter(Boolean).join(' · '))}</p>
+    ${edDraftHtml(examId)}
+    <div class="grid-2" style="gap:8px;font-size:13px;"><div>Prova: <strong>${d.dataProva ? fmtDateBR(d.dataProva) : nd}</strong></div><div>Inscrição até: <strong>${d.inscricaoAte ? fmtDateBR(d.inscricaoAte) : nd}</strong></div></div>
+    ${cs.map(cargo).join('')}
+    <div style="font-size:13px;font-weight:700;margin:16px 0 6px;">Conteúdo: ${d.materias.length} matéria(s), ${d.materias.reduce((a, m) => a + m.topics.length, 0)} assunto(s)</div>
+    ${d.materias.map(m => `<details style="border:1px solid var(--border);border-radius:12px;padding:9px 12px;margin-bottom:6px;"><summary style="cursor:pointer;font-size:13px;"><strong>${escHtml(m.nome)}</strong> <span style="color:var(--text-muted);">${m.topics.length}${m.pag ? ' · pág. ' + escHtml(m.pag) : ''}</span></summary><ol style="margin:8px 0 2px;padding-left:20px;font-size:12.5px;line-height:1.55;">${m.topics.map(t => `<li>${escHtml(t.nome)}</li>`).join('')}</ol></details>`).join('')}
+    ${d.obs ? `<div style="font-size:12.5px;line-height:1.5;margin-top:10px;white-space:pre-line;"><strong>Observações</strong>\n${escHtml(d.obs)}</div>` : ''}
+    ${w.length ? `<details style="margin-top:12px;font-size:12.5px;"><summary style="cursor:pointer;">${w.length} ponto(s) para conferir</summary><ul style="margin:6px 0 0;padding-left:18px;line-height:1.5;">${w.map(x => `<li>${escHtml(x)}</li>`).join('')}</ul></details>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;"><button class="btn btn-primary" onclick="editEdital('${id}')">Editar</button><button class="btn btn-outline" onclick="openEditalImport('${id}')">Importar de novo</button><button class="btn btn-outline" onclick="deleteEdital('${id}')">Excluir</button><button class="btn btn-outline" style="margin-left:auto;" onclick="openExamManager()">Voltar</button></div>`);
+  document.getElementById('modalBox').scrollTop = 0;
+}
+function deleteEdital(examId) {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  if (!confirm(`Excluir o edital de ${examName(examId)}?\n\nO concurso e tudo o que você estudou continuam. Só a ficha do edital sai.`)) return;
+  state.editais = (state.editais || []).filter(e => e && e.id !== 'ed_' + examId);
+  saveState(); openExamManager(); showToast('Edital excluído.');
+}
+/* ---- Importar ---- */
+function openEditalImport(examId) {
+  const ex = examById(examId); if (!ex) return;
+  const id = escHtml(examId), old = getEdital(examId), meus = old ? old.cargos.filter(c => c.meu).map(c => c.nome) : (ex.cargos || []).filter(c => c !== 'Geral');
+  const step = 'font-size:13px;font-weight:700;margin:16px 0 6px;';
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Importar edital · ${escHtml(ex.name)}</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">O Gemini lê o PDF e você confere tudo antes de salvar.${examId === DEFAULT_EXAM ? ' Seu mapa, sua nota e seu cronograma da SETEC não mudam.' : ''}</p>
+    ${edDraftHtml(examId)}
+    <label for="edCargos" style="${step}display:block;">1. Que cargo você vai prestar?</label>
+    <input class="input" id="edCargos" maxlength="300" value="${escHtml(meus.join(', '))}" placeholder="Ex.: Escrevente Técnico Judiciário" />
+    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Em branco, vêm todos os cargos. Em edital grande, a resposta pode ser cortada.</div>
+    <div style="${step}">2. Copie o pedido e envie ao Gemini com o PDF do edital</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-primary" onclick="_copyText(edPrompt(document.getElementById('edCargos').value.trim()),'Pedido copiado! Cole no Gemini e anexe o PDF.')">Copiar pedido</button><a class="btn btn-outline" href="https://gemini.google.com/app" target="_blank" rel="noopener">Abrir o Gemini</a></div>
+    <label for="edPaste" style="${step}display:block;">3. Cole aqui a resposta</label>
+    <textarea class="input" id="edPaste" rows="7" style="font-family:monospace;font-size:12px;" placeholder="Cole a resposta inteira"></textarea>
+    <div id="edErr" role="alert" style="color:var(--danger);font-size:12.5px;min-height:18px;margin-top:6px;line-height:1.45;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-soft" onclick="editEdital('${id}')">Preencher à mão</button><div style="display:flex;gap:8px;margin-left:auto;"><button class="btn btn-outline" onclick="${old ? `openEdital('${id}')` : 'openExamManager()'}">Voltar</button><button class="btn btn-primary" onclick="readEdital('${id}')">Conferir</button></div></div>`);
+  document.getElementById('modalBox').scrollTop = 0;
+}
+function readEdital(examId) {
+  const err = t => { document.getElementById('edErr').textContent = t; }, r = edParse(document.getElementById('edPaste').value);
+  if (r.err) { err(r.err); return; }
+  const o = Array.isArray(r.obj) ? r.obj[0] : (r.obj.edital && typeof r.obj.edital === 'object' ? r.obj.edital : r.obj);
+  const { d, notes } = edNormalize(o || {}, null);
+  if (!d.cargos.length && !d.materias.length) { err('Esta resposta não tem cargos nem matérias. Confira se o PDF foi anexado e se o pedido foi colado inteiro.'); return; }
+  const old = getEdital(examId), res = old ? edNormalize(o, old) : { d, notes };
+  const alvo = edKey(document.getElementById('edCargos').value).split(',').map(s => s.trim()).filter(Boolean);
+  if (!res.d.cargos.some(c => c.meu)) res.d.cargos.forEach(c => { if (alvo.includes(edKey(c.nome))) c.meu = true; });
+  if (edGetDraft(examId) && !confirm('Você tem uma conferência que ainda não salvou. Trocar por esta importação?')) return;
+  _ed = { exam: examId, d: res.d, notes: res.notes, src: 'gemini' };
+  edSaveDraft(); renderEditalForm();
+}
+function editEdital(examId) {
+  const old = getEdital(examId), ex = examById(examId); if (!ex) return;
+  if (edGetDraft(examId) && !confirm('Você tem uma conferência que ainda não salvou. Começar outra e descartar aquela?')) return;
+  const d = old ? JSON.parse(JSON.stringify(old)) : { orgao: ex.full || '', banca: ex.banca || '', numero: '', dataProva: ex.date || '', inscricaoAte: '', obs: '', materias: [], cargos: (ex.cargos || []).filter(c => c !== 'Geral').map((n, i, l) => Object.assign(edNewCargo(), { nome: n, meu: l.length === 1 })) };
+  _ed = { exam: examId, d, notes: [], src: old ? old.src : 'manual' };
+  renderEditalForm();
+}
+function edNewCargo() { return { id: edId('c'), nome: '', meu: false, escolaridade: '', vagas: '', pag: '', totalQ: null, totalPts: null, durMin: null, alts: null, min: null, outras: '', pesoModo: 'questao', calculo: '', dist: [] }; }
+/* ---- Conferência / edição ---- */
+function edSet(path, v, kind) {
+  if (!_ed) return;
+  const ks = path.split('.'), last = ks.pop(); let o = _ed.d; ks.forEach(k => { o = o[k]; }); if (!o) return;
+  if (kind === 'num') { const n = edNum(v); if (n == null && String(v).trim()) showToast('Digite só o número. Ex.: 40 ou 2,5'); o[last] = n; }
+  else if (kind === 'topics') o[last] = edTopics(String(v).split('\n'), o[last]);
+  else if (kind === 'list') o[last] = String(v).split(';').map(s => edTxt(s, 160)).filter(Boolean);
+  else if (kind === 'minv') { const n = edNum(v); o[last] = n == null ? null : { valor: n, tipo: (o[last] && o[last].tipo) || document.getElementById('mt_' + path)?.value || 'pct' }; }
+  else if (kind === 'mint') { if (o[last]) o[last].tipo = v; }
+  else if (kind === 'bool') o[last] = !!v;
+  else if (kind === 'long') o[last] = String(v).trim().slice(0, 6000);
+  else o[last] = edTxt(v, 600);
+  edSaveDraft(); renderEdChecks();
+}
+function edRenameMateria(i, v) {
+  const m = _ed.d.materias[i], k = edKey(m.nome), n = edTxt(v, 160); m.nome = n;
+  if (k && n) _ed.d.cargos.forEach(c => c.dist.forEach(r => { if (!r.materias.length && edKey(r.nome) === k) r.nome = n; r.materias = r.materias.map(x => edKey(x) === k ? n : x); }));
+  edSaveDraft(); renderEditalForm(true);
+}
+function edAdd(kind, i) {
+  const d = _ed.d;
+  if (kind === 'cargo') d.cargos.push(edNewCargo());
+  if (kind === 'materia') d.materias.push({ id: edId('m'), nome: '', pag: '', topics: [] });
+  if (kind === 'dist') d.cargos[i].dist.push({ nome: '', prova: '', materias: [], q: null, peso: null, min: null });
+  edSaveDraft(); renderEditalForm(true);
+}
+function edDel(kind, i, j) {
+  const d = _ed.d, nome = kind === 'cargo' ? d.cargos[i].nome : kind === 'materia' ? d.materias[i].nome : '';
+  if (kind !== 'dist' && nome && !confirm(`Remover "${nome}" desta ficha?`)) return;
+  if (kind === 'cargo') d.cargos.splice(i, 1);
+  if (kind === 'materia') d.materias.splice(i, 1);
+  if (kind === 'dist') d.cargos[i].dist.splice(j, 1);
+  edSaveDraft(); renderEditalForm(true);
+}
+function renderEdChecks() {
+  const box = document.getElementById('edChecks'); if (!box || !_ed) return;
+  const w = edCheck(_ed.d), li = l => `<ul style="margin:4px 0 0;padding-left:18px;">${l.map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>`;
+  box.innerHTML = (_ed.notes.length ? `<div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:8px;"><strong>Sobre esta importação</strong>${li(_ed.notes)}</div>` : '')
+    + (w.length ? `<div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);"><strong>Confira ${w.length} ponto(s)</strong> <span style="color:var(--text-muted);">(dá para salvar assim)</span>${li(w)}</div>` : '<div style="padding:10px 12px;border-radius:12px;background:var(--success-bg);color:var(--success);font-weight:700;">As contas batem e nada ficou faltando.</div>');
+}
+/* O que o edital mudaria no cadastro do concurso. Vem marcado só o que está vazio hoje; na SETEC, nada vem marcado */
+function edExamDiffs() {
+  const e = examById(_ed.exam), d = _ed.d, meus = d.cargos.filter(c => c.meu && c.nome).map(c => c.nome), cur = (e.cargos || []).filter(c => c !== 'Geral'), out = [];
+  const add = (k, lab, a, b, sa, sb) => { if (b && String(edKey(a)) !== String(edKey(b))) out.push({ k, lab, from: sa || a, to: sb || b, on: !a && e.id !== DEFAULT_EXAM }); };
+  add('date', 'Data da prova', getExamDate(e.id), d.dataProva, getExamDate(e.id) && fmtDateBR(getExamDate(e.id)), fmtDateBR(d.dataProva));
+  add('banca', 'Banca', e.banca || (AI_EXAM_PROFILES[e.id] || {}).banca || '', d.banca);
+  add('full', 'Instituição', e.full === e.name ? '' : e.full, d.orgao);
+  add('cargos', 'Cargo', cur.join(', '), meus.join(', '));
+  return out;
+}
+function renderEdExamBox() {
+  const box = document.getElementById('edExamBox'); if (!box || !_ed) return;
+  const l = edExamDiffs(), pick = _ed.pick || {};
+  box.innerHTML = l.length ? `<div style="font-size:13px;font-weight:700;margin:18px 0 6px;">Atualizar também o cadastro do concurso?</div>` + l.map(x => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:5px 0;cursor:pointer;"><input type="checkbox" id="edx_${x.k}" ${(x.k in pick ? pick[x.k] : x.on) ? 'checked' : ''} onchange="_ed.pick=Object.assign({},_ed.pick,{${x.k}:this.checked});edSaveDraft()" style="margin-top:2px;"/><span>${x.lab}: ${escHtml(x.from || 'vazio')} → <strong>${escHtml(x.to)}</strong>${x.k === 'date' && _ed.exam === DEFAULT_EXAM ? ' (muda seu cronograma)' : ''}</span></label>`).join('') : '';
+}
+function renderEditalForm(keepScroll) {
+  if (!_ed) return;
+  const ex = examById(_ed.exam); if (!ex) { edDropDraft(); return; }
+  const d = _ed.d, mb = document.getElementById('modalBox'), sc = keepScroll ? mb.scrollTop : 0, opened = keepScroll ? [...mb.querySelectorAll('details[open]')].map(x => x.dataset.k) : [];
+  const lab = 'font-size:11.5px;font-weight:600;color:var(--text-muted);display:block;margin:8px 0 3px;', sec = 'font-size:14px;font-weight:700;margin:20px 0 8px;', nf = 'não encontrado';
+  const inp = (l, p, v, kind, extra) => `<div><label style="${lab}" for="f_${p}">${l}</label><input class="input" id="f_${p}" value="${escHtml(kind === 'num' ? edFmt(v) : v || '')}" placeholder="${nf}" ${kind === 'num' ? 'inputmode="decimal"' : ''} onchange="edSet('${p}',this.value,'${kind || ''}')${extra || ''}" /></div>`;
+  const min = (l, p, m) => `<div><label style="${lab}" for="f_${p}">${l}</label><div style="display:flex;gap:4px;"><input class="input" id="f_${p}" style="min-width:0;flex:1;" value="${m ? edFmt(m.valor) : ''}" placeholder="—" inputmode="decimal" onchange="edSet('${p}',this.value,'minv')" /><select class="select-box" id="mt_${p}" aria-label="Tipo do mínimo" style="width:auto;padding:4px 6px;" onchange="edSet('${p}',this.value,'mint')">${Object.entries(ED_MIN_TIPOS).map(([k, t]) => `<option value="${k}" ${(m ? m.tipo : 'pct') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>`;
+  const x = (kind, i, j) => `<button class="btn btn-outline btn-sm" aria-label="Remover" title="Remover" onclick="edDel('${kind}',${i}${j == null ? '' : ',' + j})">✕</button>`;
+  const cargo = (c, i) => `<div style="border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;">
+    <div style="display:flex;gap:8px;align-items:center;"><input class="input" aria-label="Nome do cargo" value="${escHtml(c.nome)}" placeholder="Nome do cargo" onchange="edSet('cargos.${i}.nome',this.value);renderEdExamBox()" style="flex:1;min-width:0;font-weight:700;" />${x('cargo', i)}</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:8px;cursor:pointer;"><input type="checkbox" ${c.meu ? 'checked' : ''} onchange="edSet('cargos.${i}.meu',this.checked,'bool');renderEdExamBox()" /> Vou prestar este cargo${c.pag ? ` <span style="color:var(--text-muted);">· confira na pág. ${escHtml(c.pag)}</span>` : ''}</label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0 8px;">${inp('Total de questões', `cargos.${i}.totalQ`, c.totalQ, 'num')}${inp('Total de pontos', `cargos.${i}.totalPts`, c.totalPts, 'num')}${inp('Duração (minutos)', `cargos.${i}.durMin`, c.durMin, 'num')}${inp('Alternativas', `cargos.${i}.alts`, c.alts, 'num')}${min('Mínimo geral', `cargos.${i}.min`, c.min)}${inp('Vagas', `cargos.${i}.vagas`, c.vagas)}</div>
+    <label style="${lab}" for="f_pm${i}">O peso das matérias é</label><select class="select-box" id="f_pm${i}" style="width:100%;" onchange="edSet('cargos.${i}.pesoModo',this.value);renderEditalForm(true)"><option value="" ${c.pesoModo ? '' : 'selected'}>Não sei ainda</option><option value="questao" ${c.pesoModo === 'questao' ? 'selected' : ''}>Valor de cada questão</option><option value="media" ${c.pesoModo === 'media' ? 'selected' : ''}>Peso da prova na média</option></select>
+    ${inp('Como a nota é calculada', `cargos.${i}.calculo`, c.calculo)}${inp('Escolaridade', `cargos.${i}.escolaridade`, c.escolaridade)}${inp('Outras provas (redação, prática, títulos)', `cargos.${i}.outras`, c.outras)}
+    <div style="font-size:12.5px;font-weight:700;margin:14px 0 4px;">Questões por matéria</div>
+    ${c.dist.map((r, j) => { const p = `cargos.${i}.dist.${j}`; return `<div style="border-top:1px solid var(--border);padding:8px 0;"><div style="display:flex;gap:8px;"><input class="input" aria-label="Matéria" value="${escHtml(r.nome)}" placeholder="Matéria" onchange="edSet('${p}.nome',this.value)" style="flex:1;min-width:0;" />${x('dist', i, j)}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0 8px;">${inp('Questões', p + '.q', r.q, 'num')}${inp(c.pesoModo === 'media' ? 'Peso' : 'Valor', p + '.peso', r.peso, 'num')}${min('Mínimo', p + '.min', r.min)}</div>
+      ${r.materias.length ? `<label style="${lab}" for="f_${p}.materias">Matérias deste bloco (separe com ;)</label><input class="input" id="f_${p}.materias" value="${escHtml(r.materias.join('; '))}" onchange="edSet('${p}.materias',this.value,'list')" />` : ''}</div>`; }).join('')}
+    <button class="btn btn-soft btn-sm" onclick="edAdd('dist',${i})">+ Matéria na prova</button></div>`;
+  const materia = (m, i) => `<details data-k="${escHtml(m.id)}" ${opened.includes(m.id) || (keepScroll && !m.nome) ? 'open' : ''} style="border:1px solid var(--border);border-radius:12px;padding:9px 12px;margin-bottom:6px;"><summary style="cursor:pointer;font-size:13px;"><strong>${escHtml(m.nome || 'Nova matéria')}</strong> <span style="color:var(--text-muted);">${m.topics.length} assunto(s)${m.pag ? ' · pág. ' + escHtml(m.pag) : ''}</span></summary>
+    <div style="display:flex;gap:8px;margin-top:8px;"><input class="input" aria-label="Nome da matéria" value="${escHtml(m.nome)}" placeholder="Nome da matéria" onchange="edRenameMateria(${i},this.value)" style="flex:1;min-width:0;" />${x('materia', i)}</div>
+    <label style="${lab}" for="f_t${i}">Assuntos, um por linha</label><textarea class="input" id="f_t${i}" rows="${Math.min(12, Math.max(4, m.topics.length + 1))}" style="font-size:12.5px;line-height:1.5;" onchange="edSet('materias.${i}.topics',this.value,'topics')">${escHtml(m.topics.map(t => t.nome).join('\n'))}</textarea></details>`;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Conferir edital · ${escHtml(ex.name)}</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">Compare com o PDF e corrija o que precisar. Só vale depois de salvar.</p>
+    <div id="edChecks" style="font-size:12.5px;line-height:1.5;"></div>
+    <div class="grid-2" style="gap:0 8px;">${inp('Instituição', 'orgao', d.orgao, '', ';renderEdExamBox()')}${inp('Banca', 'banca', d.banca, '', ';renderEdExamBox()')}
+      <div><label style="${lab}" for="f_dataProva">Data da prova</label><input class="input" type="date" id="f_dataProva" value="${escHtml(d.dataProva)}" onchange="edSet('dataProva',this.value);renderEdExamBox()" /></div>
+      <div><label style="${lab}" for="f_inscricaoAte">Inscrição até</label><input class="input" type="date" id="f_inscricaoAte" value="${escHtml(d.inscricaoAte)}" onchange="edSet('inscricaoAte',this.value)" /></div></div>
+    ${inp('Número do edital', 'numero', d.numero)}
+    <div style="${sec}">Cargos</div>${d.cargos.map(cargo).join('')}<button class="btn btn-soft btn-sm" onclick="edAdd('cargo')">+ Cargo</button>
+    <div style="${sec}">Conteúdo programático</div>${d.materias.map(materia).join('')}<button class="btn btn-soft btn-sm" onclick="edAdd('materia')">+ Matéria</button>
+    <label style="${sec}display:block;" for="f_obs">Observações</label><textarea class="input" id="f_obs" rows="3" style="font-size:12.5px;" onchange="edSet('obs',this.value,'long')">${escHtml(d.obs)}</textarea>
+    <div id="edExamBox"></div>
+    <div id="edSaveErr" role="alert" style="color:var(--danger);font-size:12.5px;min-height:18px;margin-top:8px;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;"><button class="btn btn-outline" onclick="cancelEdital()">Cancelar</button><button class="btn btn-primary" onclick="saveEdital()">Salvar edital</button></div>`);
+  renderEdChecks(); renderEdExamBox(); mb.scrollTop = sc;
+}
+function cancelEdital() {
+  const id = _ed && _ed.exam;
+  if (edGetDraft(id) && !confirm('Sair sem salvar esta conferência?')) return;
+  edDropDraft(); if (getEdital(id)) openEdital(id); else openExamManager();
+}
+function saveEdital() {
+  if (!_ed) return;
+  const err = t => { document.getElementById('edSaveErr').textContent = t; }, id = _ed.exam, e = examById(id);
+  if (!e) { err('Este concurso não existe mais.'); return; }
+  if (!cloudReadyForAuto()) { err('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const d = JSON.parse(JSON.stringify(_ed.d));
+  d.cargos = d.cargos.filter(c => c.nome); d.cargos.forEach(c => { c.dist = c.dist.filter(r => r.nome); }); d.materias = d.materias.filter(m => m.nome);
+  if (!d.cargos.length && !d.materias.length) { err('Preencha pelo menos um cargo ou uma matéria.'); return; }
+  const dup = l => { const s = new Set(); return l.find(x => { const k = edKey(x.nome); if (s.has(k)) return true; s.add(k); }); }, rep = dup(d.materias) || dup(d.cargos);
+  if (rep) { err(`"${rep.nome}" aparece duas vezes. Junte em um só.`); return; }
+  const picks = edExamDiffs().filter(x => document.getElementById('edx_' + x.k)?.checked).map(x => x.k), old = getEdital(id), now = Date.now();
+  if (id === DEFAULT_EXAM && picks.includes('date') && !confirm('Mudar a data da prova da SETEC muda também o seu cronograma. Continuar?')) return;
+  const item = Object.assign({}, old || {}, d, { id: 'ed_' + id, exam: id, v: 1, src: _ed.src || 'manual', createdAt: (old && old.createdAt) || now, updatedAt: now });
+  state.editais = [...(state.editais || []).filter(x => x && x.id !== item.id), item];
+  if (picks.includes('date')) { moveExamAlerts(id, d.dataProva); e.date = d.dataProva; }
+  if (picks.includes('banca')) e.banca = d.banca;
+  if (picks.includes('full')) e.full = d.orgao;
+  if (picks.includes('cargos')) e.cargos = d.cargos.filter(c => c.meu).map(c => c.nome);
+  edDropDraft(); saveState(); renderExamSelectors(); goView(currentView); openEdital(id);
+  showToast('Edital salvo.');
 }
 function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); goView(currentView); }
 
@@ -11265,7 +11625,7 @@ function backupCounts(s) {
   const n = k => Array.isArray(s && s[k]) ? s[k].length : 0;
   const days = Object.values((s && s.planOverrides) || {}).filter(d => d && (d.b1Done || d.b2Done)).length;
   const min = (s && s.customSessions || []).reduce((a, x) => a + (Number(x && x.min) || 0), 0);
-  return [['Sessões de estudo', n('customSessions'), fmtHM(min)], ['Questões registradas', n('qLog')], ['Questões no banco', n('customQuestions')], ['Erros no caderno', n('customErrors')], ['Revisões', n('customReviews')], ['Tarefas do plano de hoje', n('todayTasks')], ['Simulados', n('customSims')], ['Blocos do plano concluídos', days]];
+  return [['Sessões de estudo', n('customSessions'), fmtHM(min)], ['Questões registradas', n('qLog')], ['Questões no banco', n('customQuestions')], ['Erros no caderno', n('customErrors')], ['Editais', n('editais')], ['Revisões', n('customReviews')], ['Tarefas do plano de hoje', n('todayTasks')], ['Simulados', n('customSims')], ['Blocos do plano concluídos', days]];
 }
 function openRestorePreview(s, origem, whenTs) {
   _pendingRestore = s;
