@@ -488,7 +488,12 @@ textarea { resize: vertical; }
 
 .mid-grid-2 { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-bottom: 16px; }
 .hoje-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; align-items: stretch; }
-.hoje-next-card { margin-bottom: 16px; }
+.qd-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.qd-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.45; }
+.qd-row > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qd-num { display: flex; align-items: center; gap: 4px; flex: none; }
+.qd-num input { width: 56px; text-align: center; padding: 6px 4px; }
+@media (max-width: 600px) { .qd-edit { flex-wrap: wrap; } .qd-edit > div:first-of-type { flex: 1 1 100%; } }
 .hoje-more-section { margin-top: 4px; }
 .hoje-more-summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); transition: border-color 0.15s; }
 .hoje-more-summary::-webkit-details-marker { display: none; }
@@ -1022,9 +1027,6 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           </div>
         </div>
 
-        <!-- Linha 2: Próxima atividade recomendada (largura inteira) -->
-        <div class="card hoje-next-card" id="hojeNextActivityCard"></div>
-
         <!-- Linha 3: Plano de hoje (50%) + Pendências (50%) -->
         <div class="hoje-row-2">
           <div class="card">
@@ -1042,6 +1044,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
               <div class="prog-track surface"><div class="prog-fill" id="hojeCheckBar" style="width:25%;"></div></div>
               <span class="tabular" id="hojeCheckTxt" style="font-size:12px;color:var(--text-muted);font-weight:600;">1 de 4 atividades</span>
             </div>
+            <div class="qd-box" id="hojeQDay"></div>
           </div>
 
           <div class="card">
@@ -2887,6 +2890,7 @@ let state = {
     { id:'al3', exam:'CETESB', date:'2027-04-18', title:'Acompanhar publicação / cronograma CETESB', type:'edital' }
   ],
   planOverrides: {},
+  qDayOverrides: {}, // divisão de questões do dia: "data|concurso|assunto" → { n, ok, ... }
   topicOverrides: {},
   backupSnapshot: null,
   customReviews: [],
@@ -3151,7 +3155,7 @@ function describeActivity(it, C) {
     'Discursiva': ['Escreva a resposta com tempo marcado e depois corrija a estrutura e o português.', 'Texto terminado dentro do tempo e corrigido.']
   }[tipo];
   if (nivel && tipo === 'Revisão') { D[0] = 'Veja o seu resultado em cada assunto e ajuste o "Meu nível" no Mapa do Edital.'; D[1] = 'Todos os assuntos que caíram estão com o nível atualizado.'; }
-  const jaSabe = !it.done && n >= 20 && a / n >= 0.8 && !nErr && ['Teoria', 'Questões reais', 'Treinamento'].includes(tipo) && !/Fraco|Difícil/.test((ct ? ct.nivel : st && st.nivel) || '');
+  const jaSabe = !it.done && n >= 20 && a / n >= 0.8 && !nErr && ['Teoria', 'Treinamento'].includes(tipo) && !/Fraco|Difícil/.test((ct ? ct.nivel : st && st.nivel) || '');
   const pr = top ? C.P[top.id] : foco, why = jaSabe ? `está no plano, mas você já vai bem aqui (${Math.round(a / n * 100)}% em ${n} questões). Dá para trocar em "Montar meu dia"` : n >= 5 && a / n < 0.7 ? `seu acerto neste assunto é ${Math.round(a / n * 100)}%` : nErr && (top || ct) ? `você tem ${nErr} erro(s) pendente(s) neste assunto` : pr && ex === DEFAULT_EXAM && !whole ? pr.reason : '';
   const origem = it.kind === 'plan' ? `Cronograma, dia ${it.dayNum}` : tk.aiReason ? 'Sugestão da IA' : /^prio_/.test(it.id) ? 'Sugestão por prioridade' : it.isReview ? 'Suas revisões' : 'Você adicionou';
   const feito = Math.round(C.act[it.id] || 0), run = timer.activityId === it.id && (timer.running || timer.elapsedSec > 0);
@@ -7539,7 +7543,7 @@ function logBankAnswer(q, ok, ex) {
   let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.tid || '') === tid && (x.mat || '') === mt && inExam(x, exam) && entryTs(x) >= since);
   if (!e) { e = { id: 'qb_' + Date.now() + (tid ? '_' + tid : mt ? '_' + hashStr(edKey(mt)) : ''), d, ts: Date.now(), subj: q.subj, ...(mt ? { mat: mt } : {}), tid, cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
-  if (!tid && q.tid) { const tt = e.tt || (e.tt = {}), v = tt[q.tid] || [0, 0]; tt[q.tid] = [v[0] + 1, v[1] + (ok ? 1 : 0)]; } // por assunto, só para ver a evolução recente
+  const t = tid || q.tid; if (t) { const tt = e.tt || (e.tt = {}), v = tt[t] || [0, 0, 0]; tt[t] = [v[0] + 1, v[1] + (ok ? 1 : 0), (v[2] || 0) + (q.real === true ? 1 : 0)]; } // por assunto (feitas, certas, reais): evolução recente e questões do dia
 }
 /* Recupera as questões do banco respondidas em 09/12/2026 num aparelho com versão antiga (que não registrava o dia). Fora da nota. */
 function migrateBankLog() {
@@ -8174,89 +8178,6 @@ function renderHomeLiveNumbers(isC) {
   return qs;
 }
 
-function openRealQuestionsForSuggestion(subj, tid) {
-  solverFilter.workoutIds = null;
-  solverFilter.notebookId = null;
-  solverFilter.onlyWrong = false;
-  solverFilter.onlyReview = false;
-  solverFilter.onlyReal = true;
-  solverFilter.showSolved = false;
-  solverFilter.subj = subj || '';
-  solverFilter.tid = tid || '';
-  solverIdx = 0;
-  solverCut = {};
-  solverAnswered = null;
-  goView('questoes');
-  setQSubtab('resolver');
-}
-function getEndOfDayRealQuestionSuggestions(todayItems) {
-  const today = getTodayISO();
-  const allErr = getViewErrors();
-  const topicStats = typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [];
-  const candidates = new Map();
-
-  const addCand = (subj, topic, tid, weight) => {
-    const s = String(subj || '').trim();
-    const tp = String(topic || '').replace(/\s*\((?:Gran Questões|Tec Concursos|Extensão|Revisão IA)\)$/i, '').trim();
-    if (!s || !tp) return;
-    const key = tid ? `tid:${tid}` : `nm:${normTxt(s)}|${normTxt(tp)}`;
-    const prev = candidates.get(key) || { subj: s, topic: tp, tid: tid || '', weight: 0 };
-    prev.weight += weight;
-    if (!prev.tid && tid) prev.tid = tid;
-    candidates.set(key, prev);
-  };
-
-  if (typeof getAllSessions === 'function') {
-    getAllSessions().filter(s => s && s.date === today && inView(s)).forEach(s => {
-      addCand(s.subj, s.topic || s.subj, s.tid || '', 3);
-    });
-  }
-  (todayItems || []).filter(it => it && it.done).forEach(it => {
-    addCand(it.subj, it.topic, it.tid || '', 3);
-  });
-  if (typeof getTopics === 'function') {
-    getTopics().filter(t => t && t.studied && t.lastStudy === today && inView(t)).forEach(t => {
-      addCand(t.subj, t.name, t.id, 2);
-    });
-  }
-  if (typeof getAllReviews === 'function') {
-    getViewReviews().filter(r => r && (r.status === 'today' || r.status === 'overdue')).forEach(r => {
-      addCand(r.subj, r.topic, r.tid || '', r.status === 'overdue' ? 4 : 3);
-    });
-  }
-
-  const out = [];
-  candidates.forEach(c => {
-    const nt = normTxt(c.topic);
-    const ts = topicStats.find(t => (c.tid && t.id === c.tid) || (t.subj === c.subj && (normTxt(t.name) === nt || (t.nameBase && normTxt(t.nameBase) === nt))));
-    const pendErr = allErr.filter(e => isErrPend(e) && e.subj === c.subj && ((c.tid && e.tid === c.tid) || (e.topic && normTxt(e.topic) === nt))).length;
-    const lowPerfBoost = ts && ts.qTotal >= 3 && ts.qPct < 70 ? Math.round((75 - ts.qPct) / 10) : 0;
-    const weakBoost = ts && (ts.nivel === 'Fraco' || ts.nivel === 'Médio') ? (ts.nivel === 'Fraco' ? 4 : 2) : 0;
-    out.push({
-      subj: c.subj,
-      topic: c.topic,
-      tid: c.tid,
-      score: c.weight + (pendErr * 3) + lowPerfBoost + weakBoost
-    });
-  });
-
-  return out.sort((a, b) => b.score - a.score).slice(0, 4);
-}
-function renderEndOfDayRealBox(todayItems) {
-  const list = getEndOfDayRealQuestionSuggestions(todayItems);
-  if (!list.length) return '';
-  return `<div style="margin-top:11px;padding-top:10px;border-top:1px dashed var(--border);">
-    <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">
-      🎯 Questões reais recomendadas para fechar o dia
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      ${list.map((it, idx) => `<button type="button" class="sim-chip" style="font-size:11.5px;padding:4px 10px;" onclick="openRealQuestionsForSuggestion('${escHtml(it.subj)}','${escHtml(it.tid)}')" title="Abrir questões reais de ${escHtml(it.topic)}">
-        <span style="color:var(--primary);font-weight:800;">${idx + 1}º</span> · <strong>${escHtml(it.subj)}</strong> · ${escHtml(it.topic)} →
-      </button>`).join('')}
-    </div>
-  </div>`;
-}
-
 function renderHome() {
   try { ensureActivePlanDayDated(); } catch (e) { console.warn('plano: data do dia', e); }
   try { runErrorHousekeeping(); } catch (e) { console.warn('erros: arrumação', e); }
@@ -8328,58 +8249,6 @@ function renderHome() {
     }
   }
 
-  // Card Próxima atividade recomendada (largura inteira na Linha 2)
-  const nextCard = document.getElementById('hojeNextActivityCard');
-  if (nextCard) {
-    const nextItem = todayItems.find(it => !it.done && timer.activityId === it.id && timer.elapsedSec > 0) || todayItems.find(it => !it.done) || null;
-    if (nextItem) {
-      const nd = describeActivity(nextItem, actCtx);
-      const isPrioNext = prios.includes(nextItem.id);
-      const safeNextTopic = String(nextItem.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
-      const safeNextId = String(nextItem.id || '').replace(/'/g, '');
-      const nextBadges = [`<span class="badge primary">${escHtml(nextItem.subj)}</span>${examTag(nextItem)}`];
-      if (isPrioNext) nextBadges.push('<span class="badge warn">★ Prioridade</span>');
-      if (nextItem.overdue) nextBadges.push(`<span class="badge danger">Atrasado · ${nextItem.dayLbl || 'Dia ' + nextItem.dayNum}</span>`);
-      else if (nextItem.kind === 'plan') nextBadges.push(`<span class="badge neutral">Dia ${nextItem.dayNum} do plano</span>`);
-      else if (nextItem.isReview) nextBadges.push('<span class="badge primary">Revisão</span>');
-      nextBadges.push(`<span class="badge neutral">${nd.tipo}</span><span class="badge neutral tabular">${nextItem.min} min</span>`);
-      if (nd.status === 'Em andamento') nextBadges.push('<span class="badge primary">Em andamento</span>');
-      nextCard.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-          <div style="flex:1;min-width:220px;">
-            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--primary);display:flex;align-items:center;gap:6px;margin-bottom:6px;">
-              <i data-lucide="compass" style="width:14px;height:14px;"></i>
-              <span>Próxima atividade recomendada</span>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">${nextBadges.join('')}</div>
-            <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nd.nome)}</div>
-            <div id="nextInstr" style="font-size:14px;line-height:1.5;margin-top:4px;">${escHtml(nd.instr)}</div>
-            <div class="act-crit"><strong>Terminei quando:</strong> ${escHtml(nd.crit)}</div>
-            <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Por que esta: ${escHtml(nd.why || TODAY_WHY[nextItem.group] || '')}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button class="btn btn-primary" id="btnStartNextActivity" onclick="startActivityTimer('${escHtml(nextItem.subj)}','${safeNextTopic}',${nextItem.min},'${safeNextId}')"><i data-lucide="play" style="width:15px;height:15px;"></i>Começar estudo</button>
-            <button class="btn btn-outline" onclick="openEditActText('${safeNextId}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i>Editar texto</button>
-            <button class="btn btn-outline" id="btnReplanDay" onclick="goView('plano')"><i data-lucide="calendar-cog" style="width:15px;height:15px;"></i>Ver plano</button>
-          </div>
-        </div>${renderEndOfDayRealBox(todayItems)}`;
-    } else {
-      nextCard.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-          <div>
-            <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--success);margin-bottom:4px;">Próxima atividade recomendada</div>
-            <div style="font-size:15.5px;font-weight:700;">${todayItems.length ? 'Todas as atividades de hoje foram concluídas!' : lateItems.length ? 'Nada novo para hoje. Decida o que fazer com as atrasadas em Pendências.' : 'Nenhuma atividade marcada para hoje'}</div>
-            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">${planDays.length ? 'Adicione um novo estudo ou revise o plano dos próximos dias.' : `${escHtml(examName(ex))} ainda não tem cronograma. Adicione as atividades nos dias que quiser.`}</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" onclick="openAdaptivePlan(1)">Montar meu dia</button>
-            <button class="btn btn-outline btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button>
-            <button class="btn btn-outline btn-sm" onclick="goView('plano')">Ver plano</button>
-          </div>
-        </div>${renderEndOfDayRealBox(todayItems)}`;
-    }
-  }
-
   // Matéria → Assunto → o que fazer. As prioridades puxam a matéria delas para cima; as concluídas ficam no fim.
   const advDay = todayItems.some(it => it.kind === 'plan' && !it.done) ? null : nextPlanDayToAdvance(ex);
   const advBtn = advDay ? `<div style="padding:10px 0 2px;"><button class="btn btn-soft btn-sm" onclick="advanceNextPlanDay()" title="${escHtml(advDay.b1 + ' · ' + advDay.b2)}">Quer continuar? Adiantar o Dia ${advDay.dayNum} para hoje</button></div>` : '';
@@ -8413,6 +8282,7 @@ function renderHome() {
   const dn = todayItems.filter(t => t.done).length;
   document.getElementById('hojeCheckBar').style.width = (todayItems.length ? Math.round(dn / todayItems.length * 100) : 0) + '%';
   document.getElementById('hojeCheckTxt').textContent = `${dn} de ${todayItems.length} atividades · ${fmtHM(todayItems.reduce((s, i) => s + (Number(i.min) || 0), 0))} planejados · ${fmtHM(todayMin)} estudados`;
+  renderQDay();
 
   // Card Pendências (Revisões pendentes + Caderno de erros com números destacados por matéria, sem barras)
   const pendRevs = getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today');
@@ -10314,9 +10184,9 @@ function adaptTopic(x) {
   const vaiBem = x.n >= 20 && p >= 0.7 && (rp != null ? rp >= 0.8 : p >= 0.8), marcou = x.nivel === 'Domino' && (x.n < 10 || p >= 0.7);
   if (limpo && !/Fraco|Difícil/.test(x.nivel || '') && (vaiBem || marcou)) {
     const bem = x.n ? `${pc(p)} em ${x.n} questões` : 'você marcou como Dominado';
-    return x.idle != null && x.idle >= 21 ? { tipo: 'Questões reais', min: 20, score: 30 + (x.left != null && x.left <= 30 ? 10 : 0), manter: true, why: `você já aprendeu (${bem}), mas está parado há ${x.idle} dias: só para manter` } : { learned: true, why: bem };
+    return x.idle == null || x.idle >= 10 ? { tipo: 'Questões reais', min: 20, score: 40 + (x.left != null && x.left <= 30 ? 10 : 0), manter: true, why: `você já sabe (${bem})${x.idle == null ? '' : `, mas está há ${x.idle} dias sem ver`}: poucas questões para não esquecer` } : { learned: true, why: bem };
   }
-  if (vaiBem && !x.pend && !/Fraco|Difícil/.test(x.nivel || '')) return { tipo: 'Revisão', min: 20, score: x.base - 10 - (x.idle === 0 ? 25 : 0), why: `você já vai bem (${pc(p)} em ${x.n} questões), só falta a revisão marcada` };
+  if (vaiBem && !x.pend && !/Fraco|Difícil/.test(x.nivel || '')) return { tipo: 'Revisão', min: 20, manter: true, score: x.base - 10 - (x.idle === 0 ? 25 : 0), why: `você já vai bem (${pc(p)} em ${x.n} questões), só falta a revisão marcada` };
   const novo = !x.studied && !x.n, cedo = x.left == null || x.left > 14;
   const tipo = /dissertativa|discursiva|treino de redacao/.test(x.nome || '') ? 'Discursiva' : x.pend >= 3 || (x.pend && x.recorr) ? 'Caderno de erros' : x.revs ? 'Revisão' : novo ? 'Teoria' : x.n >= 10 && p < 0.6 ? 'Revisão' : 'Questões reais';
   let score = x.base + Math.min(12, x.pend * 2) + Math.min(9, x.recorr * 3) + Math.min(6, x.real * 2) + (x.revs ? 8 : 0);
@@ -10349,6 +10219,27 @@ function adaptFill(cands, days) {
   });
   return out;
 }
+/* Divide as questões do dia. L: [{ key, g (matéria), w (peso da matéria), score, sabe, idleQ (dias sem questões; null = sem registro), qn (já feitas) }]
+   As matérias recebem vagas pelo peso na prova. Dentro de cada uma, alterna: 1 assunto que mais precisa, 1 que está há mais tempo sem questões, mesmo que já saiba */
+function splitQuestions(L, total, por) {
+  total = Math.max(0, Math.round(total || 0)); if (!total || !L.length) return [];
+  const G = {}, dias = c => c.idleQ == null ? 60 : c.idleQ, pick = [], k = (a, b) => String(a.key).localeCompare(String(b.key));
+  L.forEach(c => { const g = G[c.g] || (G[c.g] = { w: c.w || 1, n: 0, all: [] }); g.all.push(c); });
+  const need = c => (c.score || 0) + Math.min(20, dias(c) * 2) - (dias(c) < 2 ? 25 : 0) - (c.sabe ? 60 : 0);
+  Object.values(G).forEach(g => { g.need = g.all.slice().sort((a, b) => need(b) - need(a) || k(a, b)); g.rod = g.all.slice().sort((a, b) => dias(b) - dias(a) || (a.qn || 0) - (b.qn || 0) || k(a, b)); });
+  const vagas = Math.min(L.length, total, 20, Math.max(1, Math.round(total / (por || 5)))), used = new Set();
+  while (pick.length < vagas) {
+    const g = Object.values(G).filter(x => x.n < x.all.length).sort((a, b) => b.w / (2 * b.n + 1) - a.w / (2 * a.n + 1))[0], rod = g.n % 2 === 1;
+    const c = (rod ? g.rod : g.need).find(x => !used.has(x.key)); used.add(c.key); g.n++; pick.push(Object.assign({}, c, { rod }));
+  }
+  // Sempre cabe pelo menos 1 assunto que a pessoa já sabe, para não esquecer
+  if (vagas >= 4 && !pick.some(c => c.sabe)) {
+    const c = L.filter(x => x.sabe && dias(x) >= 3).sort((a, b) => dias(b) - dias(a) || k(a, b))[0], i = c ? pick.map(p => p.rod && p.g === c.g).lastIndexOf(true) : -1, j = i >= 0 ? i : c ? pick.map(p => p.rod).lastIndexOf(true) : -1;
+    if (j >= 0) pick[j] = Object.assign({}, c, { rod: true });
+  }
+  const base = Math.floor(total / vagas); let sobra = total - base * vagas; pick.forEach(c => { c.n = base + (sobra-- > 0 ? 1 : 0); });
+  const ord = Object.keys(G); return pick.sort((a, b) => ord.indexOf(a.g) - ord.indexOf(b.g));
+}
 /* Assuntos iguais em dois concursos são uma sugestão só */
 function adaptKey(tid) { const x = /^a_/.test(tid || '') ? topicLinks()[tid] : null; return !x ? tid : x.link.s === 'total' && x.link.to.length === 1 ? x.link.to[0] : [tid, ...x.twins].sort()[0]; }
 /* Todos os assuntos dos concursos na tela, já com a recomendação */
@@ -10357,9 +10248,10 @@ function adaptCandidates() {
   getAllQuestions().forEach(q => { qm[q.id] = q; });
   const revs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today');
   const last = {}, bump = (t, d) => { d = String(d || '').slice(0, 10); if (t && /^\d{4}-/.test(d) && d <= today && !(last[t] > d)) last[t] = d; };
+  const lastQ = {}, bumpQ = (t, d) => { if (t && d && d <= today && !(lastQ[t] > d)) lastQ[t] = d; };
   const Q = {}, addQ = (t, ts, n, a) => { if (t && n > 0) (Q[t] = Q[t] || []).push([ts, n, a]); };
   (state.customSessions || []).forEach(s => bump(s.tid, s.date));
-  (state.qLog || []).forEach(e => { bump(e.tid, e.d); if (e.tid && (e.real || e.src === 'sessao')) addQ(e.tid, entryTs(e), e.n, e.a); Object.entries(e.tt || {}).forEach(([t, v]) => { bump(t, e.d); if (e.real) addQ(t, entryTs(e), v[0], v[1]); }); });
+  (state.qLog || []).forEach(e => { bump(e.tid, e.d); if (e.tid && (e.real || e.src === 'sessao')) addQ(e.tid, entryTs(e), e.n, e.a); if (e.n > 0) bumpQ(e.tid, e.d); Object.entries(e.tt || {}).forEach(([t, v]) => { bump(t, e.d); bumpQ(t, e.d); if (e.real && !e.tid) addQ(t, entryTs(e), v[0], v[1]); }); });
   const names = {}; errs.concat(revs).forEach(r => { if (!r.tid) (names[normTxt(r.topic)] = names[normTxt(r.topic)] || []).push(r); });
   exs.forEach(ex => {
     const T = examMats(ex) ? examTopicList(ex) : ex === DEFAULT_EXAM ? stats.filter(t => inExam(t, ex)) : [], P = {}; if (!T.length) return;
@@ -10370,11 +10262,12 @@ function adaptCandidates() {
       const same = aiSameTids(t.id), nk = normTxt(t.name), mine = r => r.tid ? same.has(r.tid) : false, semTid = (names[nk] || []).filter(r => inExam(r, ex));
       const E = errs.filter(mine).concat(semTid.filter(r => !r.due)), R = revs.filter(mine).concat(semTid.filter(r => r.due));
       let rn = 0, ra = 0; [...same].flatMap(i => Q[i] || []).sort((a, b) => b[0] - a[0]).forEach(q => { if (rn < 20) { rn += q[1]; ra += q[2]; } });
-      const lst = [...same].map(i => last[i]).concat(t.lastStudy || '').filter(Boolean).sort().pop();
+      const lst = [...same].map(i => last[i]).concat(t.lastStudy || '').filter(Boolean).sort().pop(), lq = [...same].map(i => lastQ[i]).filter(Boolean).sort().pop();
       const r = adaptTopic({ base: P[t.id] || 0, n: Number(t.qF) || 0, a: Number(t.qA) || 0, rn, ra, pend: E.length, recorr: E.filter(e => getErrorAttempts(e) >= 2).length, real: E.filter(e => (qm[e.qid] || {}).real === true).length, revs: R.length,
         studied: !!t.studied, nivel: t.nivel, peso: t.mat ? (maxQ ? (t.matQ || 0) / maxQ : 0.7) : (topicMapaStars(t) || 2) / 3, left, idle: lst ? Math.max(0, Math.round((new Date(today + 'T12:00:00') - new Date(lst + 'T12:00:00')) / 86400000)) : null, nome: nk });
       const key = adaptKey(t.id), perto = left == null ? 0 : left <= 30 ? 20 : left <= 60 ? 10 : 0;
-      const c = Object.assign(r, { key, ord, tid: t.id, exam: ex, subj: t.mat || t.subj, fam: t.subj, mat: t.mat || '', topic: topicShort(t), left, last: left == null ? '' : addDaysISO(today, Math.max(0, left - 1)), score: (r.score || 0) + (exs.length > 1 ? perto : 0) });
+      const c = Object.assign(r, { key, ord, qn: Number(t.qF) || 0, novo: !t.studied && !(Number(t.qF) > 0), idleQ: lq ? Math.max(0, Math.round((new Date(today + 'T12:00:00') - new Date(lq + 'T12:00:00')) / 86400000)) : null,
+        w: (t.mat ? t.matQ || 1 : NOTA_DEFAULT.w[notaGroup(t.subj)] || 10) * (left != null && left <= 30 ? 2 : 1), disc: /dissertativa|discursiva|treino de redacao/.test(nk), tid: t.id, exam: ex, subj: t.mat || t.subj, fam: t.subj, mat: t.mat || '', topic: topicShort(t), left, last: left == null ? '' : addDaysISO(today, Math.max(0, left - 1)), score: (r.score || 0) + (exs.length > 1 ? perto : 0) });
       const o = out[key]; if (!o || (o.learned && !c.learned) || (!!o.learned === !!c.learned && c.score > o.score)) out[key] = c;
     });
   });
@@ -10403,7 +10296,7 @@ function buildAdaptivePlan(dias, min, troca) {
   const abertos = cands.filter(c => !c.learned && !busy.has(c.key)), list = adaptFill(abertos, days);
   // Dia cheio: mostra o que mais ajudaria, desmarcado, para a pessoa decidir
   if (!list.length && days.every(d => d.free < 20)) list.push(...abertos.sort((a, b) => b.score - a.score).slice(0, 3).map(c => Object.assign({}, c, { date: today, extra: true })));
-  const tirar = planned.filter(x => !x.it.done && !sai.has(x.it.id) && x.key && byKey[x.key] && byKey[x.key].learned && ['Teoria', 'Questões reais', 'Treinamento', 'Revisão'].includes(x.d.tipo) && x.d.status !== 'Em andamento').map(x => Object.assign(x, { why: byKey[x.key].why }));
+  const tirar = planned.filter(x => !x.it.done && !sai.has(x.it.id) && x.key && byKey[x.key] && byKey[x.key].learned && ['Teoria', 'Treinamento'].includes(x.d.tipo) && x.d.status !== 'Em andamento').map(x => Object.assign(x, { why: byKey[x.key].why }));
   return { dias, troca: !!troca, hojeMin, days, list, tirar, antigas, learned: cands.filter(c => c.learned), total: cands.length, livre, goal, left: cands.map(c => c.left).filter(v => v != null).sort((a, b) => a - b)[0] };
 }
 function openAdaptivePlan(dias, min, troca) {
@@ -10421,10 +10314,97 @@ function openAdaptivePlan(dias, min, troca) {
     ${A.antigas.length ? `<label class="xm-lab" style="font-size:13px;margin-bottom:8px;"><input type="checkbox" ${A.troca ? 'checked' : ''} onchange="${re(A.dias, 'null', 'this.checked')}" /> Trocar ${A.antigas.length === 1 ? 'a sugestão anterior que ainda não fiz' : `as ${A.antigas.length} sugestões anteriores que ainda não fiz`}</label>` : ''}
     <div style="max-height:50vh;overflow:auto;">${!rows || A.list[0].extra ? `<div style="font-size:14px;line-height:1.6;padding:12px 0;">${vazio}</div>` : ''}${rows}
       ${A.tirar.length ? `<div class="act-subj">Você já aprendeu, mas está no plano</div>${A.tirar.map((x, i) => `<label class="ad-row"><input type="checkbox" data-tira="${i}" onchange="adSum()" /><span><strong>Tirar: ${escHtml(x.it.topic)}</strong><span class="ad-meta">${escHtml(x.it.subj)} · ${x.date === today ? 'hoje' : fmtDateBR(x.date).slice(0, 5)} · ${x.it.min} min</span><span class="ad-why">${escHtml(x.why)}, sem erro nem revisão pendente</span></span></label>`).join('')}` : ''}
-      ${A.learned.length ? `<details style="margin-top:12px;font-size:13px;"><summary style="cursor:pointer;font-weight:700;">Já aprendidos, não vou repetir (${A.learned.length})</summary>${A.learned.map(c => `<div style="padding:6px 0;line-height:1.5;">${escHtml(c.topic)} · ${escHtml(c.why)}</div>`).join('')}</details>` : ''}</div>
+      ${A.learned.length ? `<details style="margin-top:12px;font-size:13px;"><summary style="cursor:pointer;font-weight:700;">Você já sabe (${A.learned.length})</summary><div style="padding:6px 0;line-height:1.5;">Não ocupam o plano agora, mas voltam com poucas questões depois de 10 dias parados. Também entram no rodízio das questões do dia.</div>${A.learned.map(c => `<div style="padding:6px 0;line-height:1.5;">${escHtml(c.topic)} · ${escHtml(c.why)}</div>`).join('')}</details>` : ''}</div>
     <div id="adSum" style="font-size:13px;font-weight:600;margin:12px 0;"></div>
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal()">Não mudar nada</button><button class="btn btn-primary" id="adOk" onclick="applyAdaptivePlan()">Confirmar</button></div>`);
   adSum();
+}
+/* ==================== QUESTÕES DE HOJE ====================
+   O site sugere quantas questões reais fazer de cada assunto e a pessoa muda como quiser. O que foi feito aqui, no Tec ou no Gran conta sozinho. */
+let _qd = null;
+function qdNome(s) { s = String(s || ''); return s.length > 64 ? s.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '…' : s; }
+function qDayRows() {
+  const pre = getTodayISO() + '|', by = {};
+  Object.entries(state.qDayOverrides || {}).forEach(([id, r]) => { if (id.startsWith(pre) && r && r.n > 0 && inView(r) && !(by[r.key] && by[r.key].n >= r.n)) by[r.key] = Object.assign({ id }, r); });
+  return Object.values(by).sort((a, b) => (a.o || 0) - (b.o || 0));
+}
+/* Questões reais feitas hoje num assunto */
+function qDayDone(r) {
+  const same = aiSameTids(r.tid), d = getTodayISO(), is = t => !!t && (same.has(t) || adaptKey(t) === r.key); let n = 0;
+  (state.qLog || []).forEach(e => { if (e.d !== d) return; if (e.src === 'banco') Object.entries(e.tt || {}).forEach(([t, v]) => { if (is(t)) n += v[2] || 0; }); else if (e.real && is(e.tid)) n += Number(e.n) || 0; });
+  return n;
+}
+/* Questões reais ainda não feitas do assunto que estão no banco */
+function qDayPool(r) {
+  const same = aiSameTids(r.tid), ed = /^a_/.test(r.tid) ? new Set(edTopicQids(r.tid)) : new Set(), solved = state.solvedQIds || {};
+  return getPracticeQuestions().filter(q => q.real === true && !solved[q.id] && (ed.has(q.id) || same.has(q.tid)));
+}
+function renderQDay() {
+  const el = document.getElementById('hojeQDay'); if (!el) return;
+  const rows = qDayRows(), btn = (t, c) => `<button class="btn ${c} btn-sm" onclick="openQDay()">${t}</button>`;
+  if (!rows.length) { el.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div style="font-size:14px;line-height:1.5;"><strong>Questões de hoje</strong><br>Divida suas questões reais por assunto.</div>${btn('Dividir questões', 'btn-soft')}</div>`; return; }
+  const L = rows.map(r => ({ r, f: qDayDone(r), pool: qDayPool(r).length })), tot = rows.reduce((s, r) => s + r.n, 0), feitas = L.reduce((s, x) => s + (x.r.ok ? x.r.n : Math.min(x.f, x.r.n)), 0);
+  el.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><strong style="font-size:15px;">Questões de hoje <span class="tabular">(${feitas} de ${tot})</span></strong>${btn('Mudar', 'btn-outline')}</div>` + L.map(({ r, f, pool }) => {
+    const ok = r.ok || f >= r.n, onde = ok ? '' : pool ? ` · ${pool} no banco` : ' · sem questão nova no banco, faça no Tec ou no Gran';
+    return `<div class="qd-row"><button class="task-check ${ok ? 'done' : ''}" aria-label="${ok ? 'Reabrir' : 'Marcar como feito'}" onclick="toggleQDay('${jsq(r.id)}')">${ok ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
+      <div><div class="task-title ${ok ? 'done' : ''}" title="${escHtml(r.topic)}">${escHtml(qdNome(r.topic))}</div><div style="font-size:13px;">${escHtml(r.mat || r.subj)}${examTag(r)} · <strong class="tabular">${!ok ? `${f} de ${r.n}` : f >= r.n ? `${f} ${f === 1 ? 'feita' : 'feitas'}` : `${r.n} marcadas como feitas`}</strong>${onde}</div></div>
+      ${!ok && pool ? `<button class="btn btn-primary btn-sm" onclick="startQDay('${jsq(r.id)}')">Fazer</button>` : ''}</div>`; }).join('');
+}
+function toggleQDay(id) {
+  const r = (state.qDayOverrides || {})[id]; if (!r) return;
+  if (!r.ok && qDayDone(r) >= r.n) { showToast('Já está completo pelas questões que você fez.'); return; }
+  r.ok = !r.ok; refreshPlanViews();
+}
+function startQDay(id) {
+  const r = (state.qDayOverrides || {})[id]; if (!r) return;
+  const pool = qDayPool(r).sort((a, b) => questionAddedTs(b) - questionAddedTs(a)).slice(0, Math.max(1, r.n - qDayDone(r))); if (!pool.length) { showToast('Não há questão real nova deste assunto no banco.'); return; }
+  solverPinId = null; solverIdx = 0; solverCut = {}; solverAnswered = null;
+  solverFilter = { subj: '', tid: '', topicLabel: '', lv: '', onlyWrong: false, onlyStudied: false, onlyReview: false, onlyReal: false, showSolved: false, notebookId: null, workoutIds: pool.map(q => q.id), workoutLabel: `Questões de hoje · ${r.topic} (${pool.length}q)` };
+  goView('questoes'); setQSubtab('resolver');
+}
+function qDaySuggest(total) {
+  const ok = _qd.cands.filter(c => !c.disc), L = ok.filter(c => !c.novo);
+  return splitQuestions((L.length ? L : ok).map(c => Object.assign({}, c, { g: c.exam + '|' + (c.mat || notaGroup(c.fam)), sabe: !!(c.learned || c.manter) })), total).map(c => Object.assign(c, { why: qDayWhy(c) }));
+}
+function qDayWhy(c) {
+  const d = c.idleQ != null && c.idleQ >= 3 ? `há ${c.idleQ} dias sem questões` : '';
+  if (c.learned || c.manter) return `você já sabe${d ? `, mas está ${d}` : ''}: para não esquecer`;
+  return c.rod && c.qn ? d || (c.qn < 10 ? `só ${c.qn} ${c.qn === 1 ? 'questão feita' : 'questões feitas'} até hoje` : 'faz tempo que não tem questões registradas') : c.qn ? c.why : c.novo ? 'você ainda não estudou' : 'você estudou, mas ainda não fez questões';
+}
+function openQDay() {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const cands = adaptCandidates(); if (!cands.length) { openAdaptivePlan(1); return; }
+  const saved = qDayRows(), dias = {}; Object.entries(state.qDayOverrides || {}).forEach(([id, r]) => { if (r && r.n > 0 && inView(r)) dias[id.slice(0, 10)] = (dias[id.slice(0, 10)] || 0) + r.n; });
+  const ult = Object.keys(dias).sort().pop();
+  _qd = { cands, total: ult ? dias[ult] : 30, rows: [] };
+  _qd.rows = saved.length ? saved.map(r => { const c = cands.find(x => x.key === r.key); return Object.assign({}, c || {}, r); }) : qDaySuggest(_qd.total);
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Questões de hoje</h3>
+    <p style="font-size:13px;line-height:1.5;margin:0 0 12px;">Eu sugiro, você muda como quiser. A divisão segue o peso na prova e mistura o que precisa melhorar com o que está há mais tempo sem questões, até o que você já sabe.</p>
+    <div class="xm-row" style="margin-bottom:8px;"><label class="xm-lab" style="font-size:13px;">Total <input class="input" type="number" inputmode="numeric" id="qdTot" min="1" max="200" value="${_qd.total}" style="width:76px;" /></label><button class="btn btn-soft btn-sm" onclick="qDayRedo()">Sugerir divisão</button><button class="btn btn-outline btn-sm" onclick="_qd.rows=[];qDayDraw()">Limpar</button></div>
+    <div id="qdList" style="max-height:42vh;overflow:auto;padding-right:6px;"></div>
+    <div class="xm-row" style="margin-top:10px;"><select class="select-box" id="qdAdd" aria-label="Assunto para adicionar" style="flex:1;min-width:0;"></select><button class="btn btn-outline btn-sm" onclick="qDayAdd()">+ Adicionar</button></div>
+    <div id="qdSum" style="font-size:13px;font-weight:600;line-height:1.5;margin:12px 0;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveQDay()">Salvar divisão</button></div>`);
+  qDayDraw();
+}
+function qDayRedo() { const n = Math.min(200, Math.max(1, Math.round(Number(document.getElementById('qdTot').value) || 0))); _qd.total = n; document.getElementById('qdTot').value = n; _qd.rows = qDaySuggest(n); qDayDraw(); }
+function qDayDraw() {
+  const has = new Set(_qd.rows.map(r => r.key)), by = {};
+  document.getElementById('qdList').innerHTML = _qd.rows.map((r, i) => `<div class="qd-row qd-edit"><div><strong title="${escHtml(r.topic)}">${escHtml(qdNome(r.topic))}</strong><span class="ad-meta">${escHtml(r.mat || r.subj)}${examTag(r)}</span>${r.why ? `<span class="ad-why">Por quê: ${escHtml(r.why)}</span>` : ''}</div>
+    <div class="qd-num"><button class="icon-btn" aria-label="Menos" onclick="qDaySet(${i},_qd.rows[${i}].n-1)">−</button><input class="input" type="number" inputmode="numeric" min="0" max="100" aria-label="Quantidade" id="qdN${i}" value="${r.n}" onchange="qDaySet(${i},this.value)" /><button class="icon-btn" aria-label="Mais" onclick="qDaySet(${i},_qd.rows[${i}].n+1)">+</button><button class="icon-btn" aria-label="Tirar assunto" title="Tirar assunto" onclick="_qd.rows.splice(${i},1);qDayDraw()">×</button></div></div>`).join('') || '<div style="font-size:14px;padding:12px 0;">Nenhum assunto. Adicione abaixo ou clique em Sugerir divisão.</div>';
+  _qd.cands.filter(c => !has.has(c.key) && !c.disc).sort((a, b) => a.topic.localeCompare(b.topic)).forEach(c => { const g = (viewAll() ? examName(c.exam) + ' · ' : '') + (c.mat || c.fam); (by[g] = by[g] || []).push(c); });
+  document.getElementById('qdAdd').innerHTML = '<option value="">Escolher assunto…</option>' + Object.keys(by).sort().map(g => `<optgroup label="${escHtml(g)}">${by[g].map(c => `<option value="${escHtml(c.key)}">${escHtml(c.topic)}</option>`).join('')}</optgroup>`).join('');
+  qDaySum();
+}
+function qDaySum() { const m = {}; let t = 0; _qd.rows.forEach(r => { t += r.n; const g = r.mat || r.subj; m[g] = (m[g] || 0) + r.n; }); document.getElementById('qdSum').textContent = `${t} ${t === 1 ? 'questão' : 'questões'}${t ? ': ' + Object.entries(m).map(([g, n]) => `${g} ${n}`).join(' · ') : ''}`; }
+function qDaySet(i, v) { const r = _qd.rows[i]; if (!r) return; r.n = Math.min(100, Math.max(0, Math.round(Number(v) || 0))); document.getElementById('qdN' + i).value = r.n; qDaySum(); }
+function qDayAdd() { const c = _qd.cands.find(x => x.key === document.getElementById('qdAdd').value); if (!c) { showToast('Escolha um assunto na lista.'); return; } _qd.rows.push(Object.assign({}, c, { n: 5, why: 'você escolheu' })); qDayDraw(); const l = document.getElementById('qdList'); l.scrollTop = l.scrollHeight; }
+function saveQDay() {
+  if (!_qd || !cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const M = state.qDayOverrides || (state.qDayOverrides = {}), d = getTodayISO(), lim = addDaysISO(d, -30), keep = new Set();
+  _qd.rows.filter(r => r.n > 0).forEach((r, o) => { const id = `${d}|${r.exam}|${r.key}`, old = M[id]; keep.add(id); M[id] = { exam: r.exam, key: r.key, tid: r.tid, topic: r.topic, subj: r.fam || r.subj, mat: r.mat || '', n: r.n, o, why: r.why || '', ok: !!(old && old.ok && old.n >= r.n) }; });
+  Object.keys(M).forEach(id => { if (id.slice(0, 10) < lim) delete M[id]; else if (id.startsWith(d + '|') && !keep.has(id) && inView(M[id])) M[id].n = 0; });
+  _qd = null; closeModal(); refreshPlanViews(); showToast(keep.size ? 'Questões de hoje salvas.' : 'Divisão de hoje vazia.');
 }
 function adPicked() { const g = k => [...document.querySelectorAll(`[data-${k}]`)].filter(e => e.checked).map(e => Number(e.getAttribute('data-' + k))); return { add: g('ad').map(i => _ad.list[i]), out: g('tira').map(i => _ad.tirar[i]) }; }
 function adSum() {
