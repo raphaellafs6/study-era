@@ -1032,7 +1032,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
                   <button class="btn btn-soft btn-sm" onclick="event.stopPropagation();openSessionForm();">+ Registrar / colar</button>
                 </div>
                 <div class="err-stat-row">
-                  <div class="err-stat-box" style="background:var(--surface-2);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;" id="hojeErrTot">266</div><div style="font-size:11.5px;color:var(--text-muted);">registradas</div></div>
+                  <div class="err-stat-box" style="background:var(--surface-2);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;" id="hojeErrTot">0</div><div style="font-size:11.5px;color:var(--text-muted);">em andamento</div></div>
                   <div class="err-stat-box" style="background:var(--danger-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--danger);" id="hojeErrPend">234</div><div style="font-size:11.5px;color:var(--danger);font-weight:500;">pendentes</div></div>
                   <div class="err-stat-box" style="background:var(--success-bg);"><div class="kpi-big tabular" style="font-size:24px;font-weight:800;color:var(--success);" id="hojeErrRev">32</div><div style="font-size:11.5px;color:var(--success);font-weight:500;">superadas</div></div>
                 </div>
@@ -1201,11 +1201,11 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
             <select class="select-box" id="errTopicFilter" onchange="renderErrors()" style="width:auto;max-width:240px;" title="Assunto (só os que têm erros abertos, do que mais tem para o que menos tem)"><option value="">Todos assuntos</option></select>
             <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Causa ainda não identificada</option><option>Não classificado</option></select>
             <select class="select-box" id="errTypeFilter" onchange="renderErrors()" style="width:auto;" title="Tipo de erro"><option value="">Com e sem questão</option><option value="conceito">Só erro de conceito</option><option value="questao">Só com questão para refazer</option></select>
-            <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos</option><option value="open">Fila ativa (não superados)</option><option value="pend">Pendentes</option><option value="trat">Em tratamento</option><option value="cons">Em consolidação</option><option value="rev">Superados</option></select>
+            <select class="select-box" id="errStatusFilter" onchange="renderErrors()" style="width:auto;"><option value="pend" selected>Só pendentes</option><option value="">Todos (com superados)</option><option value="open">Não superados</option><option value="trat">Em tratamento</option><option value="cons">Em consolidação</option><option value="rev">Superados</option></select>
             <select class="select-box" id="errSortOrder" onchange="renderErrors()" style="width:auto;" title="Ordenar por data"><option value="new">Mais novos primeiro</option><option value="old">Mais antigos primeiro</option></select>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="badge primary" id="errCountBadge">266 erros</span>
+            <span class="badge primary" id="errCountBadge">—</span>
             <button class="btn btn-soft" onclick="startFilteredErrorsSession()"><i data-lucide="play-circle" style="width:14px;height:14px;"></i>Refazer erros filtrados</button>
             <button class="btn btn-outline" onclick="startSimFromFilteredErrors()" title="Montar simulado com os erros filtrados"><i data-lucide="file-check-2" style="width:14px;height:14px;"></i>Simulado dos erros</button>
             <button class="btn btn-primary" onclick="openSessionForm()"><i data-lucide="sparkles" style="width:14px;height:14px;"></i>Registrar sessão / colar texto</button>
@@ -1668,6 +1668,9 @@ const CLIENT_ID = 'dev_' + Math.random().toString(36).slice(2, 10) + '_' + Date.
 let _lastAppliedKey = '';
 let _unsubFirestore = null;
 let _isApplyingRemote = false;
+/* Versões da nuvem que este aparelho já leu (e juntou). Só grava por cima de uma versão que está aqui. */
+const _seenRemoteKeys = new Set();
+function remoteDocKey(d) { return `${Number(d.syncRev || 0)}_${Number(d.updatedAt || 0)}_${d.writerId || ''}`; }
 
 function logCloud(msg) {
   const log = document.getElementById('cloudLogBox');
@@ -1815,6 +1818,7 @@ function applyRemoteDoc(docData, fromRealtime, manual, replaceAll) {
 
   // Ignore our own echo from Firestore
   if (!manual && writerId && writerId === CLIENT_ID) return;
+  _seenRemoteKeys.add(key);
   if (!manual && key === _lastAppliedKey) return;
 
   let rem;
@@ -1909,9 +1913,9 @@ function normExtSubj(s) {
   const t = normTxt(String(s || ''));
   if (!t) return null;
   if (/portug|lingua portuguesa/.test(t)) return 'Português';
-  if (/informatica|excel|word|windows|seguranca da informacao/.test(t)) return 'Informática';
+  if (/informatica|excel|word|windows|seguranca da informacao|tecnologia da informacao/.test(t)) return 'Informática';
   if (/matematica|raciocinio logico/.test(t)) return 'Matemática';
-  if (/especif|legisl|conhecimentos|direito|penal|administrativ|constitucional|etica|arquivolog|gestao|afo|orcament|licitac|contrat|lgpd|logistic|almoxarifad|patrimoni|seguranca do trabalho|manutencao|redacao oficial|atendimento|peculat|concuss|corrup|crime/.test(t)) return 'Específicos';
+  if (/especif|legisl|conhecimentos|direito|penal|administrativ|constitucional|etica|arquivolog|gestao|afo|orcament|licitac|contrat|lgpd|logistic|almoxarifad|patrimoni|seguranca do trabalho|manutencao|redacao oficial|atendimento|peculat|concuss|corrup|crime|administracao|materiais|materia(?:l|is) (?:de consumo|permanente)|estoque|reuni(?:ao|oes)|agenda|\beventos?\b|secretariado|engenharia|riscos? ocupac|seguranca e saude|improbidade|protocolo|compras publicas|servico publico/.test(t)) return 'Específicos';
   return null;
 }
 /* Entrada do Gabarita (rapha_inbox): qualquer um pode gravar nela, então só aceitamos o esperado:
@@ -2074,9 +2078,17 @@ function resolveExtQuestionMeta(raw) {
       || normExtSubj(raw.rawHeader)
       || 'A classificar';
   }
-  const topicObj = det.topic && det.topic.subj === subj ? det.topic : null;
-  const tid = topicObj ? topicObj.id : '';
-  const topic = topicObj ? topicObj.name : (String(raw.rawTopic || '').trim().slice(0, 120) || (subj === 'A classificar' ? 'Sem assunto identificado' : subj));
+  let topicObj = det.topic && det.topic.subj === subj ? det.topic : null;
+  let tid = topicObj ? topicObj.id : '';
+  let topic = topicObj ? topicObj.name : (String(raw.rawTopic || '').trim().slice(0, 120) || (subj === 'A classificar' ? 'Sem assunto identificado' : subj));
+  // Sua classificação manual vale também para as próximas questões do mesmo assunto; sem ela, tenta pelo edital antes de deixar "A classificar"
+  const cls = (getClassRule(raw.rawSubj, raw.rawTopic) || subj === 'A classificar') ? classifyMeta(raw.rawSubj, raw.rawTopic, raw.rawHeader) : null;
+  if (cls) { subj = cls.subj; tid = cls.tid; if (cls.byRule && cls.topic) topic = cls.topic; }
+  else if (!tid && subj === 'Específicos' && !isGenericTopic(raw.rawTopic)) {
+    // Só pelo nome do assunto ("Reuniões", "Noções de Logística"...): liga ao edital para contar no domínio e nas revisões
+    const mt = getTopicById(matchEditalTid('', raw.rawTopic, '', '', ''));
+    if (mt && mt.subj === subj) tid = mt.id;
+  }
   const cargo = raw.cargoOverride || det.cargo || 'ambos';
   return { subj, topic, tid, cargo };
 }
@@ -2212,6 +2224,21 @@ function importExternalQuestions(itemsMap) {
       if (raw.correct && !raw.doubt) res.correct++;
     }
 
+    // 3a) Mesma questão do Tec/Gran respondida de novo: 1 questão = 1 pendência.
+    //     Acertou agora → o erro antigo sai dos pendentes. Errou de novo → o erro que já existe volta a pendente (não cria outro).
+    const twins = findExtTwinErrors('extq_' + safeId);
+    if (!prev && twins.length) {
+      const twinIsSelf = twins.some(e => e.qid === 'extq_' + safeId);
+      if (!isErrOrDoubt) twins.forEach(e => { if (isErrOpen(e)) setErrorStage(e.id, 'cons'); });
+      else if (!twinIsSelf) {
+        const keep = twins[0];
+        recordErrorAttempt(keep.id); setErrorStage(keep.id, 'pend');
+        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(keep.subj, keep.topic, keep.tid);
+        res.errors++;
+        state.extImported[key] = { at: Date.now(), hasError: true };
+        return;
+      }
+    }
     // 3) Se errou ou marcou dúvida/chute: salva completa no Banco + Caderno de Erros + Revisões
     if (isErrOrDoubt) {
       const qid = 'extq_' + safeId;
@@ -2407,8 +2434,17 @@ function importExternalFromText() {
    Só a conta da Rapha lê e grava (regras do Firestore). Login por e-mail e senha: funciona igual no
    app da tela inicial do iPhone/iPad (não abre janela do Google). Cada aparelho entra uma vez e fica conectado.
    Sem login o site funciona normalmente com os dados do aparelho; só não sincroniza. */
-let fbAuth = null, cloudUser = null, _visHookAdded = false;
+let fbAuth = null, cloudUser = null, _visHookAdded = false, _authKnown = false, _fbTried = false;
+/* Mudanças automáticas (data do dia do plano, classificação) só depois de ler a nuvem: assim um aparelho atrasado não grava dado velho */
+function cloudReadyForAuto() {
+  if (!_fbTried) return false;         // o site ainda está abrindo
+  if (!fbAuth) return true;            // sem Firebase: modo local
+  if (!_authKnown) return false;       // ainda conferindo o login
+  if (!cloudUser) return true;         // uso sem conta
+  return _cloudMainSeen && _shardsSynced && localArraysReady;
+}
 function initFirebase() {
+  _fbTried = true;
   if (TEST_MODE && !document.getElementById('testBanner')) document.body.insertAdjacentHTML('afterbegin', '<div id="testBanner" style="position:fixed;bottom:0;left:0;right:0;z-index:9997;background:#F59E0B;color:#111;padding:6px 12px;font-size:12px;font-weight:700;text-align:center;">MODO TESTE · grava só em documentos de teste (seus dados reais não mudam) · <span id="testCopyInfo"></span> · <a href="#" onclick="event.preventDefault();refreshTestCopy();" style="color:#111;">atualizar cópia</a> · <a href="#" onclick="event.preventDefault();resetTestMode();" style="color:#111;">recomeçar teste</a> · <a href="?teste=0" style="color:#111;">sair do teste</a></div>');
   if (TEST_MODE) updateTestCopyInfo();
   try {
@@ -2418,7 +2454,7 @@ function initFirebase() {
     fbAuth = firebase.auth();
     setCloudUI(false, 'Conectando...');
     fbAuth.onAuthStateChanged(user => {
-      cloudUser = user || null;
+      cloudUser = user || null; _authKnown = true;
       updateAccountUI();
       if (user) { closeLoginGate(); startCloudSync(); }
       else { stopCloudSync(); setCloudUI(false, 'Entre para sincronizar'); if (!sessionStorage.getItem('studyera_login_later')) openLoginGate(); }
@@ -2453,7 +2489,7 @@ function startCloudSync() {
     _cloudRetryN = 0;
     // Modo teste: cada vez que você abre o site no computador (aba nova), o teste começa com uma cópia NOVA dos seus dados reais
     const freshTest = TEST_MODE && !_testSeeded && sessionStorage.getItem('studyera_teste_copia') !== '1';
-    if (freshTest) { _testSeeded = true; sessionStorage.setItem('studyera_teste_copia', '1'); seedTestFromReal(); }
+    if (freshTest) { _testSeeded = true; if (snap.exists && snap.data()) _seenRemoteKeys.add(remoteDocKey(snap.data())); sessionStorage.setItem('studyera_teste_copia', '1'); seedTestFromReal(); }
     else if (snap.exists && snap.data()) {
       // Ignora gravações locais ainda não confirmadas; aplica na hora o que vier de outro aparelho
       if (!snap.metadata.hasPendingWrites) applyRemoteDoc(snap.data(), !firstSnap, false);
@@ -2474,7 +2510,7 @@ function startCloudSync() {
   });
   if (!_visHookAdded) {
     _visHookAdded = true;
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloudConnected) pullFromFirestore(false); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloudConnected) pullFromFirestore(false).then(() => { if (_syncDirty) syncToFirestore(false); }); });
   }
 }
 let _testSeeded = false;
@@ -2845,6 +2881,7 @@ function splitPlanBlock(text, fallbackSubj) {
 /* À meia-noite o plano vira: o dia que está em andamento ganha a data de hoje. Se não terminar, amanhã o que faltou aparece
    como atrasado e o próximo dia do cronograma começa. */
 function ensureActivePlanDayDated() {
+  if (!cloudReadyForAuto()) return false;
   const today = getTodayISO();
   let changed = false;
   [false, true].forEach(isC => {
@@ -2858,6 +2895,34 @@ function ensureActivePlanDayDated() {
   if (changed) saveState();
   return changed;
 }
+/* Dia do plano ⇄ data do calendário. Dia ainda sem data: conta a partir do dia de hoje, um por dia. */
+function planActiveDayNum() { return getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum; }
+function planDateForDay(dayNum, active) {
+  const d = getPlanDays().find(x => x.dayNum === Number(dayNum));
+  if (d && d.date) return d.date;
+  return addDaysISO(getTodayISO(), Math.max(0, Number(dayNum) - (active || planActiveDayNum())));
+}
+function planDayForDate(date, active) {
+  const days = getPlanDays(), today = getTodayISO(), act = active || planActiveDayNum();
+  if (date <= today) return act;
+  const fixed = days.find(d => d.date === date); if (fixed) return fixed.dayNum;
+  const diff = Math.round((new Date(date + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000);
+  return Math.min(Math.max(1, days.length), act + diff);
+}
+/* Terminou tudo e quer continuar? Puxa o próximo dia do cronograma para hoje (só quando você pede) */
+function nextPlanDayToAdvance(isC) {
+  const ex = isC ? 'CETESB' : 'SETEC', today = getTodayISO();
+  return getPlanDays().find(d => (d.exam || 'SETEC') === ex && !d.done && (!d.date || d.date > today)) || null;
+}
+function advanceNextPlanDay() {
+  const d = nextPlanDayToAdvance(state.activeExam === 'CETESB');
+  if (!d) { showToast('Não há mais dias no plano.'); return; }
+  updatePlanDay(d.dayNum, { date: getTodayISO() });
+  if (window.lucide) lucide.createIcons();
+  showToast(`Dia ${d.dayNum} adiantado para hoje!`);
+}
+const TODAY_GROUPS = { prio: '★ Prioridade', custom: 'Você colocou para hoje', plan: 'Do cronograma', late: 'Atrasadas de outros dias', done: 'Concluídas hoje' };
+const TODAY_WHY = { prio: 'você marcou como prioridade', custom: 'você colocou para hoje', plan: 'é o próximo assunto do cronograma', late: 'ficou de um dia anterior' };
 function planItemCheckAction(it) {
   return it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}'${it.part != null ? ',' + it.part : ''})` : `toggleTask(${it.customIdx})`;
 }
@@ -2914,27 +2979,30 @@ function getTodayPlanItems(isC) {
     }
   });
 
-  // 2) Dia agendado para hoje (ainda pendente) OU próximo dia pendente do plano (ex: Dia 20), ignorando dias explicitamente agendados para o futuro
-  const scheduledToday = days.find(d => d.date === todayISO && !d.done);
-  const nextPending = scheduledToday
+  // 2) O(s) dia(s) com a data de hoje, mesmo já concluídos (o que você fez continua aparecendo como feito e o dia seguinte NÃO entra sozinho).
+  //    Só se nenhum dia tem a data de hoje é que entra o próximo dia pendente do plano.
+  const scheduledToday = days.filter(d => d.date === todayISO);
+  const nextPending = scheduledToday.find(d => !d.done) || scheduledToday[scheduledToday.length - 1]
     || days.find(d => !d.done && !usedDays.has(d.dayNum) && !(d.date && d.date > todayISO))
     || (!items.length ? days.find(d => !d.done && !usedDays.has(d.dayNum)) : null);
-  if (nextPending && !usedDays.has(nextPending.dayNum)) {
-    usedDays.add(nextPending.dayNum);
-    pushBlock(nextPending, 'b1', false);
-    pushBlock(nextPending, 'b2', false);
-  }
+  (scheduledToday.length ? scheduledToday : [nextPending]).forEach(d => {
+    if (!d || usedDays.has(d.dayNum)) return;
+    usedDays.add(d.dayNum);
+    pushBlock(d, 'b1', false);
+    pushBlock(d, 'b2', false);
+  });
 
   // 3) Atividades manuais sincronizadas com o Plano de Estudos (migram automaticamente para o dia seguinte se não concluídas)
   const activeDayNum = nextPending ? nextPending.dayNum : (days.find(d => !d.done)?.dayNum || days.length);
   (state.todayTasks || []).forEach((t, idx) => {
     if (!t) return;
-    const tDay = Number(t.dayNum) || activeDayNum;
+    // Vale a DATA do calendário. O número do dia só decide nas tarefas antigas, gravadas sem data.
+    // (Antes o número mandava: se o cronograma estava num dia menor, a atividade marcada para hoje não aparecia.)
+    const tDay = t.date === todayISO ? activeDayNum : (Number(t.dayNum) || activeDayNum);
     // Se já foi concluída em um dia anterior, não polui mais o Plano de hoje
     if (t.done && t.doneAt && t.doneAt !== todayISO) return;
-    // Se está agendada para um dia futuro do plano ou data futura, só aparece quando chegar esse dia
-    if ((t.dayNum && tDay > activeDayNum) || (t.date && t.date > todayISO)) return;
-    const isOverdueCustom = Boolean(!t.done && ((t.date && t.date < todayISO) || (t.dayNum && tDay < activeDayNum)));
+    if (t.date ? t.date > todayISO : tDay > activeDayNum) return;
+    const isOverdueCustom = Boolean(!t.done && (t.date ? t.date < todayISO : tDay < activeDayNum));
     items.push({
       id: t.id || ('custom_' + idx),
       kind: 'custom',
@@ -2949,19 +3017,11 @@ function getTodayPlanItems(isC) {
     });
   });
 
-  // Ordenação: Priorizados > Atrasados > Pendentes de hoje > Concluídos
+  // Grupos, nesta ordem: Prioridade > Você colocou para hoje > Cronograma de hoje > Atrasadas > Concluídas
   const prios = Array.isArray(state.todayPriorityIds) ? state.todayPriorityIds : [];
-  items.sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    const pa = prios.indexOf(a.id), pb = prios.indexOf(b.id);
-    if (pa !== -1 || pb !== -1) {
-      if (pa === -1) return 1;
-      if (pb === -1) return -1;
-      return pa - pb;
-    }
-    if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
-    return 0;
-  });
+  const rank = ['prio', 'custom', 'plan', 'late', 'done'];
+  items.forEach(x => { x.group = x.done ? 'done' : prios.includes(x.id) ? 'prio' : x.overdue ? 'late' : x.kind === 'custom' ? 'custom' : 'plan'; });
+  items.sort((a, b) => rank.indexOf(a.group) - rank.indexOf(b.group) || (a.group === 'prio' ? prios.indexOf(a.id) - prios.indexOf(b.id) : 0));
 
   return {
     items,
@@ -3035,7 +3095,8 @@ function getErrorAttempts(e) {
   return Math.max(1, Number(ov !== undefined ? ov : (e.attempts || 1)) || 1);
 }
 function getAllErrors() {
-  return [...(state.customErrors || []), ...(REAL.erros || [])].map(e => {
+  const dup = state.dupErrOverrides || {};
+  return [...(state.customErrors || []).filter(e => e && !dup[e.id]), ...(REAL.erros || [])].map(e => {
     const ovRev = state.errorRevOverrides && state.errorRevOverrides[e.id];
     const ovMot = state.errorMotOverrides && state.errorMotOverrides[e.id];
     const stage = getErrorStage(e);
@@ -3046,8 +3107,90 @@ function getAllErrors() {
     if (ovRev !== undefined) patch.rev = ovRev;
     else if (stage === 'rev' && !e.rev) patch.rev = true;
     if (ovMot !== undefined) patch.mot = ovMot;
+    const cl = state.errorMetaOverrides && state.errorMetaOverrides[e.id]; // matéria/assunto que você escolheu à mão
+    if (cl) { patch.subj = cl.subj; patch.topic = cl.topic; patch.tid = cl.tid || ''; }
     return Object.assign({}, e, patch);
   });
+}
+/* ==================== CONTAGEM ÚNICA DOS ERROS ====================
+   Pendente = errou e ainda não acertou de novo. É o número usado no site todo.
+   Acertou ao refazer → "Em consolidação"; confirmou em outra questão → "Superado". Nenhum dos dois conta como pendência. */
+function isErrPend(e) { return getErrorStage(e) === 'pend'; }
+function isErrOpen(e) { const s = getErrorStage(e); return s === 'pend' || s === 'trat'; }
+/* Mesma questão do Tec/Gran capturada em dias diferentes: extq_tec_3638988_xxx e extq_tec_3638988_yyy */
+function extSourceKey(qid) { const m = String(qid || '').match(/^extq_((?:tec|gran)_[a-z0-9]{4,})_[a-z0-9]+/i); return m ? m[1].toLowerCase() : ''; }
+function findExtTwinErrors(qid) {
+  const k = extSourceKey(qid); if (!k) return [];
+  return (state.customErrors || []).filter(e => e && extSourceKey(e.qid) === k && !(state.dupErrOverrides && state.dupErrOverrides[e.id]));
+}
+/* ==================== CLASSIFICAÇÃO (matéria / assunto do edital) ==================== */
+const MAIN_SUBJS = ['Português', 'Matemática', 'Específicos', 'Informática'];
+function cleanTopicLabel(t) { return String(t || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão|Revisão IA)\)\s*$/i, '').trim(); }
+function isGenericTopic(t) {
+  const n = normTxt(cleanTopicLabel(t));
+  return !n || /^(sem assunto( identificado)?|a classificar|outros|geral|simulado|especificos|conhecimentos especificos|portugues|lingua portuguesa|matematica|informatica|administracao)$/.test(n);
+}
+/* Regras guardadas: "matéria original|assunto original" → 't:<id do assunto>' ou 's:<matéria>' */
+function classKey(rawSubj, rawTopic) { return normTxt(rawSubj) + '|' + normTxt(cleanTopicLabel(rawTopic)); }
+function getClassRule(rawSubj, rawTopic) {
+  const R = state.topicClassOverrides; if (!R) return '';
+  const byBoth = R[classKey(rawSubj, rawTopic)]; if (byBoth) return byBoth;
+  return isGenericTopic(rawTopic) ? '' : (R[classKey('', rawTopic)] || '');
+}
+function classFromValue(v) {
+  if (/^t:/.test(v)) { const t = getTopicById(v.slice(2)); return t ? { subj: t.subj, tid: t.id, topic: t.name } : null; }
+  if (/^s:/.test(v)) return { subj: v.slice(2), tid: '', topic: '' };
+  return null;
+}
+function classifyMeta(subj, topic, header) {
+  const rule = classFromValue(getClassRule(subj, topic));
+  if (rule) return Object.assign({ byRule: true }, rule);
+  const tid = matchEditalTid('', topic, subj, header || '', ''), t = tid && getTopicById(tid);
+  const s = normExtSubj(subj);
+  if (t) return { subj: s && s !== 'Específicos' ? s : t.subj, tid: t.id, topic: '' };
+  const only = s || normExtSubj(topic) || normExtSubj(header);
+  return only ? { subj: only, tid: '', topic: '' } : null;
+}
+/* Arruma sozinho, sem apagar nada: (1) questões/erros sem matéria, (2) questão do Tec/Gran contada duas vezes,
+   (3) erro do Tec/Gran que você acertou depois lá e continuava pendente aqui */
+function runErrorHousekeeping() {
+  if (!cloudReadyForAuto()) return false;
+  let changed = false;
+  [state.customQuestions, state.customErrors].forEach(arr => (arr || []).forEach(x => {
+    if (!x || MAIN_SUBJS.includes(x.subj)) return;
+    const c = classifyMeta(x.subj === 'A classificar' ? '' : x.subj, x.topic);
+    if (!c) return;
+    x.subj = c.subj; if (c.tid) x.tid = c.tid; if (c.byRule && c.topic) x.topic = c.topic;
+    changed = true;
+  }));
+  const bySrc = {};
+  (state.customErrors || []).forEach(e => { const k = e && extSourceKey(e.qid); if (k && !(state.dupErrOverrides && state.dupErrOverrides[e.id])) (bySrc[k] = bySrc[k] || []).push(e); });
+  Object.values(bySrc).forEach(l => {
+    if (l.length < 2) return;
+    const open = l.filter(isErrOpen).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const keep = open[0] || l[0];
+    state.dupErrOverrides = state.dupErrOverrides || {};
+    l.forEach(e => { if (e === keep) return; state.dupErrOverrides[e.id] = keep.id; state.wrongQIds = (state.wrongQIds || []).filter(id => id !== e.qid); });
+    state.errorAttempts = state.errorAttempts || {};
+    state.errorAttempts[keep.id] = Math.max(Number(state.errorAttempts[keep.id]) || 1, l.length);
+    changed = true;
+  });
+  const lastTry = {};
+  Object.entries(_extRawCatalog || {}).forEach(([sid, r]) => {
+    const k = extSourceKey('extq_' + sid); if (!k || r.savedOnly || r.recapture) return;
+    if (!lastTry[k] || (Number(r.ts) || 0) > lastTry[k].ts) lastTry[k] = { ts: Number(r.ts) || 0, ok: !!r.correct && !r.doubt, sid };
+  });
+  state.extRedoOverrides = state.extRedoOverrides || {};
+  Object.entries(lastTry).forEach(([k, t]) => {
+    if (!t.ok || !bySrc[k]) return;
+    bySrc[k].forEach(e => {
+      if (state.extRedoOverrides[e.id] >= t.ts || e.qid === 'extq_' + t.sid) return;
+      state.extRedoOverrides[e.id] = t.ts; changed = true;
+      if (isErrPend(e)) setErrorStage(e.id, 'cons');
+    });
+  });
+  if (changed) saveState();
+  return changed;
 }
 function getAllReviews() {
   const today = getTodayISO();
@@ -3102,10 +3245,48 @@ function saveState() {
   if (!(Number(state.appVer || 0) > APP_VERSION)) state.appVer = APP_VERSION;
   state.updatedAt = Date.now();
   state.syncRev = (Number(state.syncRev || 0)) + 1;
+  _syncDirty = true;
   writeLocalState();
   if (cloudConnected && db) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncToFirestore(false), 350); }
 }
 let _syncRunning = false, _syncAgain = false, _syncWaiting = false;
+var _syncDirty = _syncDirty || false; // há mudança neste aparelho que a nuvem ainda não confirmou
+let _syncRetryTimer = null;
+/* Falhou (sem internet)? Tenta de novo sozinho, em vez de esperar a próxima mudança */
+function scheduleSyncRetry() {
+  clearTimeout(_syncRetryTimer);
+  _syncRetryTimer = setTimeout(() => { if (_syncDirty) syncToFirestore(false); }, 15000);
+}
+/* Ao fechar/minimizar o app: envia na hora o que ainda estava na fila */
+function flushSyncNow() {
+  if (!_syncDirty || !cloudConnected || !db) return;
+  clearTimeout(syncTimer); syncToFirestore(false);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSyncNow(); });
+window.addEventListener('pagehide', flushSyncNow);
+window.addEventListener('online', () => { if (_syncDirty) syncToFirestore(false); });
+/* Grava o documento principal conferindo ANTES se outro aparelho mandou algo que este ainda não leu.
+   Antes gravava por cima: um computador aberto desde ontem apagava da nuvem o que foi feito no celular.
+   Devolve a versão não lida (e não grava nada) quando ela existe. */
+async function pushMainDoc() {
+  const ref = mainDocRef();
+  let unseen = null, sent = null;
+  await db.runTransaction(async tx => {
+    unseen = null; sent = null;
+    const snap = await tx.get(ref), d = snap.exists ? snap.data() : null;
+    if (d && d.payload && d.writerId !== CLIENT_ID && !_seenRemoteKeys.has(remoteDocKey(d))) { unseen = d; return; }
+    const payload = JSON.stringify(mainOnlyState());
+    sent = { ts: state.updatedAt || Date.now(), rev: Number(state.syncRev || 1), payload };
+    tx.set(ref, { updatedAt: sent.ts, syncRev: sent.rev, writerId: CLIENT_ID, shardsV: SHARDS_V, payload }, { merge: true });
+  });
+  if (sent) {
+    if (sent.payload.length > 700000) logCloud(`Aviso: documento principal com ${Math.round(sent.payload.length / 1024)} KB`);
+    if (state.updatedAt === sent.ts && Number(state.syncRev || 1) === sent.rev) _syncDirty = false;
+    // A nuvem agora é igual ao que este aparelho mandou: é essa a referência para a próxima junção
+    try { _syncBase = JSON.parse(sent.payload); localStorage.setItem(syncBaseKey(), sent.payload); } catch (e) {}
+  }
+  return unseen;
+}
 async function syncToFirestore(manual) {
   if (_resettingTest) return;
   if (appOutdated) { if (manual) showToast('Versão antiga: recarregue a página antes de salvar na nuvem.'); return; }
@@ -3116,7 +3297,6 @@ async function syncToFirestore(manual) {
   _syncRunning = true; _syncWaiting = false;
   try {
     setCloudUI(true, 'Firestore: Salvando...');
-    const ts = state.updatedAt || Date.now();
     const rev = Number(state.syncRev || 1);
     // 1) gavetas que mudaram (questões e erros)
     const jsons = buildShardJsons(), changed = [];
@@ -3130,9 +3310,13 @@ async function syncToFirestore(manual) {
     await Promise.all(changed.map(([d, j, h]) => shardsRef().doc(d).set({ k: shardKeyOf(d), items: j, n: (JSON.parse(j) || []).length, updatedAt: Date.now(), writerId: CLIENT_ID, v: SHARDS_V }).then(() => { _shardBase[d] = h; })));
     if (changed.length) scheduleIdbSave();
     // 2) documento principal (sem questões e erros)
-    const payload = JSON.stringify(mainOnlyState());
-    if (payload.length > 700000) logCloud(`Aviso: documento principal com ${Math.round(payload.length / 1024)} KB`);
-    await mainDocRef().set({ updatedAt: ts, syncRev: rev, writerId: CLIENT_ID, shardsV: SHARDS_V, payload }, { merge: true });
+    const unseen = await pushMainDoc();
+    if (unseen) {
+      logCloud('Outro aparelho enviou mudanças: juntando antes de gravar');
+      _syncAgain = true; // depois de juntar, envia a versão completa
+      applyRemoteDoc(unseen, true, false);
+      return;
+    }
     _needMigrationPush = false;
     setCloudUI(true, 'Firestore: Sincronizado');
     logCloud(`Enviado para nuvem (rev #${rev}${changed.length ? ', ' + changed.length + ' parte(s) de questões/erros' : ''})`);
@@ -3141,6 +3325,7 @@ async function syncToFirestore(manual) {
     const code = e && e.code ? e.code : 'erro';
     setCloudUI(false, 'Erro: ' + code);
     logCloud('Falha ao salvar: ' + (e && e.message ? e.message : String(e)));
+    scheduleSyncRetry();
     if (manual) showToast('Erro ao salvar na nuvem (' + code + '). Veja Configurações.');
   } finally {
     _syncRunning = false;
@@ -4202,7 +4387,7 @@ function migrateMisclassifiedInformatica() {
   const espKw = /\b(constituicao federal|servidor publico|cargo efetivo|cargo eletivo|vereador|prefeito|municipio|autarquia|fundacao estadual|licitacao|licitacoes|lei n|lei 14\.133|lei 8\.112|lei 8\.159|lei 13\.709|lgpd|improbidade|peculato|concussao|corrupcao|prevaricacao|empenho|liquidacao|orcamento|almoxarifado|patrimonio|bens inserviveis|protocolo|arquivamento|oficio|memorando|redacao oficial|etica|nr-?6|epi|cipa|contrato administrativo)\b/;
   const fixIds = new Map();
   (state.customQuestions || []).forEach(q => {
-    if (!q || q.subj !== 'Informática') return;
+    if (!q || q.metaManual || q.subj !== 'Informática') return;
     const t = normTxt((q.q || '') + ' ' + (q.opts || []).join(' '));
     if (infKw.test(t)) return;
     let newSubj = '';
@@ -4227,7 +4412,7 @@ function migrateMisclassifiedInformatica() {
     });
   }
   (state.customErrors || []).forEach(e => {
-    if (!e || e.subj !== 'Informática') return;
+    if (!e || e.metaManual || e.subj !== 'Informática') return;
     const t = normTxt((e.txt || '') + ' ' + (e.ok || ''));
     if (infKw.test(t)) return;
     let newSubj = '';
@@ -4252,22 +4437,13 @@ function getAllQuestions() {
 function openEditQuestionMetaModal(qid) {
   const q = (state.customQuestions || []).find(x => x.id === qid) || getAllQuestions().find(x => x.id === qid);
   if (!q) { showToast('Questão não encontrada.'); return; }
-  const subjOpts = ['Português', 'Matemática', 'Informática', 'Específicos', 'A classificar'];
-  const curSubj = subjOpts.includes(q.subj) ? q.subj : 'A classificar';
   const safeId = String(qid).replace(/'/g, "\\'");
   openModal(`
     <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Editar matéria / assunto</h3>
-    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">A alteração também atualiza automaticamente o registro no <strong>Caderno de erros</strong>.</p>
-    <div style="margin-bottom:10px;">
-      <label style="font-size:12px;font-weight:700;">Matéria</label>
-      <select class="select-box" id="eqmSubj" style="margin-top:4px;">
-        ${subjOpts.map(s => `<option value="${s}" ${s === curSubj ? 'selected' : ''}>${s}</option>`).join('')}
-      </select>
-    </div>
-    <div style="margin-bottom:14px;">
-      <label style="font-size:12px;font-weight:700;">Assunto</label>
-      <input class="input" id="eqmTopic" value="${escHtml(q.topic || '')}" placeholder="Ex.: Crimes contra a Administração Pública" style="margin-top:4px;" />
-    </div>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Agora: <strong>${escHtml(q.subj || 'sem matéria')}</strong> · ${escHtml(q.topic || 'sem assunto')}<br>A alteração também vale no <strong>Caderno de erros</strong>.</p>
+    ${classSelectHtml('eqmClass', q.tid ? 't:' + q.tid : (MAIN_SUBJS.includes(q.subj) ? 's:' + q.subj : ''), 'style="width:100%;margin-bottom:12px;"')}
+    <label style="font-size:12px;font-weight:700;">Nome do assunto (opcional, se quiser escrever o seu)</label>
+    <input class="input" id="eqmTopic" value="" placeholder="Ex.: Crimes contra a Administração Pública" style="margin:4px 0 14px;" />
     <div style="display:flex;justify-content:flex-end;gap:8px;">
       <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
       <button class="btn btn-primary" onclick="saveEditQuestionMeta('${safeId}')">Salvar</button>
@@ -4275,25 +4451,20 @@ function openEditQuestionMetaModal(qid) {
   `);
 }
 function saveEditQuestionMeta(qid) {
-  const subj = (document.getElementById('eqmSubj')?.value || '').trim();
-  const topic = (document.getElementById('eqmTopic')?.value || '').trim() || 'Sem assunto identificado';
+  const c = classFromValue(document.getElementById('eqmClass')?.value || '');
+  if (!c) { showToast('Escolha a matéria ou o assunto.'); return; }
+  const own = (document.getElementById('eqmTopic')?.value || '').trim();
   const cq = (state.customQuestions || []).find(x => x.id === qid);
-  if (cq) {
-    cq.subj = subj;
-    cq.topic = topic;
-    cq.tid = '';
-  }
-  (state.customErrors || []).filter(e => e.qid === qid).forEach(e => {
-    e.subj = subj;
-    e.topic = topic;
-    e.tid = '';
+  const nameFor = old => own || c.topic || (isGenericTopic(old) ? c.subj : old);
+  if (cq) Object.assign(cq, { subj: c.subj, topic: nameFor(cq.topic), tid: c.tid, metaManual: true });
+  state.errorMetaOverrides = state.errorMetaOverrides || {};
+  getErrorsForQid(qid).forEach(e => {
+    const topic = nameFor(e.topic);
+    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid };
+    const ce = (state.customErrors || []).find(x => x.id === e.id);
+    if (ce) Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true });
   });
-  saveState();
-  closeModal();
-  if (typeof renderSolverCardOnly === 'function') renderSolverCardOnly();
-  if (typeof renderErrors === 'function') renderErrors();
-  if (typeof renderHome === 'function') renderHome();
-  showToast('Matéria e assunto atualizados no banco e no Caderno de erros!');
+  afterClassify('Matéria e assunto atualizados no banco e no Caderno de erros!');
 }
 function confirmDeleteBankQuestion(qid) {
   const q = getAllQuestions().find(x => x.id === qid);
@@ -4368,8 +4539,8 @@ function getWrongPracticeIds(practice) {
   allE.forEach(e => {
     const qid = errorQuestionId(e, idSet);
     if (!qid) return;
-    if (getErrorStage(e) === 'rev') superadoQids.add(qid);
-    else activeErrQids.add(qid);
+    if (isErrOpen(e)) activeErrQids.add(qid);
+    else superadoQids.add(qid);
   });
   const ids = new Set([
     ...(state.wrongQIds || []).filter(id => activeErrQids.has(id) || !superadoQids.has(id)),
@@ -4535,7 +4706,7 @@ function submitSolverAnswer(oi) {
   if (!isOk) {
     if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
     if (linked.length) {
-      linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'trat'); });
+      linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'pend'); });
     } else {
       state.customErrors.unshift({
         id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
@@ -4546,19 +4717,19 @@ function submitSolverAnswer(oi) {
     }
     scheduleErrorReviews(q.subj, q.topic, q.tid);
   } else {
-    state.wrongQIds = state.wrongQIds.filter(id=>id!==q.id);
     linked.forEach(e => {
       const curSt = getErrorStage(e);
       if (curSt === 'pend' || curSt === 'trat') setErrorStage(e.id, 'cons');
     });
     promotedConcept = promoteConceptErrorsOnOtherQuestion(q);
+    state.wrongQIds = state.wrongQIds.filter(id=>id!==q.id);
   }
   saveState();
   renderSolverCardOnly();
   const okMsg = promotedConcept > 0
     ? `Conceito consolidado! ${promotedConcept} erro(s) superado(s) em ${q.topic || q.subj}!`
-    : (linked.length ? 'Acertou! Erro em consolidação — acerte outra questão do assunto em outro dia para superar.' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`);
-  showToast(isOk ? okMsg : (linked.length ? `Errou de novo (${solverSec}s). Marcado Em tratamento — revise seu lembrete!` : `Errou (${solverSec}s). Salvo no Caderno de Erros!`));
+    : (linked.length ? 'Acertou! Saiu dos pendentes. Acerte outra questão do assunto em outro dia para superar de vez.' : `Acertou em ${solverSec}s! Tempo somado em ${q.subj}.`);
+  showToast(isOk ? okMsg : (linked.length ? `Errou de novo (${solverSec}s). Voltou para os pendentes — revise seu lembrete!` : `Errou (${solverSec}s). Salvo no Caderno de Erros!`));
 }
 /* PED-02: motivo do erro em 1 toque, logo depois de errar. O motivo orienta o tratamento (teoria, atenção ao enunciado, memorização...). */
 const SOLVER_CAUSE_CHIPS = [
@@ -6241,7 +6412,7 @@ function saveSessionForm(isReal) {
 
 /* ==================== ERROS ⇄ BANCO: todo erro pode ser refeito no banco ==================== */
 let solverRevealId = null;
-function getErrorsForQid(qid) { return getAllErrors().filter(e => e.qid === qid || ('errq_' + e.id) === qid); }
+function getErrorsForQid(qid) { const src = extSourceKey(qid); return getAllErrors().filter(e => e.qid === qid || ('errq_' + e.id) === qid || (src && extSourceKey(e.qid) === src)); }
 function setErrorRev(id, v) { state.errorRevOverrides[id] = v; const ce = (state.customErrors || []).find(x => x.id === id); if (ce) ce.rev = v; }
 function setErrorStage(id, stage) {
   const valid = (stage === 'pend' || stage === 'trat' || stage === 'cons' || stage === 'rev') ? stage : 'pend';
@@ -6253,7 +6424,7 @@ function setErrorStage(id, stage) {
   const errObj = ce || (REAL.erros || []).find(x => x.id === id);
   const qid = errObj && errObj.qid ? errObj.qid : '';
   state.wrongQIds = state.wrongQIds || [];
-  if (valid === 'rev') {
+  if (valid === 'rev' || valid === 'cons') { // acertou ao refazer ou superou: sai também da lista de erradas do Praticar
     const drop = new Set([id, 'errq_' + id, ...(qid ? [qid] : [])]);
     state.wrongQIds = state.wrongQIds.filter(x => !drop.has(x));
   } else if (qid && !state.wrongQIds.includes(qid)) {
@@ -6609,7 +6780,7 @@ function getQuestionStats(opts) {
     if (fSource === 'real' && !e.real) return;
     f += e.n; a += e.a;
   });
-  repeatedN = (state.wrongQIds || []).length;
+  repeatedN = getAllErrors().filter(isErrPend).length;
   return { f, a, pct: f ? a / f * 100 : 0, officialN, aiN, repeatedN };
 }
 function getStudyStreak() {
@@ -6726,7 +6897,7 @@ function getEndOfDayRealQuestionSuggestions(todayItems) {
   candidates.forEach(c => {
     const nt = normTxt(c.topic);
     const ts = topicStats.find(t => (c.tid && t.id === c.tid) || (t.subj === c.subj && (normTxt(t.name) === nt || (t.nameBase && normTxt(t.nameBase) === nt))));
-    const pendErr = allErr.filter(e => getErrorStage(e) !== 'rev' && e.subj === c.subj && ((c.tid && e.tid === c.tid) || (e.topic && normTxt(e.topic) === nt))).length;
+    const pendErr = allErr.filter(e => isErrPend(e) && e.subj === c.subj && ((c.tid && e.tid === c.tid) || (e.topic && normTxt(e.topic) === nt))).length;
     const lowPerfBoost = ts && ts.qTotal >= 3 && ts.qPct < 70 ? Math.round((75 - ts.qPct) / 10) : 0;
     const weakBoost = ts && (ts.nivel === 'Fraco' || ts.nivel === 'Médio') ? (ts.nivel === 'Fraco' ? 4 : 2) : 0;
     out.push({
@@ -6756,6 +6927,7 @@ function renderEndOfDayRealBox(todayItems) {
 
 function renderHome() {
   try { ensureActivePlanDayDated(); } catch (e) { console.warn('plano: data do dia', e); }
+  try { runErrorHousekeeping(); } catch (e) { console.warn('erros: arrumação', e); }
   updateHeaderDate();
   if (currentView === 'hoje') renderDailyQuote();
   const isC = state.activeExam==='CETESB';
@@ -6794,7 +6966,7 @@ function renderHome() {
   if (sw) sw.style.display = state.gamification ? 'flex' : 'none';
 
   const allErr = getAllErrors();
-  document.getElementById('hojeErrTot').textContent = allErr.length;
+  document.getElementById('hojeErrTot').textContent = allErr.filter(e => ['trat', 'cons'].includes(getErrorStage(e))).length;
   document.getElementById('hojeErrRev').textContent = allErr.filter(e => getErrorStage(e) === 'rev').length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e => getErrorStage(e) === 'pend').length;
 
@@ -6843,6 +7015,7 @@ function renderHome() {
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">${nextBadges.join('')}</div>
             <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nextItem.topic)}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Por que esta: ${TODAY_WHY[nextItem.group] || ''}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-primary" id="btnStartNextActivity" onclick="startActivityTimer('${escHtml(nextItem.subj)}','${safeNextTopic}',${nextItem.min},'${safeNextId}')"><i data-lucide="play" style="width:15px;height:15px;"></i>Começar estudo</button>
@@ -6865,7 +7038,13 @@ function renderHome() {
     }
   }
 
-  document.getElementById('hojeChecklist').innerHTML = todayItems.length ? todayItems.map(item => {
+  let lastGroup = '';
+  const groupN = {}; todayItems.forEach(it => { groupN[it.group] = (groupN[it.group] || 0) + 1; });
+  const advDay = todayItems.some(it => it.kind === 'plan' && !it.done) ? null : nextPlanDayToAdvance(isC);
+  const advBtn = advDay ? `<div style="padding:10px 0 2px;"><button class="btn btn-soft btn-sm" onclick="advanceNextPlanDay()" title="${escHtml(advDay.b1 + ' · ' + advDay.b2)}">Quer continuar? Adiantar o Dia ${advDay.dayNum} para hoje</button></div>` : '';
+  document.getElementById('hojeChecklist').innerHTML = (todayItems.length ? todayItems.map(item => {
+    const grpHead = item.group === lastGroup ? '' : `<div class="today-group" data-group="${item.group}" style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:${item.group === 'late' ? 'var(--danger)' : item.group === 'done' ? 'var(--success)' : 'var(--primary)'};margin:${lastGroup ? '14px' : '2px'} 0 4px;">${TODAY_GROUPS[item.group]} <span class="tabular" style="opacity:.75;">(${groupN[item.group]})</span></div>`;
+    lastGroup = item.group;
     const isPrio = prios.includes(item.id);
     const checkAction = item.kind === 'plan'
       ? planItemCheckAction(item)
@@ -6880,7 +7059,7 @@ function renderHome() {
     else if (item.kind === 'plan') badges.push(`<span class="badge neutral" style="font-size:10px;padding:1px 6px;">Dia ${item.dayNum}</span>`);
     else if (item.isReview) badges.push('<span class="badge primary" style="font-size:10px;padding:1px 6px;">Revisão</span>');
     const safeTopic = String(item.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
-    return `<div class="task-item" style="${item.overdue && !item.done ? 'border-left:3px solid var(--danger);padding-left:10px;' : (isPrio && !item.done ? 'border-left:3px solid var(--warn, #D97706);padding-left:10px;' : '')}">
+    return `${grpHead}<div class="task-item" style="${item.overdue && !item.done ? 'border-left:3px solid var(--danger);padding-left:10px;' : (isPrio && !item.done ? 'border-left:3px solid var(--warn, #D97706);padding-left:10px;' : '')}">
       <button class="task-check ${item.done ? 'done' : ''}" onclick="${checkAction}">${item.done ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
       <div style="flex:1;min-width:0;">
         <div class="task-title ${item.done ? 'done' : ''}">${escHtml(item.subj)} · ${escHtml(item.topic)}</div>
@@ -6893,7 +7072,7 @@ function renderHome() {
       <button class="icon-btn" style="width:28px;height:28px;" title="${editTitle}" onclick="${editAction}"><i data-lucide="${item.kind === 'plan' ? 'arrow-left-right' : 'pencil'}" style="width:13px;height:13px;"></i></button>
       <button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${escHtml(item.subj)}','${safeTopic}',${item.min},'${String(item.id||'').replace(/'/g,'')}')"><i data-lucide="play" style="width:13px;height:13px;"></i></button>
     </div>`;
-  }).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Tudo concluído por hoje! Clique em + Atividade para adicionar um estudo ou revisão.</div>';
+  }).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Nada no plano de hoje. Clique em + Atividade para adicionar um estudo ou revisão.</div>') + advBtn;
   const dn = todayItems.filter(t => t.done).length;
   document.getElementById('hojeCheckBar').style.width = (todayItems.length ? Math.round(dn / todayItems.length * 100) : 0) + '%';
   document.getElementById('hojeCheckTxt').textContent = `${dn} de ${todayItems.length} atividades`;
@@ -7110,10 +7289,13 @@ function _ingestRawCatalogMap(map) {
   });
   if (changed) {
     if (typeof logCloud === 'function') logCloud('Catálogo real (Tec/Gran): ' + Object.keys(_extRawCatalog).length + ' questões lidas');
-    if (typeof currentView !== 'undefined' && currentView === 'desempenho') {
-      clearTimeout(_rawCatRenderTimer);
-      _rawCatRenderTimer = setTimeout(() => { if (typeof renderAnalytics === 'function') renderAnalytics(); }, 150);
-    }
+    clearTimeout(_rawCatRenderTimer);
+    _rawCatRenderTimer = setTimeout(() => {
+      let fixed = false; try { fixed = runErrorHousekeeping(); } catch (e) {}
+      if (currentView === 'desempenho') renderAnalytics();
+      else if (fixed && currentView === 'hoje') renderHome();
+      else if (fixed && currentView === 'erros') renderErrors();
+    }, 400);
   }
 }
 function startExtRawCatalogReadOnly() {
@@ -7163,7 +7345,7 @@ function _realRadarGroup(subj, topicName) {
   // 1) Prioriza a matéria exata vinda do Tec Concursos / Gran (rawSubj)
   if (/portugues|lingua portuguesa/.test(rs)) return 'Língua Portuguesa';
   if (/matematica|raciocinio logico/.test(rs)) return 'Matemática';
-  if (/informatica/.test(rs)) return 'Informática';
+  if (/informatica|tecnologia da informacao/.test(rs)) return 'Informática';
   if (/\bafo\b|direito financeiro|contabilidade publica/.test(rs)) return 'AFO';
   if (/arquivologia/.test(rs)) return 'Arquivologia';
   if (/recursos materiais/.test(rs)) return 'Administração de Recursos Materiais';
@@ -7191,7 +7373,132 @@ function _realRadarGroup(subj, topicName) {
   if (/redacao oficial|redacao tecnica|oficio|memorando|ata\b|manual de redacao|secretariado|agenda|reuni(?:ao|oes)|evento|cerimonial|dissertativ/.test(t)) return 'Secretariado / Redação Oficial';
   if (/licitac|contrat|14\.?133|fiscaliz|direta|indireta|organizacao|9\.?784|direito administr|ato administrativo|poderes da administr|servicos publicos|responsabilidade civil|8\.?112/.test(t)) return 'Direito Administrativo';
   if (/atendimento|13\.?460|relac|interpesso|processo|principio|limpe|administracao|comunicacao|indicador|relatorio|planilha|eficiencia|eficacia/.test(t)) return 'Administração Geral e Pública';
-  return 'Outros';
+  return RADAR_NONE;
+}
+const RADAR_NONE = 'A classificar', RADAR_GENERIC = 'Específicos (assunto não informado)';
+/* Assunto do edital → grupo do gráfico */
+function radarGroupOfTid(tid) {
+  const id = String(tid || '');
+  if (/^p/.test(id)) return 'Língua Portuguesa';
+  if (/^m/.test(id)) return 'Matemática';
+  if (/^i/.test(id) || id === 'a7') return 'Informática';
+  return { e1: 'Administração Geral e Pública', e2: 'Direito Administrativo', e3: 'Secretariado / Redação Oficial', e4: 'Arquivologia', e5: 'Administração de Recursos Materiais', e6: 'Direito Administrativo', e7: 'Direito Digital (LGPD)', e8: 'Ética no Serviço Público', e9: 'Administração Geral e Pública',
+    a1: 'Administração Geral e Pública', a2: 'Administração Geral e Pública', a3: 'Secretariado / Redação Oficial', a4: 'Secretariado / Redação Oficial', a5: 'Administração de Recursos Materiais', a6: 'AFO',
+    s1: 'Direito Penal', s2: 'Administração Geral e Pública', s3: 'Administração de Recursos Materiais', s4: 'Engenharia / Manutenção', s5: 'Engenharia / Manutenção', s6: 'Direito Administrativo', s7: 'Segurança e Saúde no Trabalho (SST)', s8: 'Secretariado / Redação Oficial' }[id] || '';
+}
+/* Ordem: sua classificação manual → matéria/assunto original → assunto do edital reconhecido → só a matéria */
+function radarGroupFor(rawSubj, rawTopic, tid, ruleVal) {
+  const c = ruleVal && classFromValue(ruleVal);
+  const bySubj = s => ({ 'Português': 'Língua Portuguesa', 'Matemática': 'Matemática', 'Informática': 'Informática', 'Específicos': RADAR_GENERIC })[s] || '';
+  if (c) return (c.tid && radarGroupOfTid(c.tid)) || bySubj(c.subj) || RADAR_NONE;
+  const g = _realRadarGroup(rawSubj, isGenericTopic(rawTopic) ? '' : rawTopic);
+  if (g !== RADAR_NONE) return g;
+  return (tid && radarGroupOfTid(tid)) || bySubj(normExtSubj(rawSubj) || normExtSubj(rawTopic)) || RADAR_NONE;
+}
+/* A matéria veio escrita? (sem matéria e sem assunto, cada questão vira uma linha própria para classificar) */
+function hasRawSubj(rawSubj) { return !!normTxt(rawSubj).trim(); }
+let _editalIdx = null;
+function editalIdx() {
+  if (_editalIdx) return _editalIdx;
+  const byTid = {}, nameIdx = {};
+  getTopics().forEach(t => { byTid[t.id] = 1; nameIdx[normTxt(t.name)] = t.id; });
+  return (_editalIdx = { byTid, nameIdx });
+}
+/* Reconhece o assunto do edital pelo nome que o Tec/Gran/IA usa. Usada nos gráficos, na importação e no Caderno de erros. */
+function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
+  const { byTid, nameIdx } = editalIdx();
+  const manual = classFromValue(getClassRule(rawSubj, rawTopic));
+  if (manual && manual.tid) return manual.tid;
+  const cleanT = String(rawTopic || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão|Revisão IA)\)\s*$/i, '').trim();
+  const rs = normTxt(String(rawSubj || ''));
+  const rt = normTxt(cleanT);
+  const rh = normTxt(String(rawHeader || ''));
+  const rq = normTxt(String(rawQ || '').slice(0, 500));
+  const pool = [rs, rt, rh].filter(Boolean).join(' ');
+  const pick = id => byTid[id] ? id : '';
+
+  // 1) PORTUGUÊS (p1..p15) — mapeia nomenclaturas do Tec Concursos por palavras-chave
+  if (/portugues|lingua portuguesa/.test(rs) || rawSubj === 'Português') {
+    if (/crase/.test(rt)) return pick('p14');
+    if (/colocacao pronominal|proclise|enclise|mesoclise/.test(rt)) return pick('p15');
+    if (/concordancia verbal/.test(rt)) return pick('p10');
+    if (/concordancia nominal/.test(rt)) return pick('p11');
+    if (/concordancia/.test(rt)) return pick('p10');
+    if (/regencia nominal/.test(rt)) return pick('p13');
+    if (/regencia/.test(rt)) return pick('p12');
+    if (/pontuacao|virgula/.test(rt)) return pick('p5');
+    if (/acentuacao/.test(rt)) return pick('p4');
+    if (/ortografia|emprego das letras|hifen|porques/.test(rt)) return pick('p3');
+    if (/semantica|sinonimo|antonimo|paronimo|homonimo|polissemia|denotac|conotac|significac|sentido/.test(rt)) return pick('p2');
+    if (/pronome/.test(rt)) return pick('p7');
+    if (/verbo|vozes verbais|tempos e modos/.test(rt)) return pick('p8');
+    if (/adverbio|preposicao|conjunc|conectiv|coordenac|subordinac|oracoes|periodo composto/.test(rt)) return pick('p9');
+    if (/substantivo|adjetivo|numeral|artigo|morfologia|classes de palavras|formacao de palavras/.test(rt)) return pick('p6');
+    if (/interpretacao|compreensao|tipologia|genero|reescrita|coerencia|coesao|texto/.test(rt)) return pick('p1');
+  }
+
+  // 2) MATEMÁTICA & RACIOCÍNIO LÓGICO (m1..m14)
+  if (/matematica|raciocinio logico|estatistica/.test(rs) || rawSubj === 'Matemática') {
+    if (/raciocinio logico/.test(rs) || /proposic|tabela[- ]verdade|negacao|equivalencia|de morgan|sequencia|logica|argumentac|diagramas logicos/.test(rt)) return pick('m14');
+    if (/equac.*1|1.*grau|sistema.*equac|primeiro grau|problemas do 1|inequac.*1/.test(rt)) return pick('m9');
+    if (/regra de tres composta/.test(rt)) return pick('m4');
+    if (/regra de tres/.test(rt)) return pick('m3');
+    if (/porcentag/.test(rt)) return pick('m5');
+    if (/juros compostos/.test(rt)) return pick('m7');
+    if (/juros simples|juros/.test(rt)) return pick('m6');
+    if (/razao|proporc|divisao proporcional|grandezas proporcionais/.test(rt)) return pick('m2');
+    if (/unidade.*medida|sistema metrico|conversao de unidades|comprimento|massa|capacidade|tempo/.test(rt)) return pick('m8');
+    if (/volume|solidos|paralelepipedo|cubo|cilindro|geometria espacial|prisma/.test(rt)) return pick('m12');
+    if (/area|perimetro|geometria plana|triangulo|quadrilatero|retangulo|circulo|circunferencia|poligono|pitagoras/.test(rt)) return pick('m11');
+    if (/estatistica|media|moda|mediana|grafico|tabela/.test(rt)) return pick('m13');
+    if (/inteiro|numeros naturais|adicao|subtracao|multiplicacao|divisao de|divisor|multiplo|primos|dizima|raciona|fracao|fracoes|decima|mmc|mdc|divisibilidade|operacoes fundamentais|conjuntos numericos|aritmetica|potenciac|radiciac/.test(rt)) return pick('m1');
+    if (/problema/.test(rt)) return pick('m10');
+  }
+
+  // 3) INFORMÁTICA (i1..i5 e a7)
+  if (/informatica/.test(rs) || rawSubj === 'Informática') {
+    if (/seguranca da informacao|malware|virus|worm|trojan|ransomware|phishing|backup|firewall|antivirus|criptografia/.test(rt)) return pick('a7');
+    if (/excel|planilha|calc\b/.test(rt)) return pick('i3');
+    if (/word|editor de texto|writer/.test(rt)) return pick('i2');
+    if (/windows|sistema operacional|explorador de arquivos|atalhos do windows/.test(rt)) return pick('i1');
+    if (/correio eletronico|e-?mail|outlook|webmail|smtp|imap|pop3/.test(rt)) return pick('i4');
+    if (/internet|navegador|browser|chrome|edge|firefox|intranet|url|http|cloud|nuvem|busca/.test(rt)) return pick('i5');
+  }
+
+  // 4) ESPECÍFICOS (e1..e9, a1..a7, s1..s8) — regras de alta precisão por matéria/assunto do Tec Concursos
+  if (/\bafo\b|orcament|direito financeiro|contabilidade publica|funcoes de governo|\bppa\b|\bldo\b|\bloa\b|empenho|liquidacao|restos a pagar|credito adicional|4\.?320|\blrf\b|receita publica|despesa publica|ciclo orcamentario/.test(pool)) return pick('a6');
+  if (/licitac|14\.?133|8\.?666|10\.?520|pregao|concorrencia|dialogo competitivo|inexigibilidade|dispensa|contratacao direta|contrato administrativo|contratos administrativos|fase preparatoria|termo de referencia|estudo tecnico preliminar|agente de contratacao|habilitacao|criterios? de julgamento|registro de precos|credenciamento|procedimentos auxiliares|adjudicacao|homologacao|infracoes e sancoes|irregularidades.*14\.?133/.test(pool)) return pick('e6');
+  // Se a matéria é Direito Administrativo e o subtópico é genérico ("Disposições Preliminares", "Agentes Públicos", "Irregularidades"), checa se o enunciado cita 14.133 / licitação
+  if (/direito administrativo/.test(rs) && /14\.?133|licitac|pregao|licitatorio|edital de licitacao|agente de contratacao/.test(rq)) return pick('e6');
+  if (/fiscalizacao de contrato|fiscal do contrato|gestor do contrato|acompanhamento e fiscalizacao|recebimento provisorio|recebimento definitivo/.test(pool)) return pick('s6') || pick('e6');
+  if (/compras publicas/.test(pool)) return pick('a5') || pick('e6');
+  if (/direito penal|crimes? contra a administracao|peculat|concuss|corrupcao|fins penais|312|327|prevaric|condescendencia|advocacia administrativa|desacato|resistencia|desobediencia|usurpacao|excesso de exacao/.test(pool)) return pick('s1');
+  if (/\blgpd\b|13\.?709|protecao de dados|direito digital|dado pessoal|dado sensivel|\banpd\b/.test(pool)) return pick('e7');
+  if (/arquivolog|protocolo|tabela de temporalidade|tres idades|arquivo corrente|arquivo permanente|proveniencia|organicidade|8\.?159|classificacao de documentos|metodos de arquivamento|gestao de documentos/.test(pool)) return pick('e4');
+  if (/estoque|logistic|curva abc|peps|ueps|ponto de pedido|giro de estoque|cadeia de suprimentos/.test(pool)) return pick('s3') || pick('e5');
+  if (/recursos materiais|almoxarif|patrimon|tombamento|bens inserviveis|classificacao de materi|materiais de consumo|material permanente|inventario/.test(pool)) return pick('e5');
+  if (/etica|1\.?171|deontolog|comissao de etica|improbidade|8\.?429/.test(pool)) return pick('e8');
+  if (/seguranca e saude|seguranca do trabalho|riscos? ocupacion|riscos? ambienta|acidente de trabalho|acidente de trajeto|mapa de riscos|incendio|extintor|\bepi\b|\bepc\b|\bcipa\b|sesmt|nr-?5|nr-?6|\bsst\b/.test(pool)) return pick('s7');
+  if (/planta|croqui|escala|corte|fachada|projeto|desenho tecnico|manual tecnico/.test(pool)) return pick('s5');
+  if (/manutencao|preventiva|corretiva|preditiva|ordem de servico|predial/.test(pool)) return pick('s4');
+  if (/agenda|reuni(?:ao|oes)|evento|cerimonial|precedencia/.test(pool)) return pick('a4');
+  if (/oficio|memorando|ata\b|declaracao|certidao|atestado/.test(rt) && !/manual de redacao/.test(rt)) return pick('a3') || pick('e3');
+  if (/redacao oficial|manual de redacao|padrao oficio|pronome de tratamento|comunicacao administrativa|correspondencia/.test(pool)) return pick('e3');
+  if (/atendimento|13\.?460|ouvidoria|carta de servicos|qualidade no atendimento/.test(pool)) return pick('a1');
+  if (/relacoes interpessoais|trabalho em equipe|conflito|empatia|feedback|comunicacao verbal|escuta ativa/.test(pool)) return pick('e9');
+  if (/processo administrativo|9\.?784|fluxograma|mapeamento de processos|pdca|gestao de processos/.test(pool)) return pick('a2');
+  if (/indicador|relatorio tecnico|planilha de controle|eficiencia.*eficacia.*efetividade/.test(pool)) return pick('s2');
+  if (/direta e indireta|autarquia|fundacao|empresa publica|sociedade de economia mista|desconcentracao|descentralizacao|organizacao administrativa|orgaos publicos/.test(pool)) return pick('e2');
+  if (/principios|limpe|arts?\.?\s*37|legalidade|impessoalidade|moralidade|publicidade|autotutela|supremacia|indisponibilidade|direito constitucional|administracao geral e publica|direito administrativo/.test(pool)) return pick('e1');
+
+  if (rawTid && byTid[rawTid]) return rawTid;
+  if (!cleanT) return '';
+  if (nameIdx[rt]) return nameIdx[rt];
+  if (typeof resolveTopicByName === 'function') {
+    const r = resolveTopicByName(cleanT, rawSubj || '');
+    if (r && r.topic && byTid[r.topic.id]) return r.topic.id;
+  }
+  return '';
 }
 function getRealTopicCoverage() {
   const topics = getTopics();
@@ -7209,7 +7516,8 @@ function getRealTopicCoverage() {
     unlinkedBySubj[s].a += a;
   };
   const radarGroups = {};
-  const addRadar = (grp, subLabel, tid, subj, n, a) => {
+  const matchTid = matchEditalTid;
+  const addRadar = (grp, subLabel, tid, subj, n, a, ck) => {
     if (!radarGroups[grp]) radarGroups[grp] = { label: grp, n: 0, a: 0, subs: {} };
     radarGroups[grp].n += n;
     radarGroups[grp].a += a;
@@ -7218,98 +7526,7 @@ function getRealTopicCoverage() {
     radarGroups[grp].subs[sk].n += n;
     radarGroups[grp].subs[sk].a += a;
     if (tid && !radarGroups[grp].subs[sk].tid) radarGroups[grp].subs[sk].tid = tid;
-  };
-  const matchTid = (rawTid, rawTopic, rawSubj, rawHeader, rawQ) => {
-    const cleanT = String(rawTopic || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão|Revisão IA)\)\s*$/i, '').trim();
-    const rs = normTxt(String(rawSubj || ''));
-    const rt = normTxt(cleanT);
-    const rh = normTxt(String(rawHeader || ''));
-    const rq = normTxt(String(rawQ || '').slice(0, 500));
-    const pool = [rs, rt, rh].filter(Boolean).join(' ');
-    const pick = id => byTid[id] ? id : '';
-
-    // 1) PORTUGUÊS (p1..p15) — mapeia nomenclaturas do Tec Concursos por palavras-chave
-    if (/portugues|lingua portuguesa/.test(rs) || rawSubj === 'Português') {
-      if (/crase/.test(rt)) return pick('p14');
-      if (/colocacao pronominal|proclise|enclise|mesoclise/.test(rt)) return pick('p15');
-      if (/concordancia verbal/.test(rt)) return pick('p10');
-      if (/concordancia nominal/.test(rt)) return pick('p11');
-      if (/concordancia/.test(rt)) return pick('p10');
-      if (/regencia nominal/.test(rt)) return pick('p13');
-      if (/regencia/.test(rt)) return pick('p12');
-      if (/pontuacao|virgula/.test(rt)) return pick('p5');
-      if (/acentuacao/.test(rt)) return pick('p4');
-      if (/ortografia|emprego das letras|hifen|porques/.test(rt)) return pick('p3');
-      if (/semantica|sinonimo|antonimo|paronimo|homonimo|polissemia|denotac|conotac|significac|sentido/.test(rt)) return pick('p2');
-      if (/pronome/.test(rt)) return pick('p7');
-      if (/verbo|vozes verbais|tempos e modos/.test(rt)) return pick('p8');
-      if (/adverbio|preposicao|conjunc|conectiv|coordenac|subordinac|oracoes|periodo composto/.test(rt)) return pick('p9');
-      if (/substantivo|adjetivo|numeral|artigo|morfologia|classes de palavras|formacao de palavras/.test(rt)) return pick('p6');
-      if (/interpretacao|compreensao|tipologia|genero|reescrita|coerencia|coesao|texto/.test(rt)) return pick('p1');
-    }
-
-    // 2) MATEMÁTICA & RACIOCÍNIO LÓGICO (m1..m14)
-    if (/matematica|raciocinio logico|estatistica/.test(rs) || rawSubj === 'Matemática') {
-      if (/raciocinio logico/.test(rs) || /proposic|tabela[- ]verdade|negacao|equivalencia|de morgan|sequencia|logica|argumentac|diagramas logicos/.test(rt)) return pick('m14');
-      if (/equac.*1|1.*grau|sistema.*equac|problemas do 1|inequac.*1/.test(rt)) return pick('m9');
-      if (/regra de tres composta/.test(rt)) return pick('m4');
-      if (/regra de tres/.test(rt)) return pick('m3');
-      if (/porcentag/.test(rt)) return pick('m5');
-      if (/juros compostos/.test(rt)) return pick('m7');
-      if (/juros simples|juros/.test(rt)) return pick('m6');
-      if (/razao|proporc|divisao proporcional|grandezas proporcionais/.test(rt)) return pick('m2');
-      if (/unidade.*medida|sistema metrico|conversao de unidades|comprimento|massa|capacidade|tempo/.test(rt)) return pick('m8');
-      if (/volume|solidos|paralelepipedo|cubo|cilindro|geometria espacial|prisma/.test(rt)) return pick('m12');
-      if (/area|perimetro|geometria plana|triangulo|quadrilatero|retangulo|circulo|circunferencia|poligono|pitagoras/.test(rt)) return pick('m11');
-      if (/estatistica|media|moda|mediana|grafico|tabela/.test(rt)) return pick('m13');
-      if (/inteiro|raciona|fracao|fracoes|decima|mmc|mdc|divisibilidade|operacoes fundamentais|conjuntos numericos|aritmetica|potenciac|radiciac/.test(rt)) return pick('m1');
-      if (/problema/.test(rt)) return pick('m10');
-    }
-
-    // 3) INFORMÁTICA (i1..i5 e a7)
-    if (/informatica/.test(rs) || rawSubj === 'Informática') {
-      if (/seguranca da informacao|malware|virus|worm|trojan|ransomware|phishing|backup|firewall|antivirus|criptografia/.test(rt)) return pick('a7');
-      if (/excel|planilha|calc\b/.test(rt)) return pick('i3');
-      if (/word|editor de texto|writer/.test(rt)) return pick('i2');
-      if (/windows|sistema operacional|explorador de arquivos|atalhos do windows/.test(rt)) return pick('i1');
-      if (/correio eletronico|e-?mail|outlook|webmail|smtp|imap|pop3/.test(rt)) return pick('i4');
-      if (/internet|navegador|browser|chrome|edge|firefox|intranet|url|http|cloud|nuvem|busca/.test(rt)) return pick('i5');
-    }
-
-    // 4) ESPECÍFICOS (e1..e9, a1..a7, s1..s8) — regras de alta precisão por matéria/assunto do Tec Concursos
-    if (/\bafo\b|orcament|direito financeiro|contabilidade publica|funcoes de governo|\bppa\b|\bldo\b|\bloa\b|empenho|liquidacao|restos a pagar|credito adicional|4\.?320|\blrf\b|receita publica|despesa publica|ciclo orcamentario/.test(pool)) return pick('a6');
-    if (/licitac|14\.?133|8\.?666|10\.?520|pregao|concorrencia|dialogo competitivo|inexigibilidade|dispensa|contratacao direta|contrato administrativo|contratos administrativos|fase preparatoria|termo de referencia|estudo tecnico preliminar|agente de contratacao|habilitacao|criterios? de julgamento|registro de precos|credenciamento|procedimentos auxiliares|adjudicacao|homologacao|infracoes e sancoes|irregularidades.*14\.?133/.test(pool)) return pick('e6');
-    // Se a matéria é Direito Administrativo e o subtópico é genérico ("Disposições Preliminares", "Agentes Públicos", "Irregularidades"), checa se o enunciado cita 14.133 / licitação
-    if (/direito administrativo/.test(rs) && /14\.?133|licitac|pregao|licitatorio|edital de licitacao|agente de contratacao/.test(rq)) return pick('e6');
-    if (/fiscalizacao de contrato|fiscal do contrato|gestor do contrato|acompanhamento e fiscalizacao|recebimento provisorio|recebimento definitivo/.test(pool)) return pick('s6') || pick('e6');
-    if (/compras publicas/.test(pool)) return pick('a5') || pick('e6');
-    if (/direito penal|crimes? contra a administracao|peculat|concuss|corrupcao|fins penais|312|327|prevaric|condescendencia|advocacia administrativa|desacato|resistencia|desobediencia|usurpacao|excesso de exacao/.test(pool)) return pick('s1');
-    if (/\blgpd\b|13\.?709|protecao de dados|direito digital|dado pessoal|dado sensivel|\banpd\b/.test(pool)) return pick('e7');
-    if (/arquivolog|protocolo|tabela de temporalidade|tres idades|arquivo corrente|arquivo permanente|proveniencia|organicidade|8\.?159|classificacao de documentos|metodos de arquivamento|gestao de documentos/.test(pool)) return pick('e4');
-    if (/estoque|logistic|curva abc|peps|ueps|ponto de pedido|giro de estoque|cadeia de suprimentos/.test(pool)) return pick('s3') || pick('e5');
-    if (/recursos materiais|almoxarif|patrimon|tombamento|bens inserviveis|classificacao de materi|materiais de consumo|material permanente|inventario/.test(pool)) return pick('e5');
-    if (/etica|1\.?171|deontolog|comissao de etica|improbidade|8\.?429/.test(pool)) return pick('e8');
-    if (/seguranca e saude|seguranca do trabalho|riscos? ocupacion|riscos? ambienta|acidente de trabalho|acidente de trajeto|mapa de riscos|incendio|extintor|\bepi\b|\bepc\b|\bcipa\b|sesmt|nr-?5|nr-?6|\bsst\b/.test(pool)) return pick('s7');
-    if (/planta|croqui|escala|corte|fachada|projeto|desenho tecnico|manual tecnico/.test(pool)) return pick('s5');
-    if (/manutencao|preventiva|corretiva|preditiva|ordem de servico|predial/.test(pool)) return pick('s4');
-    if (/agenda|reuni(?:ao|oes)|evento|cerimonial|precedencia/.test(pool)) return pick('a4');
-    if (/oficio|memorando|ata\b|declaracao|certidao|atestado/.test(rt) && !/manual de redacao/.test(rt)) return pick('a3') || pick('e3');
-    if (/redacao oficial|manual de redacao|padrao oficio|pronome de tratamento|comunicacao administrativa|correspondencia/.test(pool)) return pick('e3');
-    if (/atendimento|13\.?460|ouvidoria|carta de servicos|qualidade no atendimento/.test(pool)) return pick('a1');
-    if (/relacoes interpessoais|trabalho em equipe|conflito|empatia|feedback|comunicacao verbal|escuta ativa/.test(pool)) return pick('e9');
-    if (/processo administrativo|9\.?784|fluxograma|mapeamento de processos|pdca|gestao de processos/.test(pool)) return pick('a2');
-    if (/indicador|relatorio tecnico|planilha de controle|eficiencia.*eficacia.*efetividade/.test(pool)) return pick('s2');
-    if (/direta e indireta|autarquia|fundacao|empresa publica|sociedade de economia mista|desconcentracao|descentralizacao|organizacao administrativa|orgaos publicos/.test(pool)) return pick('e2');
-    if (/principios|limpe|art\.?\s*37|legalidade|impessoalidade|moralidade|publicidade|autotutela|supremacia|indisponibilidade|direito constitucional|administracao geral e publica|direito administrativo/.test(pool)) return pick('e1');
-
-    if (rawTid && byTid[rawTid]) return rawTid;
-    if (!cleanT) return '';
-    if (nameIdx[rt]) return nameIdx[rt];
-    if (typeof resolveTopicByName === 'function') {
-      const r = resolveTopicByName(cleanT, rawSubj || '');
-      if (r && r.topic && byTid[r.topic.id]) return r.topic.id;
-    }
-    return '';
+    if (ck) (radarGroups[grp].subs[sk].keys = radarGroups[grp].subs[sk].keys || new Set()).add(ck);
   };
 
   const qm = {};
@@ -7317,16 +7534,21 @@ function getRealTopicCoverage() {
   const custom = new Set((state.customQuestions || []).map(q => q.id));
   let totalN = 0, totalA = 0;
 
+  // Questão do banco respondida num simulado já entra pelo registro do simulado (item 3): não conta de novo aqui
+  const simLogKeys = new Set((state.qLog || []).filter(e => e && e.real && e.src === 'simulado' && isSetecEntry(e)).map(e => e.d + '|' + e.subj));
+  const simQids = new Set();
+  (state.customSims || []).forEach(sm => { if (sm && sm.exam !== 'CETESB') (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (q && simLogKeys.has(sm.date + '|' + q.subj)) simQids.add(it.qid); }); });
+
   // 1) Questões reais resolvidas direto no banco embutido
   Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
     const q = qm[id];
-    if (!q || q.selfCheck || custom.has(id) || /^(errq_|sq_|auto_)/.test(id)) return;
+    if (!q || q.selfCheck || simQids.has(id) || custom.has(id) || /^(errq_|sq_|auto_)/.test(id)) return;
     const ok = v === 'ok' ? 1 : 0;
     totalN++; totalA += ok;
     const tid = matchTid(q.tid, q.topic, q.subj);
     const tName = (tid && byTid[tid]) ? byTid[tid].t.name : (q.topic || '');
     const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : q.subj;
-    addRadar(_realRadarGroup(tSubj, tName), tName || tSubj, tid, tSubj, 1, ok);
+    addRadar(radarGroupFor(tSubj, tName, tid, getClassRule(q.subj, q.topic)), tName || tSubj, tid, tSubj, 1, ok, classKey(q.subj, q.topic));
     if (tid && byTid[tid]) { byTid[tid].n++; byTid[tid].a += ok; }
     else addUnlinked(q.subj, 1, ok);
   });
@@ -7352,12 +7574,14 @@ function getRealTopicCoverage() {
       totalN++; totalA += ok;
       const rawSubjStr = String(raw.rawSubj || '').trim();
       const rawTopicStr = String(raw.rawTopic || '').trim();
-      const grp = _realRadarGroup(rawSubjStr, rawTopicStr || rawSubjStr);
+      const noInfo = isGenericTopic(rawTopicStr) && !hasRawSubj(rawSubjStr), rowKeySubj = noInfo ? 'id:' + raw.id : rawSubjStr;
+      const rule = getClassRule(rowKeySubj, rawTopicStr), rcTid = (classFromValue(rule) || {}).tid;
+      const grp = radarGroupFor(rawSubjStr, rawTopicStr || rawSubjStr, matchTid('', rawTopicStr, rawSubjStr, raw.rawHeader || '', raw.q || ''), rule);
       const normSubj = grp === 'Língua Portuguesa' ? 'Português' : (grp === 'Matemática' ? 'Matemática' : (grp === 'Informática' ? 'Informática' : 'Específicos'));
-      const tid = matchTid('', rawTopicStr, rawSubjStr || normSubj, raw.rawHeader || '', raw.q || '');
-      let subLabel = rawTopicStr || ((tid && byTid[tid]) ? byTid[tid].t.name : (rawSubjStr || normSubj));
+      const tid = rcTid || matchTid('', rawTopicStr, rawSubjStr || normSubj, raw.rawHeader || '', raw.q || '');
+      let subLabel = (noInfo && !tid ? 'Sem assunto · ' + String(raw.q || raw.id).replace(/\s+/g, ' ').slice(0, 70) : '') || rawTopicStr || ((tid && byTid[tid]) ? byTid[tid].t.name : (rawSubjStr || normSubj));
       if (tid === 'e6' && !/licitac/i.test(subLabel)) subLabel = 'Licitações (Lei 14.133) · ' + subLabel;
-      addRadar(grp, subLabel, tid, normSubj, 1, ok);
+      addRadar(grp, subLabel, tid, normSubj, 1, ok, classKey(rowKeySubj, rawTopicStr));
       if (tid && byTid[tid]) { byTid[tid].n++; byTid[tid].a += ok; }
       else addUnlinked(normSubj, 1, ok);
     });
@@ -7369,15 +7593,32 @@ function getRealTopicCoverage() {
       const tid = matchTid(s.tid, cleanTopic, s.subj);
       const tName = cleanTopic || ((tid && byTid[tid]) ? byTid[tid].t.name : s.subj);
       const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : s.subj;
-      addRadar(_realRadarGroup(tSubj, cleanTopic || tName), tName, tid, tSubj, n, a);
+      addRadar(radarGroupFor(tSubj, cleanTopic || tName, tid, getClassRule(s.subj, cleanTopic)), tName, tid, tSubj, n, a, classKey(s.subj, cleanTopic));
       if (tid && byTid[tid]) { byTid[tid].n += n; byTid[tid].a += a; }
       else addUnlinked(s.subj, n, a);
     });
   }
 
   // 3) Demais registros de questões reais no qLog (sessões manuais reais e simulados reais; nunca soma de novo itens da extensão)
+  // Simulado feito no site: o registro guarda só "Específicos: 39 questões"; aqui abre pelo assunto de cada questão respondida
+  const simPool = {}, simLog = {}, simDone = new Set();
+  (state.customSims || []).forEach(sm => {
+    if (!sm || !sm.date || (sm.exam && sm.exam === 'CETESB')) return;
+    (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (!q) return; const k = sm.date + '|' + q.subj, p = simPool[k] || (simPool[k] = { n: 0, a: 0, l: [] }); const ok = it.chosen === q.ans ? 1 : 0; p.n++; p.a += ok; p.l.push([q, ok]); });
+  });
+  (state.qLog || []).forEach(e => { if (!e || !e.real || e.src !== 'simulado' || !isSetecEntry(e)) return; const k = e.d + '|' + e.subj, x = simLog[k] || (simLog[k] = { n: 0, a: 0 }); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; });
+  Object.keys(simLog).forEach(k => {
+    const p = simPool[k]; if (!p || p.n !== simLog[k].n || p.a !== simLog[k].a) return; // não bate exato: mantém o registro original
+    simDone.add(k); totalN += p.n; totalA += p.a;
+    p.l.forEach(([q, ok]) => {
+      const tid = matchTid(q.tid, q.topic, q.subj), T = tid && byTid[tid] ? byTid[tid].t : null;
+      addRadar(radarGroupFor(T ? T.subj : q.subj, T ? T.name : q.topic, tid, getClassRule(q.subj, q.topic)), T ? T.name : (q.topic || q.subj), tid, T ? T.subj : q.subj, 1, ok, classKey(q.subj, q.topic));
+      if (T) { byTid[tid].n++; byTid[tid].a += ok; } else addUnlinked(q.subj, 1, ok);
+    });
+  });
   const seenQLogIds = new Set();
   (state.qLog || []).forEach(e => {
+    if (e && e.src === 'simulado' && e.real && simDone.has(e.d + '|' + e.subj) && isSetecEntry(e)) return;
     if (!e || !e.real || !isSetecEntry(e) || e.src === 'banco' || !(Number(e.n) > 0)) return;
     if (e.id && seenQLogIds.has(e.id)) return;
     if (e.id) seenQLogIds.add(e.id);
@@ -7386,17 +7627,20 @@ function getRealTopicCoverage() {
     const n = Number(e.n) || 0, a = Number(e.a) || 0;
     totalN += n; totalA += a;
     const hintTopic = e.topic || '';
-    const tid = matchTid(e.tid, hintTopic, e.subj);
-    const tName = (tid && byTid[tid]) ? byTid[tid].t.name : (hintTopic || e.subj);
+    // Sem assunto no registro: cada sessão vira uma linha própria, que dá para classificar à mão
+    const noTopic = !e.tid && isGenericTopic(hintTopic), rowSubj = noTopic && e.id ? 'id:' + e.id : e.subj;
+    const rule = getClassRule(rowSubj, hintTopic), rc = classFromValue(rule);
+    const tid = matchTid(rc && rc.tid ? rc.tid : e.tid, hintTopic, e.subj);
+    const tName = (tid && byTid[tid]) ? byTid[tid].t.name : (noTopic ? `${/simulado/.test(e.src) ? 'Simulado' : 'Sessão'} de ${fmtDateBR(e.d)} · sem assunto` : (hintTopic || e.subj));
     const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : e.subj;
-    addRadar(_realRadarGroup(tSubj, hintTopic || tName), tName, tid, tSubj, n, a);
+    addRadar(radarGroupFor(tSubj, hintTopic || (tid ? tName : ''), tid, rule), tName, tid, tSubj, n, a, classKey(rowSubj, hintTopic));
     if (tid && byTid[tid]) { byTid[tid].n += n; byTid[tid].a += a; }
     else addUnlinked(e.subj, n, a);
   });
 
   // Inclui também os tópicos do edital com 0 questões dentro do seu grupo do Radar (para aparecer no acordeão)
   topics.forEach(t => {
-    const grp = _realRadarGroup(t.subj, t.name);
+    const grp = radarGroupOfTid(t.id) || _realRadarGroup(t.subj, t.name);
     if (!radarGroups[grp]) radarGroups[grp] = { label: grp, n: 0, a: 0, subs: {} };
     if (!radarGroups[grp].subs[t.name]) {
       radarGroups[grp].subs[t.name] = { label: t.name, tid: t.id, subj: t.subj, n: 0, a: 0 };
@@ -7424,7 +7668,7 @@ function getRealTopicCoverage() {
     'Administração de Recursos Materiais', 'Direito Administrativo', 'Informática',
     'AFO', 'Direito Penal', 'Administração Geral e Pública',
     'Direito Constitucional', 'Ética no Serviço Público', 'Engenharia / Manutenção',
-    'Direito Digital (LGPD)', 'Segurança e Saúde no Trabalho (SST)', 'Secretariado / Redação Oficial', 'Outros'
+    'Direito Digital (LGPD)', 'Segurança e Saúde no Trabalho (SST)', 'Secretariado / Redação Oficial', RADAR_GENERIC, RADAR_NONE
   ];
   const radarAll = radarOrder.map(k => {
     const g = radarGroups[k] || { n: 0, a: 0, subs: {} };
@@ -7433,7 +7677,7 @@ function getRealTopicCoverage() {
     const subs = Object.values(g.subs || {}).map(s => {
       const se = Math.max(0, s.n - s.a);
       const sp = s.n ? Math.round(s.a / s.n * 100) : 0;
-      return { label: s.label, tid: s.tid, subj: s.subj, n: s.n, a: s.a, e: se, p: sp, ep: s.n ? (100 - sp) : 0 };
+      return { label: s.label, keys: [...(s.keys || [])], tid: s.tid, subj: s.subj, n: s.n, a: s.a, e: se, p: sp, ep: s.n ? (100 - sp) : 0 };
     }).sort((x, y) => {
       if (x.n === 0 && y.n === 0) return x.label.localeCompare(y.label);
       if (x.n === 0) return 1;
@@ -7518,7 +7762,7 @@ function redoErrorsOfTopic(i) {
   if (ensureAllErrorQuestions()) saveState();
   const idSet = new Set(getAllQuestions().map(q => q.id));
   const practiceIds = new Set(getPracticeQuestions().map(q => q.id));
-  const qids = [...new Set(getAllErrors().filter(e => !e.rev && (e.topic || e.subj || 'Geral') === x.topic && errorHasClickableQ(e, practiceIds)).map(e => e.qid))];
+  const qids = [...new Set(getAllErrors().filter(e => isErrPend(e) && (e.topic || e.subj || 'Geral') === x.topic && errorHasClickableQ(e, practiceIds)).map(e => e.qid))];
   if (!qids.length) { showToast('Nenhum erro com questão clicável nesse assunto: revise no Caderno de erros.'); return; }
   goView('questoes');
   solverFilter = { subj:'', lv:'', onlyWrong:false, onlyStudied:false, onlyReview:false, notebookId:null, workoutIds: qids, workoutLabel: `Refazendo erros: ${x.topic.slice(0, 30)} (${qids.length})` };
@@ -7994,7 +8238,7 @@ function renderAnalytics() {
     // Radar por grandes matérias (nomenclatura Tec Concursos) + Barras Verde/Vermelho por Matéria
     const radarItems = cov.radarList || [];
     const tecBars = (cov.radarAll || [])
-      .filter(x => x.n > 0 || x.label !== 'Outros')
+      .filter(x => x.n > 0 || (x.label !== RADAR_NONE && x.label !== RADAR_GENERIC))
       .sort((a, b) => {
         if (a.n === 0 && b.n === 0) return a.label.localeCompare(b.label);
         if (a.n === 0) return 1;
@@ -8083,7 +8327,7 @@ function renderAnalytics() {
               <div style="border-top:1px solid var(--border);padding:6px 12px 8px 28px;display:flex;flex-direction:column;gap:5px;background:var(--surface);">
                 ${(m.subs && m.subs.length) ? m.subs.map(sub => `
                   <div style="display:grid;grid-template-columns:minmax(160px,1.6fr) 54px minmax(120px,1.4fr) 150px;align-items:center;gap:12px;padding:4px 2px;font-size:12px;${sub.tid?'cursor:pointer;':''}" ${sub.tid?`onclick="goToTopicQuestions('${sub.tid}')" title="Clique para praticar ${escHtml(sub.label)}"`:''}>
-                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${sub.n?'var(--text)':'var(--text-muted)'};" title="${escHtml(sub.label)}">${escHtml(sub.label)}</span>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${sub.n?'var(--text)':'var(--text-muted)'};" title="${escHtml(sub.label)}">${sub.n && sub.keys.length ? `<button type="button" title="Mudar a classificação deste assunto" onclick="event.stopPropagation();openClassifyRadar(this.dataset.k,this.dataset.l,'${sub.tid || ''}')" data-k="${escHtml(JSON.stringify(sub.keys))}" data-l="${escHtml(sub.label)}" style="border:none;background:none;cursor:pointer;color:var(--primary);font-weight:700;padding:0 6px 0 0;">✎${m.label === RADAR_NONE || m.label === RADAR_GENERIC ? ' Classificar' : ''}</button>` : ''}${escHtml(sub.label)}</span>
                     <span class="tabular" style="text-align:right;color:var(--text-muted);">${sub.n} q</span>
                     ${sub.n ? `
                       <div style="height:8px;border-radius:99px;overflow:hidden;display:flex;background:var(--bar-track);">
@@ -8275,11 +8519,13 @@ function renderAnalytics() {
     },30);
 
   } else if (anaTab==='erros') {
-    const ae = getAllErrors(), pend = ae.filter(e => !e.rev), cured = ae.length - pend.length;
+    const ae = getAllErrors(), pend = ae.filter(isErrPend), cured = ae.length - pend.length;
+    const nRev = ae.filter(e => getErrorStage(e) === 'rev').length;
     const curePct = ae.length ? Math.round(cured / ae.length * 100) : 0;
     const from7 = getLastNDaysISO(7)[0], new7 = ae.filter(e => (e.date || '') >= from7).length;
-    const bySubj = SUBJ3.map(([s, col]) => { const l = ae.filter(e => (e.subj === 'Informática' ? 'Específicos' : e.subj) === s); const p = l.filter(e => !e.rev).length; return { s, col, n: l.length, p, pct: l.length ? Math.round((l.length - p) / l.length * 100) : 0 }; });
-    const mc = {}; ae.forEach(e => { const k = e.mot || 'Não classificado'; mc[k] = (mc[k] || 0) + 1; });
+    // As mesmas 4 matérias (e os mesmos números) da tela Hoje e do Caderno de erros
+    const bySubj = [...SUBJ3, ['Informática', '#0891B2'], ...(ae.some(e => !MAIN_SUBJS.includes(e.subj)) ? [['A classificar', '#D97706']] : [])].map(([s, col]) => { const l = ae.filter(e => s === 'A classificar' ? !MAIN_SUBJS.includes(e.subj) : e.subj === s); const p = l.filter(isErrPend).length; return { s, col, n: l.length, p, pct: l.length ? Math.round((l.length - p) / l.length * 100) : 0 }; });
+    const mc = {}; pend.forEach(e => { const k = e.mot || 'Não classificado'; mc[k] = (mc[k] || 0) + 1; });
     const mots = Object.entries(mc).sort((a, b) => b[1] - a[1]), motMax = Math.max(1, ...mots.map(m => m[1]));
     const MOT_COL = { 'Falta de conhecimento': '#DC2626', 'Esquecimento': '#F59E0B', 'Erro de interpretação': '#8B5CF6', 'Desatenção': '#EC4899' };
     const tp = {}; pend.forEach(e => { const k = (e.topic || e.subj || 'Geral'); const x = tp[k] || (tp[k] = { topic: k, subj: e.subj, n: 0, last: '' }); x.n++; if ((e.date || '') > x.last) x.last = e.date || ''; });
@@ -8287,9 +8533,8 @@ function renderAnalytics() {
     const kpi = (lbl, val, sub, col) => `<div class="card" style="padding:12px 14px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">${lbl}</div><div class="font-display tabular" style="font-size:26px;font-weight:800;color:${col || 'var(--text)'};line-height:1.2;">${val}</div><div style="font-size:11px;color:var(--text-muted);">${sub}</div></div>`;
     box.innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
-        ${kpi('Erros no caderno', ae.length.toLocaleString('pt-BR'), 'total registrado')}
         ${kpi('Pendentes', pend.length.toLocaleString('pt-BR'), 'ainda não refeitos certo', '#DC2626')}
-        ${kpi('Superados', curePct + '%', cured.toLocaleString('pt-BR') + ' refeitos certo', '#16A34A')}
+        ${kpi('Resolvidos', curePct + '%', `${nRev} superados + ${cured - nRev} em andamento`, '#16A34A')}
         ${kpi('Novos (7 dias)', new7, 'erros desta semana', '#F59E0B')}
       </div>
       <div class="grid-2" style="margin-bottom:14px;">
@@ -8297,13 +8542,13 @@ function renderAnalytics() {
           ${bySubj.map(x => `<div style="margin:8px 0 14px;">
             <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;">
               <span style="font-weight:700;font-size:13.5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.col};margin-right:6px;"></span>${x.s}</span>
-              <span class="tabular" style="font-size:12px;color:var(--text-muted);"><strong style="color:#DC2626;font-size:15px;">${x.p}</strong> pendentes de ${x.n}</span></div>
+              <span class="tabular" style="font-size:12px;color:var(--text-muted);"><strong style="color:#DC2626;font-size:15px;">${x.p}</strong> pendente${x.p === 1 ? '' : 's'}</span></div>
             <div style="height:12px;border-radius:99px;background:rgba(220,38,38,0.22);overflow:hidden;"><div style="height:100%;width:${x.pct}%;background:#16A34A;border-radius:99px;"></div></div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${x.pct}% superados</div></div>`).join('')}
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${x.pct}% já resolvidos</div></div>`).join('')}
         </div>
-        <div class="card"><div class="card-header"><div class="card-title">Por que errei</div></div>
+        <div class="card"><div class="card-header"><div class="card-title">Por que errei · só pendentes</div></div>
           ${mots.map(([m, n]) => `<div style="margin:8px 0 12px;">
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><span style="font-weight:600;">${escHtml(m)}</span><span class="tabular"><strong>${n}</strong> <span style="color:var(--text-muted);">· ${Math.round(n / Math.max(1, ae.length) * 100)}%</span></span></div>
+            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><span style="font-weight:600;">${escHtml(m)}</span><span class="tabular"><strong>${n}</strong> <span style="color:var(--text-muted);">· ${Math.round(n / Math.max(1, pend.length) * 100)}%</span></span></div>
             <div style="height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${(n / motMax * 100).toFixed(1)}%;background:${MOT_COL[m] || '#64748B'};border-radius:99px;"></div></div></div>`).join('')}
         </div>
       </div>
@@ -8579,20 +8824,20 @@ function moveTodayTaskToPlanDay(idx) {
   if (!dst) return;
   const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
   t.dayNum = targetDayNum;
-  t.date = dst.date ? dst.date : (targetDayNum > activeDayNum ? null : getTodayISO());
+  t.date = targetDayNum === activeDayNum ? getTodayISO() : planDateForDay(targetDayNum, activeDayNum);
   saveState();
   closeModal();
   renderHome();
   if (currentView === 'plano') renderPlan();
   if (window.lucide) lucide.createIcons();
-  showToast(`Atividade movida para o Dia ${targetDayNum} do plano!`);
+  showToast(`Atividade movida para ${fmtDateBR(t.date)} (Dia ${targetDayNum} do plano)!`);
 }
 
 function getTasksForPlanDay(dayNum, activeDayNum) {
   const list = [];
   (state.todayTasks || []).forEach((t, idx) => {
     if (!t) return;
-    const assigned = Number(t.dayNum) || activeDayNum;
+    const assigned = t.date === getTodayISO() ? activeDayNum : (Number(t.dayNum) || activeDayNum);
     // Tarefa sem dia fixo já concluída num dia anterior não fica pendurada no dia atual do plano
     if (!t.dayNum && t.done && t.doneAt && t.doneAt !== getTodayISO()) return;
     if (assigned === dayNum) list.push({ t, idx });
@@ -8687,7 +8932,7 @@ function renderPlan(){
         ${renderPlanDayBlockRows(c, 'b1')}
         ${renderPlanDayBlockRows(c, 'b2')}
         ${extraTasks.map(({ t, idx }) => {
-          const isOv = Boolean(!t.done && ((t.date && t.date < todayISO) || (t.dayNum && Number(t.dayNum) < activeDayNum)));
+          const isOv = Boolean(!t.done && (t.date ? t.date < todayISO : (t.dayNum && Number(t.dayNum) < activeDayNum)));
           const safeTop = String(t.topic || '').replace(/'/g, '');
           return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${isOv ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
             <button class="task-check ${t.done?'done':''}" onclick="toggleTask(${idx})">${t.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
@@ -8754,7 +8999,9 @@ function renderPlan(){
 function openAddActivityModal(targetDayNum) {
   const days = getPlanDays();
   const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
-  const defDay = Number(targetDayNum) || activeDayNum;
+  const today = getTodayISO(), tomorrow = addDaysISO(today, 1);
+  const defDate = targetDayNum ? planDateForDay(Number(targetDayNum), activeDayNum) : today;
+  const setDate = d => `document.getElementById('naDate').value='${d}';updateNaDateInfo();`;
   const pendRevs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
   openModal(`
     <h3 style="font-size:17px;margin-bottom:10px;">Adicionar atividade ao plano</h3>
@@ -8768,10 +9015,13 @@ function openAddActivityModal(targetDayNum) {
       ${[['Simulado minhas dificuldades · ambos os cargos (40 q, 3h)', 180], ['Simulado Agente Administrativo (40 q, 3h)', 180], ['Simulado Suporte Técnico (40 q + dissertativa, 3h30)', 210], ['Correção de simulado + erros para o caderno', 120], ['Prova dissertativa: treino cronometrado + correção', 60]].map(([t, m]) => `<button type="button" class="btn btn-soft btn-sm" style="font-size:11px;padding:4px 8px;" onclick="document.getElementById('naSubj').value='Específicos';document.getElementById('naTopic').value=${JSON.stringify(t).replace(/"/g, '&quot;')};document.getElementById('naMin').value=${m};">${escHtml(t.split(' (')[0])}</button>`).join('')}
     </div>
     <div style="margin-bottom:12px;">
-      <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Dia no Plano de Estudos</label>
-      <select class="select-box" id="naDayNum">
-        ${days.map(d => `<option value="${d.dayNum}" ${d.dayNum===defDay?'selected':''}>Dia ${d.dayNum} (${d.date ? fmtDateBR(d.date) : 'Flexível'})${d.dayNum===activeDayNum ? ' · Hoje' : ''}</option>`).join('')}
-      </select>
+      <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Para quando?</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn btn-soft btn-sm" onclick="${setDate(today)}">Hoje</button>
+        <button type="button" class="btn btn-soft btn-sm" onclick="${setDate(tomorrow)}">Amanhã</button>
+        <input class="input" type="date" id="naDate" value="${defDate < today ? today : defDate}" min="${today}" onchange="updateNaDateInfo()" style="width:auto;flex:1;min-width:140px;" />
+      </div>
+      <div id="naDateInfo" style="font-size:11.5px;color:var(--text-muted);margin-top:5px;"></div>
     </div>
     ${pendRevs.length ? `
       <div style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px;">
@@ -8789,12 +9039,22 @@ function openAddActivityModal(targetDayNum) {
       <button class="btn btn-primary" onclick="saveNewPlanActivity()">Salvar</button>
     </div>
   `);
+  updateNaDateInfo();
+}
+/* Data escolhida em "Adicionar atividade": a atividade sempre guarda a data do calendário */
+function readNaDate() {
+  const today = getTodayISO(), v = document.getElementById('naDate')?.value || today;
+  const date = v < today ? today : v;
+  return { date, dayNum: planDayForDate(date), isToday: date === today };
+}
+function updateNaDateInfo() {
+  const el = document.getElementById('naDateInfo'); if (!el) return;
+  const { date, dayNum, isToday } = readNaDate();
+  el.textContent = isToday ? 'Entra agora no Plano de hoje.' : `Aparece sozinha no Plano de hoje em ${fmtDateBR(date)} (${getWeekdayShortBR(date)}) · Dia ${dayNum} do plano.`;
 }
 
 function saveNewPlanActivity() {
-  const days = getPlanDays();
-  const dayNum = Number(document.getElementById('naDayNum')?.value) || getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
-  const dObj = days.find(d => d.dayNum === dayNum);
+  const { date, dayNum, isToday } = readNaDate();
   state.todayTasks.push({
     id: 't' + Date.now(),
     subj: document.getElementById('naSubj').value,
@@ -8802,14 +9062,14 @@ function saveNewPlanActivity() {
     min: Number(document.getElementById('naMin').value) || 60,
     done: false,
     dayNum,
-    date: (dObj && dObj.date) ? dObj.date : (dayNum > getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum ? null : getTodayISO()) // dia futuro sem data: aparece quando o dia chegar
+    date
   });
   saveState();
   closeModal();
   renderHome();
   if (currentView === 'plano') renderPlan();
   if (window.lucide) lucide.createIcons();
-  showToast(dayNum > getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum ? `Adicionada ao Dia ${dayNum} do plano.` : `Adicionada ao Dia ${dayNum} e ao Plano de hoje!`);
+  showToast(isToday ? 'Adicionada ao Plano de hoje!' : `Agendada para ${fmtDateBR(date)}: vai aparecer no Plano de hoje nesse dia.`);
 }
 
 function addPickedReviewToToday() {
@@ -8818,9 +9078,7 @@ function addPickedReviewToToday() {
   const pendRevs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
   const r = pendRevs[Number(sel.value)];
   if (!r) return;
-  const days = getPlanDays();
-  const dayNum = Number(document.getElementById('naDayNum')?.value) || getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
-  const dObj = days.find(d => d.dayNum === dayNum);
+  const { date, dayNum, isToday } = readNaDate();
   state.todayTasks.push({
     id: 'revt_' + Date.now(),
     subj: r.subj || 'Geral',
@@ -8829,14 +9087,14 @@ function addPickedReviewToToday() {
     done: false,
     isReview: true,
     dayNum,
-    date: (dObj && dObj.date) ? dObj.date : (dayNum > getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum ? null : getTodayISO()) // dia futuro sem data: aparece quando o dia chegar
+    date
   });
   saveState();
   closeModal();
   renderHome();
   if (currentView === 'plano') renderPlan();
   if (window.lucide) lucide.createIcons();
-  showToast(`Revisão adicionada ao Dia ${dayNum} e ao Plano de hoje!`);
+  showToast(isToday ? 'Revisão adicionada ao Plano de hoje!' : `Revisão agendada para ${fmtDateBR(date)}!`);
 }
 
 let masteryFilter='todos';
@@ -9527,7 +9785,7 @@ function getSimBuilderPool(opts) {
   }
 
   const solved = (state && state.solvedQIds) || {};
-  const errQids = new Set([...(state.wrongQIds || []), ...(typeof getAllErrors === 'function' ? getAllErrors().filter(e => !e.rev && e.qid).map(e => e.qid) : [])]);
+  const errQids = getWrongPracticeIds(getAllQuestions());
   const revTids = new Set(typeof getAllReviews === 'function' ? getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').map(r => r.tid).filter(Boolean) : []);
   const lowPerfTids = new Set(typeof computeTopicPriorityIndex === 'function' ? computeTopicPriorityIndex().slice(0, 12).map(p => p.tid).filter(Boolean) : []);
 
@@ -9548,7 +9806,7 @@ function getSimBuilderPool(opts) {
       if ((selCargo.includes('adm') && qCargo.includes('sup')) || (selCargo.includes('sup') && qCargo.includes('adm'))) return false;
     }
     if (modality === 'ineditas' && solved[q.id]) return false;
-    if (modality === 'erros' && solved[q.id] !== 'err' && !errQids.has(q.id)) return false;
+    if (modality === 'erros' && !errQids.has(q.id)) return false;
     if (modality === 'erros_revisados') {
       const revErrQids = new Set(typeof getAllErrors === 'function' ? getAllErrors().filter(e => { const st = getErrorStage(e); return st === 'trat' || st === 'cons' || st === 'rev'; }).map(e => e.qid).filter(Boolean) : []);
       if (!revErrQids.has(q.id)) return false;
@@ -9936,7 +10194,7 @@ function finishCustomSimExam(force) {
     const linked = (typeof getErrorsForQid === 'function') ? getErrorsForQid(q.id) : [];
     if (!isOk) {
       if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
-      if (linked.length) linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'trat'); });
+      if (linked.length) linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'pend'); });
       else {
         state.customErrors.unshift({
           id: 'ce_' + Date.now() + '_' + i,
@@ -10568,6 +10826,7 @@ function startSimFromFilteredErrors() {
   goView('simulados');
 }
 function renderErrors(){
+  try { runErrorHousekeeping(); } catch (e) { console.warn('erros: arrumação', e); }
   renderAttentionPoints();
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
   const so=document.getElementById('errSortOrder')?.value||'new';
@@ -10580,7 +10839,7 @@ function renderErrors(){
       ['trat','Em tratamento',cTrat,'var(--warn)','Reincidências ou com lembrete em revisão'],
       ['cons','Em consolidação',cCons,'var(--primary)','Acertou a mesma questão; falta confirmar em outra'],
       ['rev','Superados',cRev,'var(--success)','Conceito confirmado em outra questão/dia']
-    ].map(([k,lbl,cnt,col,tip])=>`<button type="button" title="${tip}" onclick="document.getElementById('errStatusFilter').value=(document.getElementById('errStatusFilter').value==='${k}'?'':'${k}');renderErrors();" style="text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface);border:${stf===k?'2px solid '+col:'1px solid var(--border)'};cursor:pointer;">
+    ].map(([k,lbl,cnt,col,tip])=>`<button type="button" title="${tip}" onclick="document.getElementById('errStatusFilter').value=(document.getElementById('errStatusFilter').value==='${k}'?'pend':'${k}');renderErrors();" style="text-align:left;padding:10px 12px;border-radius:12px;background:var(--surface);border:${stf===k?'2px solid '+col:'1px solid var(--border)'};cursor:pointer;">
       <div style="font-size:11px;color:var(--text-muted);font-weight:600;">${lbl}</div>
       <div class="tabular" style="font-size:20px;font-weight:800;color:${col};line-height:1.2;margin-top:2px;">${cnt}</div>
     </button>`).join('')}
@@ -10612,7 +10871,7 @@ function renderErrors(){
   renderErrTopicOptions(allE);
   const list=allE.filter(errFilterPredicate())
     .map((e,i)=>[e,i]).sort((x,y)=>{ const pp=(getErrorStage(x[0])==='pend'?0:1)-(getErrorStage(y[0])==='pend'?0:1); if(pp) return pp; const c=String(x[0].date||'').localeCompare(String(y[0].date||'')); return (so==='old'?c:-c) || x[1]-y[1]; }).map(x=>x[0]);
-  document.getElementById('errCountBadge').textContent=`${list.length} erros`;
+  document.getElementById('errCountBadge').textContent=`${list.length} ${{ pend: 'pendente(s)', trat: 'em tratamento', cons: 'em consolidação', rev: 'superado(s)', open: 'não superado(s)' }[stf] || 'no total (com superados)'}`;
   const pat = getErrorPatterns();
   const patBanner = pat.totalPend ? `<div style="padding:10px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
     <span><strong>Padrões detectados:</strong> ${pat.topTopics.slice(0,3).map(([t,c])=>`${escHtml(t)} (${c})`).join(' · ')}${pat.oldPend ? ` · <span style="color:var(--danger);">${pat.oldPend} antigos (&gt;14d)</span>` : ''}</span>
@@ -10648,7 +10907,7 @@ function renderErrors(){
     </div>
   </div>` : '';
   const visibleList = (typeof _errShowAll !== 'undefined' && _errShowAll) ? list : list.slice(0, 25);
-  document.getElementById('errorsList').innerHTML = stageStrip + topChips + actBar + muralHtml + visibleList.map(e=>{
+  document.getElementById('errorsList').innerHTML = stageStrip + renderErrClassBox(allE) + topChips + actBar + muralHtml + (list.length ? '' : '<div class="card" style="padding:16px;text-align:center;color:var(--text-muted);font-size:13px;">Nenhum erro nesse filtro. 🎉</div>') + visibleList.map(e=>{
     const cInfo = getErrorCauseInfo(e);
     const cause = cInfo.cause;
     const st = getErrorStage(e);
@@ -10662,7 +10921,7 @@ function renderErrors(){
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <span class="badge primary">${e.subj}</span>
-          <span class="badge neutral">${e.topic}</span>
+          <button type="button" class="badge ${MAIN_SUBJS.includes(e.subj) ? 'neutral' : 'warn'}" style="border:none;cursor:pointer;text-align:left;" title="Mudar matéria / assunto deste erro" onclick="openClassifyErrModal('${e.id}')">${escHtml(e.topic || 'Sem assunto')} ✎</button>
           ${cInfo.isHypothesis ? '<span class="badge warn" style="font-size:10px;">Hipótese</span>' : ''}
           <select class="select-box" style="width:auto;padding:2px 8px;font-size:11px;" title="Classificar causa do erro" onchange="setErrorCause('${e.id}',this.value)">
             ${ERROR_CAUSES.map(c => `<option ${cause===c?'selected':''}>${c}</option>`).join('')}
@@ -10688,9 +10947,102 @@ function renderErrors(){
         ${errorHasClickableQ(e, _errPracticeIds) ? `<button class="btn btn-primary btn-sm" onclick="redoErrorInBank('${e.id}')">Refazer no banco →</button>` : '<span class="badge neutral" style="font-size:10.5px;" title="Erro registrado sem a questão com alternativas: revise o conceito aqui.">Erro de conceito</span>'}
         <button class="btn btn-soft btn-sm" onclick="openAiReviewForError('${e.id}')" title="Gerar revisão conceitual deste erro e atualizar status após revisar">📖 Revisar conceito</button>
         <button class="btn btn-outline btn-sm" onclick="openAiForError('${e.id}')" title="Gerar prompt de questões inéditas sobre este conceito/assunto"><i data-lucide="sparkles" style="width:13px;height:13px;"></i>Gerar questões</button>
-        <button class="btn btn-sm" style="${st==='rev'?'background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);font-weight:700;':'background:var(--success-bg);color:var(--success);border:1px solid var(--success);font-weight:700;'}" onclick="toggleErr('${e.id}')">${st==='rev'?'Reabrir tratamento':'Marcar como superado'}</button>
+        <button class="btn btn-sm" style="${st==='rev'?'background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);font-weight:700;':'background:var(--success-bg);color:var(--success);border:1px solid var(--success);font-weight:700;'}" onclick="toggleErr('${e.id}')">${st==='rev'?'Reabrir (volta a pendente)':'Marcar como superado'}</button>
       </div>
     </div>`;}).join('') + (list.length > 25 && !(typeof _errShowAll !== 'undefined' && _errShowAll) ? `<div style="text-align:center;padding:8px 0;"><button type="button" class="btn btn-outline btn-sm" onclick="_errShowAll=true;renderErrors();">Mostrar todos os ${list.length} erros</button></div>` : '');
+}
+/* ---- Classificar à mão (matéria + assunto do edital) ---- */
+function classSelectHtml(id, cur, extra) {
+  const T = getTopics().filter(t => t.exam !== 'CETESB');
+  return `<select class="select-box" id="${id}" ${extra || ''}><option value="">Escolher matéria / assunto...</option>${MAIN_SUBJS.map(s => `<optgroup label="${s}"><option value="s:${s}" ${cur === 's:' + s ? 'selected' : ''}>${s} (só a matéria)</option>${T.filter(t => t.subj === s).map(t => `<option value="t:${t.id}" ${cur === 't:' + t.id ? 'selected' : ''}>${escHtml(shortErrTopic(t.name, 70))}</option>`).join('')}</optgroup>`).join('')}</select>`;
+}
+/* Grava a escolha nos erros (inclusive os antigos fixos do site) e nas questões ligadas a eles */
+function applyClassToErrors(errIds, val) {
+  const c = classFromValue(val); if (!c) return 0;
+  const ids = new Set(errIds), qids = new Set();
+  state.errorMetaOverrides = state.errorMetaOverrides || {};
+  getAllErrors().filter(e => ids.has(e.id)).forEach(e => {
+    const topic = c.topic || (isGenericTopic(e.topic) ? c.subj : e.topic);
+    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid };
+    const ce = (state.customErrors || []).find(x => x.id === e.id);
+    if (ce) Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true });
+    if (e.qid) qids.add(e.qid); qids.add('errq_' + e.id);
+  });
+  (state.customQuestions || []).forEach(q => { if (qids.has(q.id)) Object.assign(q, { subj: c.subj, topic: c.topic || (isGenericTopic(q.topic) ? c.subj : q.topic), tid: c.tid, metaManual: true }); });
+  return ids.size;
+}
+function setClassRule(rawSubj, rawTopic, val) {
+  if (!rawSubj && isGenericTopic(rawTopic)) return;
+  state.topicClassOverrides = state.topicClassOverrides || {};
+  state.topicClassOverrides[classKey(rawSubj, rawTopic)] = val;
+}
+function afterClassify(msg) {
+  saveState(); closeModal(); renderHome();
+  if (currentView === 'erros') renderErrors();
+  if (currentView === 'questoes' && typeof renderSolverCardOnly === 'function') renderSolverCardOnly();
+  if (currentView === 'desempenho') renderAnalytics();
+  if (window.lucide) lucide.createIcons();
+  showToast(msg);
+}
+/* Caixa no topo do Caderno: tudo que ainda está sem matéria, agrupado por assunto, para resolver de uma vez */
+function renderErrClassBox(allE) {
+  const g = {};
+  allE.forEach(e => { if (MAIN_SUBJS.includes(e.subj)) return; const k = String(e.topic || 'Sem assunto'); (g[k] = g[k] || []).push(e.id); });
+  window._errClassG = Object.entries(g).sort((a, b) => b[1].length - a[1].length);
+  if (!window._errClassG.length) return '';
+  const solo = window._errClassG.filter(([t]) => isGenericTopic(t)).length;
+  return `<div style="padding:12px 14px;border-radius:12px;background:var(--warn-bg);border:1.5px solid var(--warn);display:flex;flex-direction:column;gap:8px;">
+    <div style="font-size:12.5px;"><strong>Sem matéria definida:</strong> escolha uma vez e todos os erros do assunto (e os próximos) vão para o lugar certo.${solo ? ' Os sem assunto podem ser mudados um a um no ✎ do cartão.' : ''}</div>
+    ${window._errClassG.map(([t, ids], i) => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span style="flex:1;min-width:180px;font-size:12.5px;font-weight:600;">${escHtml(t)} <span class="badge warn tabular">${ids.length}</span></span>${classSelectHtml('errCls_' + i, '', `style="width:auto;max-width:300px;" onchange="classifyErrGroup(${i},this.value)"`)}</div>`).join('')}
+  </div>`;
+}
+function classifyErrGroup(i, val) {
+  const x = (window._errClassG || [])[i]; if (!x || !val) return;
+  setClassRule('', x[0], val);
+  const n = applyClassToErrors(x[1], val);
+  afterClassify(`${n} erro(s) classificado(s)!`);
+}
+function openClassifyErrModal(id) {
+  const all = getAllErrors(), e = all.find(x => x.id === id); if (!e) return;
+  const same = isGenericTopic(e.topic) ? [] : all.filter(x => x.id !== id && x.subj === e.subj && errTopicKey(x) === errTopicKey(e));
+  openModal(`
+    <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Mudar matéria / assunto</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Agora: <strong>${escHtml(e.subj || 'sem matéria')}</strong> · ${escHtml(e.topic || 'sem assunto')}</p>
+    ${classSelectHtml('clsSel', e.tid ? 't:' + e.tid : (MAIN_SUBJS.includes(e.subj) ? 's:' + e.subj : ''), 'style="width:100%;"')}
+    ${same.length ? `<label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:12px;cursor:pointer;"><input type="checkbox" id="clsAll" /> Mudar também os outros ${same.length} erro(s) deste assunto (e os próximos que chegarem)</label>` : ''}
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveClassifyErr('${id}')">Salvar</button>
+    </div>`);
+}
+function saveClassifyErr(id) {
+  const val = document.getElementById('clsSel').value; if (!val) { showToast('Escolha a matéria ou o assunto.'); return; }
+  const all = getAllErrors(), e = all.find(x => x.id === id); if (!e) return;
+  let ids = [id];
+  if (document.getElementById('clsAll')?.checked) {
+    ids = all.filter(x => x.subj === e.subj && errTopicKey(x) === errTopicKey(e)).map(x => x.id);
+    setClassRule('', e.topic, val);
+  }
+  const n = applyClassToErrors(ids, val);
+  afterClassify(n > 1 ? `${n} erros reclassificados!` : 'Erro reclassificado!');
+}
+/* Gráfico de Evolução: muda o grupo/assunto de uma linha inteira */
+function openClassifyRadar(keysJson, label, tid) {
+  window._clsRadarKeys = JSON.parse(keysJson);
+  openModal(`
+    <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Classificar assunto</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"><strong>${escHtml(label)}</strong><br>As questões já feitas e as próximas deste assunto passam a contar no lugar escolhido.</p>
+    ${classSelectHtml('clsRadarSel', tid ? 't:' + tid : '', 'style="width:100%;"')}
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveClassifyRadar()">Salvar</button>
+    </div>`);
+}
+function saveClassifyRadar() {
+  const val = document.getElementById('clsRadarSel').value; if (!val) { showToast('Escolha a matéria ou o assunto.'); return; }
+  state.topicClassOverrides = state.topicClassOverrides || {};
+  (window._clsRadarKeys || []).forEach(k => { state.topicClassOverrides[k] = val; });
+  afterClassify('Assunto classificado!');
 }
 let _errShowAll = false;
 function markFilteredErrorsSuperado() {
@@ -10704,7 +11056,7 @@ function markFilteredErrorsSuperado() {
   renderHome();
   showToast(`${items.length} erro(s) marcado(s) como Superado!`);
 }
-function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; const cur=getErrorStage(e); setErrorStage(id, cur==='rev'?'trat':'rev'); saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
+function toggleErr(id){ const e=getAllErrors().find(x=>x.id===id); if(!e) return; const cur=getErrorStage(e); setErrorStage(id, cur==='rev'?'pend':'rev'); saveState(); renderErrors(); renderHome(); showToast('Status atualizado e sincronizado!'); }
 function openAiForError(id) {
   const e = getAllErrors().find(x => x.id === id);
   if (!e) return;
@@ -11091,7 +11443,7 @@ function getStatReliability(n, pct) {
 
 function getErrorPatterns() {
   const all = typeof getAllErrors === 'function' ? getAllErrors() : [];
-  const pend = all.filter(e => !e.rev);
+  const pend = all.filter(isErrPend);
   const byTopic = {}, bySubj = {}, byCause = {}, qCounts = {};
   const today = getTodayISO();
   let oldPend = 0;
@@ -11207,7 +11559,7 @@ function topicMapaStars(t) {
 function computeTopicPriorityIndex(examKey) {
   const topics = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
     .filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey);
-  const errs = typeof getAllErrors === 'function' ? getAllErrors().filter(e => !e.rev) : [];
+  const errs = typeof getAllErrors === 'function' ? getAllErrors().filter(isErrPend) : [];
   const revs = typeof getAllReviews === 'function' ? getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today') : [];
   const today = getTodayISO();
 
@@ -11562,7 +11914,7 @@ function buildAiContextXml(opts) {
 
   if (d.reviews && typeof getReviewCounts === 'function') {
     const rc = getReviewCounts();
-    const pendErr = typeof getAllErrors === 'function' ? getAllErrors().filter(e => !e.rev).length : 0;
+    const pendErr = typeof getAllErrors === 'function' ? getAllErrors().filter(isErrPend).length : 0;
     let revList = '';
     if (/^plan_/.test(aiState.goalId || '')) {
       const lim = addDaysISO(getTodayISO(), aiPromptIsShort() ? 14 : 40);
@@ -11785,7 +12137,7 @@ function _sundayHardTopics(kindKey) {
   const topics = getTopics().filter(t => (!t.exam || t.exam === 'SETEC' || /ambos/i.test(t.exam)) && fitsCargo(t.cargo));
   const byId = {}; topics.forEach(t => { byId[t.id] = t; });
   let prios = []; try { prios = computeTopicPriorityIndex('SETEC').filter(p => !p.tid || byId[p.tid]); } catch (e) {}
-  const errs = getAllErrors().filter(e => getErrorStage(e) !== 'rev' && (!e.tid || byId[e.tid] || !K.mapaCargo));
+  const errs = getAllErrors().filter(e => isErrPend(e) && (!e.tid || byId[e.tid] || !K.mapaCargo));
   const errCnt = {}; errs.forEach(e => { const k = (e.subj || '') + ' · ' + (e.topic || 'Sem assunto'); errCnt[k] = (errCnt[k] || 0) + 1; });
   const weak = topics.filter(t => t.nivel === 'Fraco' || t.nivel === 'Difícil' || !t.studied);
   return { prios: prios.slice(0, 18), errTop: Object.entries(errCnt).sort((a, b) => b[1] - a[1]).slice(0, 15), errSample: errs.slice(0, 24), weak, topics };
