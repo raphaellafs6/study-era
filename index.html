@@ -527,6 +527,7 @@ textarea { resize: vertical; }
 .btn-danger { background: var(--danger-bg); color: var(--danger); }
 .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
 
+.act-edit { font-size: 12.5px; font-weight: 700; color: var(--primary); padding: 5px 4px; text-decoration: underline; text-underline-offset: 3px; }
 /* QUESTION SOLVER WITH SCISSORS */
 .q-opt-row {
   display: flex; align-items: stretch; gap: 8px; margin-bottom: 7px;
@@ -794,6 +795,88 @@ textarea { resize: vertical; }
 @media (max-width: 540px) {
   .sim-nav-grid { grid-template-columns: repeat(6, 1fr); }
   .sim-exam-bar { padding: 10px 12px; gap: 8px; }
+}
+
+/* ==================== LEITURA: tamanho, espaço, contraste e largura das questões ====================
+   Tudo sai de variáveis ligadas às preferências (data-rd-* no <html>). O texto guardado das questões não muda. */
+:root { --rd-k: 1; --rd-ks: 1; --rd-lh: 1.6; --rd-gap: 10px; --rd-w: none; }
+[data-rd-fs="g"] { --rd-k: 1.2; --rd-ks: 1.1; }
+[data-rd-fs="x"] { --rd-k: 1.42; --rd-ks: 1.2; }
+[data-rd-lh="c"] { --rd-lh: 1.8; }
+[data-rd-lh="a"] { --rd-lh: 2.05; }
+[data-rd-gap="c"] { --rd-gap: 16px; }
+[data-rd-gap="a"] { --rd-gap: 24px; }
+[data-rd-w="m"] { --rd-w: calc(780px * var(--rd-k)); }
+[data-rd-w="e"] { --rd-w: calc(600px * var(--rd-k)); }
+.rd-stem, .rd-assoc, .rd-exp, .rd-opts { max-width: var(--rd-w); line-height: var(--rd-lh); overflow-wrap: anywhere; color: var(--text); }
+.rd-stem { font-size: calc(17px * var(--rd-k)); font-weight: 500; margin-bottom: calc(10px + var(--rd-gap)); }
+.rd-assoc { font-size: calc(16px * var(--rd-k)); }
+.rd-exp { font-size: calc(15.5px * var(--rd-k)); }
+.rd-stem p, .rd-assoc p { line-height: inherit !important; }
+.rd-stem p { margin-bottom: 0.65em !important; }
+.rd-stem p:last-child { margin-bottom: 0 !important; }
+.rd-assoc p { font-size: inherit !important; margin-bottom: 0.6em !important; }
+.rd-assoc p[style*="justify"] { text-align: left !important; }
+.rd-stem table, .rd-assoc table { font-size: calc(14px * var(--rd-k)) !important; }
+.rd-assoc-box { max-width: var(--rd-w); margin-bottom: 14px; padding: 12px 15px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.rd-assoc-box > summary { cursor: pointer; font-weight: 700; font-size: calc(14px * var(--rd-ks)); color: var(--primary); }
+.rd-assoc-box > .rd-assoc { margin-top: 10px; max-height: 65vh; overflow-y: auto; padding-right: 8px; }
+.rd-opts .q-opt-row, .rd-opts .sim-opt-item { margin-bottom: var(--rd-gap); }
+.rd-opts .q-opt-btn { font-size: calc(16px * var(--rd-k)); line-height: var(--rd-lh); padding: 13px 16px; min-height: 48px; min-width: 0; overflow-wrap: anywhere; }
+.rd-opts .q-opt-btn > span { flex: 1; min-width: 0; white-space: pre-line; }
+.rd-opts .q-opt-btn.cut { opacity: 0.55; }
+.rd-opts .scissor-btn { width: 42px; }
+.rd-opts .sim-opt-item { padding: 13px 15px; min-height: 48px; }
+.rd-opts .sim-opt-txt { font-size: calc(16px * var(--rd-k)); line-height: var(--rd-lh); min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.rd-opts .sim-opt-item.cut .sim-opt-txt { opacity: 0.55; }
+.rd-opts .sim-opt-letter { width: calc(28px * var(--rd-ks)); height: calc(28px * var(--rd-ks)); font-size: calc(14px * var(--rd-ks)); }
+.rd-opts .sim-cut-btn { min-width: 40px; min-height: 36px; font-size: 14px; }
+.rd .q-meta-line { font-size: calc(13px * var(--rd-ks)); }
+.rd .rd-small { font-size: calc(13.5px * var(--rd-ks)) !important; line-height: 1.55 !important; }
+.rd .btn-sm { font-size: calc(12.5px * var(--rd-ks)) !important; }
+.rd .data-table td { font-size: calc(14px * var(--rd-ks)); line-height: 1.5; }
+.rd-key { font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; background: var(--warn-bg); border-radius: 4px; padding: 0 3px; }
+[data-rd-hl="n"] .rd-key { all: unset; }
+[data-rd-ct="a"] .rd {
+  --text: #000000; --text-muted: #2E2E36; --text-soft: #45454F; --border: #77777F; --surface: #FFFFFF; --surface-2: #FFFFFF;
+  --success: #0F6B2D; --danger: #B00025; --warn: #7A4300; color: var(--text);
+}
+[data-theme="dark-mode"][data-rd-ct="a"] .rd {
+  --text: #FFFFFF; --text-muted: #E2E5F2; --text-soft: #C6CADB; --border: rgba(255, 255, 255, 0.5); --surface: #06070B; --surface-2: #06070B;
+  --success: #6EF0A0; --danger: #FF9AA9; --warn: #FFD25E;
+}
+[data-rd-ct="a"] .rd .rd-stem { font-weight: 600; }
+[data-rd-ct="a"] .rd .q-opt-btn, [data-rd-ct="a"] .rd .sim-opt-item { border-width: 2px; }
+[data-theme="dark-mode"][data-rd-ct="a"] .rd .q-opt-btn:not(.correct):not(.wrong):not(.selected) { background: var(--surface); border-color: var(--border); color: var(--text); }
+.rd-bar { display: inline-flex; gap: 6px; align-items: center; }
+.rd-bar .rd-off { display: none; }
+.rd-focus .rd-bar .rd-off { display: inline; }
+.rd-focus .rd-bar .rd-on { display: none; }
+/* Só a questão na tela (sem menu nem filtros) */
+.rd-focus #solverCardWrap, .rd-focus #simExamRunner {
+  position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); overscroll-behavior: contain;
+  padding: calc(14px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+}
+.rd-focus #solverCardWrap > *, .rd-focus #simExamRunner > * { max-width: 1120px; margin-left: auto; margin-right: auto; }
+.rd-focus #floatingDockMount, .rd-focus .sidebar { visibility: hidden; }
+.rd-focus .page-view { animation: none; } /* a animação prenderia a tela cheia dentro da página */
+.rd { overflow-wrap: anywhere; }
+.rd details span { min-width: 0; }
+.rd .badge { max-width: 100%; white-space: normal; }
+#rdPanel { position: fixed; right: 16px; bottom: 16px; z-index: 85; width: 340px; max-width: calc(100vw - 16px); max-height: 80vh; overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,0.28); padding: 14px 16px; }
+.rd-row { margin-top: 10px; }
+.rd-row > div:first-child { font-size: 13px; font-weight: 700; margin-bottom: 5px; }
+.rd-seg { display: flex; gap: 5px; }
+.rd-seg button { flex: 1; min-height: 38px; padding: 5px 6px; border-radius: 9px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; }
+.rd-seg button[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 800; }
+@media (max-width: 640px) {
+  [data-rd-fs="x"] { --rd-k: 1.34; --rd-ks: 1.15; }
+  #rdPanel { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; max-height: 56vh; }
+  .rd .card { padding: 14px !important; }
+  .rd-opts .q-opt-row { gap: 6px; }
+  .rd-opts .scissor-btn { width: 40px; }
+  .rd-opts .q-opt-btn { padding: 12px; }
+  .rd-focus #solverCardWrap, .rd-focus #simExamRunner { padding-left: 6px; padding-right: 6px; }
 }
 
 /* MEL-10: foco visível pelo teclado e área de toque maior no celular (sem mudar o desenho) */
@@ -1111,7 +1194,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
             <option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option>
           </select>
         </div>
-        <div class="card"><div id="reviewsList"></div></div>
+        <div class="card"><div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" class="btn btn-soft btn-sm" title="Tamanho da letra, espaço e contraste" onclick="openReadPanel()"><strong>Aa</strong> Leitura</button></div><div id="reviewsList" class="rd"></div></div>
       </section>
 
       <!-- ==================== VIEW 5: SESSÕES ==================== -->
@@ -1200,7 +1283,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           </div>
           <div class="card"><div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Data</th><th>Simulado / Prova</th><th>Tipo</th><th>Banca</th><th>Questões</th><th>Acertos</th><th>Nota %</th><th>Ações</th></tr></thead><tbody id="simsTableBody"></tbody></table></div></div>
         </div>
-        <div id="simExamRunner" style="display:none;"></div>
+        <div id="simExamRunner" class="rd" style="display:none;"></div>
       </section>
 
       <!-- ==================== VIEW 8: CADERNO DE ERROS ==================== -->
@@ -1216,6 +1299,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
             <select class="select-box" id="errSortOrder" onchange="renderErrors()" style="width:auto;" title="Ordenar por data"><option value="new">Mais novos primeiro</option><option value="old">Mais antigos primeiro</option></select>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-soft" title="Tamanho da letra, espaço e contraste" onclick="openReadPanel()"><strong>Aa</strong> Leitura</button>
             <span class="badge primary" id="errCountBadge">—</span>
             <button class="btn btn-soft" onclick="startFilteredErrorsSession()"><i data-lucide="play-circle" style="width:14px;height:14px;"></i>Refazer erros filtrados</button>
             <button class="btn btn-outline" onclick="startSimFromFilteredErrors()" title="Montar simulado com os erros filtrados"><i data-lucide="file-check-2" style="width:14px;height:14px;"></i>Simulado dos erros</button>
@@ -1223,7 +1307,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           </div>
         </div>
         <div id="attnBox" style="margin-bottom:14px;"></div>
-        <div id="errorsList" style="display:flex;flex-direction:column;gap:12px;"></div>
+        <div id="errorsList" class="rd" style="display:flex;flex-direction:column;gap:12px;"></div>
       </section>
 
       <!-- ==================== VIEW 9: ANÁLISE DE DESEMPENHO ==================== -->
@@ -1267,6 +1351,13 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
             <span class="badge primary" id="activeThemeBadge">Lavanda Clean</span>
           </div>
           <div class="theme-pill-grid" id="themeGrid"></div>
+        </div>
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-header" style="margin-bottom:4px;"><div class="card-title"><i data-lucide="glasses"></i>Leitura das questões</div></div>
+          <p style="font-size:13px;color:var(--text-muted);">Vale para questões, simulados, revisões e caderno de erros. Fica salvo na sua conta.</p>
+          <div id="rdSettings" style="max-width:520px;"></div>
+          <div class="rd" style="margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);"><div class="rd-stem"><p>Exemplo: assinale a alternativa <span class="rd-key">INCORRETA</span> sobre o uso da crase.</p></div>
+            <div class="rd-opts"><div class="sim-opt-item"><span class="sim-opt-letter">A</span><div class="sim-opt-txt">Primeira alternativa de exemplo.</div></div><div class="sim-opt-item selected"><span class="sim-opt-letter">B</span><div class="sim-opt-txt">Segunda alternativa de exemplo, marcada.</div></div></div></div>
         </div>
         <div class="card" style="margin-bottom:14px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><div><strong>Gráficos em Semáforo de Desempenho</strong><div style="font-size:12.5px;color:var(--text-muted);">Verde (meta ≥ 6h / acerto ≥ 80%), amarelo (atenção 3–6h / 60–79%) e vermelho (risco &lt; 3h / &lt; 60%).</div></div><button class="btn btn-soft" id="riskToggleBtn" onclick="toggleRiskColors()">Ativado</button></div></div>
         <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;"><div><strong>Gamificação discreta</strong><div style="font-size:12.5px;color:var(--text-muted);">Sequência, recordes e celebrações sutis (nunca altera domínio).</div></div><button class="btn btn-soft" id="gamifToggleBtn" onclick="toggleGamif()">Ativado</button></div></div>
@@ -3041,7 +3132,41 @@ function describeActivity(it, C) {
   const origem = it.kind === 'plan' ? `Cronograma, dia ${it.dayNum}` : tk.aiReason ? 'Sugestão da IA' : /^prio_/.test(it.id) ? 'Sugestão por prioridade' : it.isReview ? 'Suas revisões' : 'Você adicionou';
   const feito = Math.round(C.act[it.id] || 0), run = timer.activityId === it.id && (timer.running || timer.elapsedSec > 0);
   const status = it.done ? 'Concluído' : run || feito ? 'Em andamento' : it.overdue ? 'Atrasado' : it.resched ? 'Reagendado' : 'Pendente';
-  return { tipo, instr: tk.instr || D[0], crit: tk.crit || D[1], foco: foco ? foco.topic : '', why: tk.aiReason || why, origem, status, feito, tid: top ? top.id : foco ? foco.tid : '', ct };
+  const my = it.kind === 'custom' ? tk : actTextOv(it) || {};
+  return { tipo, nome: my.nome || txt, instr: my.instr || D[0], crit: my.crit || D[1], sugI: D[0], sugC: D[1], meu: !!(my.nome || my.instr || my.crit), foco: foco ? foco.topic : '', why: tk.aiReason || why, origem, status, feito, tid: top ? top.id : foco ? foco.tid : '', ct };
+}
+/* Texto escrito pela pessoa. Atividade avulsa: fica nela mesma (t.instr, t.crit). Bloco do cronograma: em state.actTextOverrides,
+   e o cronograma original não muda. Vazio = volta a sugestão automática, que acompanha o desempenho. */
+function actTextOv(it) { const o = (state.actTextOverrides || {})[it.id]; return o && o.tx === normTxt(it.topic) ? o : null; }
+function actTextFields(p, instr, crit, sugI, sugC) {
+  const f = (id, lbl, v, sug, ph) => `<label for="${p}${id}" style="font-size:12.5px;font-weight:700;display:block;margin:0 0 4px;">${lbl}</label><textarea class="input" id="${p}${id}" rows="3" maxlength="600" placeholder="${escHtml(ph)}" data-sug="${escHtml(sug)}" style="width:100%;font-size:14px;line-height:1.5;resize:vertical;margin-bottom:10px;">${escHtml(v || sug)}</textarea>`;
+  return f('Instr', 'O que tenho que fazer', instr, sugI, 'Deixe vazio para eu sugerir') + f('Crit', 'Terminei quando', crit, sugC, 'Deixe vazio para eu sugerir')
+    + (sugI ? `<button type="button" class="btn btn-soft btn-sm" style="margin-bottom:14px;" onclick="['Instr','Crit'].forEach(x=>{const e=document.getElementById('${p}'+x);e.value=e.dataset.sug;})">Usar a sugestão automática</button>` : '');
+}
+/* igual à sugestão = guarda vazio, para a sugestão continuar se atualizando sozinha */
+function readActText(p) { return ['Instr', 'Crit'].map(x => { const e = document.getElementById(p + x), v = e ? e.value.trim() : ''; return v === (e && e.dataset.sug) ? '' : v; }); }
+function openEditActText(id) {
+  const it = findTodayItem(id); if (!it) return;
+  if (it.kind === 'custom') { openEditTodayTaskModal(it.customIdx); return; }
+  const d = describeActivity(it, activityContext());
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Editar o texto da atividade</h3>
+    <p style="font-size:13px;color:var(--text-muted);margin:0 0 12px;line-height:1.5;">${escHtml(it.subj)} · ${escHtml(it.topic)}<br>Muda só o que aparece no Plano de hoje. O cronograma original continua igual.</p>
+    <label for="atNome" style="font-size:12.5px;font-weight:700;display:block;margin:0 0 4px;">Título</label><input class="input" id="atNome" maxlength="160" value="${escHtml(d.nome)}" style="margin-bottom:10px;" />
+    ${actTextFields('at', d.instr, d.crit, d.sugI, d.sugC)}
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveActText('${escHtml(id)}')">Salvar</button></div>`);
+}
+function saveActText(id) {
+  const it = findTodayItem(id); if (!it) return;
+  const [instr, crit] = readActText('at'), nm = document.getElementById('atNome').value.trim();
+  state.actTextOverrides = state.actTextOverrides || {};
+  state.actTextOverrides[id] = { tx: normTxt(it.topic), nome: nm === it.topic ? '' : nm, instr, crit };
+  saveState(); closeModal(); renderHome(); if (window.lucide) lucide.createIcons(); showToast('Texto da atividade atualizado!');
+}
+function saveTodayTaskEdit(idx) {
+  const t = state.todayTasks[idx], v = id => document.getElementById(id).value; if (!t) return;
+  const [instr, crit] = readActText('et');
+  Object.assign(t, { subj: v('etSubj'), min: Number(v('etMin')) || 60, topic: v('etTopic').trim() || 'Estudo', instr, crit });
+  saveState(); closeModal(); renderHome(); if (currentView === 'plano') renderPlan(); showToast('Atividade atualizada!');
 }
 const ACT_ST_CLS = { 'Concluído': 'success', 'Em andamento': 'primary', 'Atrasado': 'danger', 'Reagendado': 'warn', 'Pendente': 'neutral', 'Cancelado': 'neutral' };
 /* "Crase + Pontuação" vira duas atividades; simulado, correção e discursiva ficam inteiros */
@@ -3176,7 +3301,7 @@ let _lateAll = false;
 function renderLateBox(late, C) {
   const dec = getDecidedItems(), show = _lateAll ? late : late.slice(0, 4), today = getTodayISO();
   const row = it => { const d = describeActivity(it, C), sid = escHtml(it.id), dt = it.dueDate || it.planDate;
-    return `<div class="late-row" data-id="${sid}"><div class="task-title">${escHtml(it.subj)} · ${escHtml(it.topic)}</div>
+    return `<div class="late-row" data-id="${sid}"><div class="task-title">${escHtml(it.subj)} · ${escHtml(d.nome)}</div>
       <div class="task-meta" style="margin:2px 0 7px;"><span class="badge ${ACT_ST_CLS[d.status]}">${d.status}</span> ${dt ? 'Era para ' + fmtDateBR(dt) + ' · ' : ''}${d.tipo} · ${it.min} min ${examTag(it)}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="decideItem('${sid}','date','${today}')">Fazer hoje</button><button class="btn btn-outline btn-sm" onclick="openResched('${sid}')">Reagendar</button><button class="btn btn-outline btn-sm" onclick="decideItem('${sid}','cancel')">Cancelar</button></div></div>`; };
   return (late.length ? `<div class="late-box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-size:13px;color:var(--danger);">${late.length === 1 ? '1 atividade atrasada' : late.length + ' atividades atrasadas'}: o que fazer?</strong><button class="btn btn-soft btn-sm" onclick="openReschedAll()">Sugerir novas datas</button></div>
@@ -3671,12 +3796,58 @@ function applyTheme(id, skipSave) {
   const valid = THEMES.some(t => t.id === id) ? id : 'lavanda-clean';
   state.theme = valid;
   document.documentElement.setAttribute('data-theme', valid);
+  applyReadPrefs();
   if (!skipSave) saveState();
   const th = THEMES.find(t => t.id === valid);
   const b = document.getElementById('activeThemeBadge');
   if (b && th) b.textContent = th.name;
   renderThemesGrid();
   setTimeout(rebuildVisibleCharts, 60);
+}
+
+/* ==================== LEITURA (tamanho, espaço, contraste, largura) ==================== */
+const RD_OPTS = [
+  ['fs', 'Tamanho da letra', [['n', 'Normal'], ['g', 'Grande'], ['x', 'Extra grande']]],
+  ['lh', 'Espaço entre as linhas', [['n', 'Normal'], ['c', 'Confortável'], ['a', 'Amplo']]],
+  ['gap', 'Espaço entre as alternativas', [['n', 'Normal'], ['c', 'Confortável'], ['a', 'Amplo']]],
+  ['ct', 'Contraste', [['n', 'Padrão'], ['a', 'Alto']]],
+  ['w', 'Largura do texto', [['n', 'Tela toda'], ['m', 'Média'], ['e', 'Estreita']]],
+  ['hl', 'Destacar NÃO, EXCETO, INCORRETA, CORRETA', [['s', 'Sim'], ['n', 'Não']]]
+];
+function readPref(k) { const o = RD_OPTS.find(x => x[0] === k)[2], v = (state.readPrefOverrides || {})[k]; return o.some(x => x[0] === v) ? v : o[0][0]; }
+function applyReadPrefs() {
+  RD_OPTS.forEach(([k]) => document.documentElement.setAttribute('data-rd-' + k, readPref(k)));
+  const html = RD_OPTS.map(([k, lbl, os]) => `<div class="rd-row"><div>${lbl}</div><div class="rd-seg" role="group" aria-label="${lbl}">${os.map(([v, t]) => `<button type="button" data-rd="${k}-${v}" aria-pressed="${readPref(k) === v}" onclick="setReadPref('${k}','${v}')">${t}</button>`).join('')}</div></div>`).join('');
+  ['rdSettings', 'rdPanelBody'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = html; });
+}
+function setReadPref(k, v) {
+  state.readPrefOverrides = Object.assign({}, state.readPrefOverrides || {}, { [k]: v });
+  saveState(); applyReadPrefs();
+  document.querySelector(`#rdPanel [data-rd="${k}-${v}"]`)?.focus({ preventScroll: true });
+}
+function resetReadPrefs() { state.readPrefOverrides = Object.fromEntries(RD_OPTS.map(([k, , os]) => [k, os[0][0]])); saveState(); applyReadPrefs(); }
+function closeReadPanel() { document.getElementById('rdPanel')?.remove(); }
+function openReadPanel() { // não cobre a tela: a questão muda enquanto a pessoa escolhe
+  if (document.getElementById('rdPanel')) { closeReadPanel(); return; }
+  document.body.insertAdjacentHTML('beforeend', `<div id="rdPanel" role="dialog" aria-label="Ajustes de leitura"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong style="font-size:15px;">Ajustes de leitura</strong><button type="button" class="btn btn-primary btn-sm" onclick="closeReadPanel()">Pronto</button></div><div id="rdPanelBody"></div><button type="button" class="btn btn-outline btn-sm" style="margin-top:12px;" onclick="resetReadPrefs()">Voltar ao padrão</button></div>`);
+  applyReadPrefs();
+}
+function toggleReadFocus(on) { document.documentElement.classList.toggle('rd-focus', on); }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || document.getElementById('modalBackdrop')?.classList.contains('show')) return;
+  if (document.getElementById('rdPanel')) closeReadPanel(); else toggleReadFocus(false);
+});
+function readBar(noFocus) {
+  return `<span class="rd-bar"><button type="button" class="btn btn-soft btn-sm" title="Tamanho da letra, espaço e contraste" onclick="openReadPanel()"><strong>Aa</strong> Leitura</button>${noFocus ? '' : '<button type="button" class="btn btn-outline btn-sm" title="Mostra só a questão, sem menu nem filtros (Esc para sair)" onclick="toggleReadFocus()"><span class="rd-on">Tela cheia</span><span class="rd-off">Sair da tela cheia</span></button>'}</span>`;
+}
+/* Destaque só na hora de mostrar: o enunciado guardado nunca é alterado.
+   EM MAIÚSCULAS destaca sempre; em minúsculas, só na frase do comando ("assinale a alternativa que não..."). */
+const RD_KEY_UP = /(^|[^A-Za-zÀ-ÿ])(INCORRET[AO]S?|EXCETO|EXCET[AO]|NÃO|CORRET[AO]S?)(?![A-Za-zÀ-ÿ])/g;
+const RD_KEY_ANY = /(^|[^A-Za-zÀ-ÿ])(incorret[ao]s?|exceto|não|corret[ao]s?)(?![A-Za-zÀ-ÿ])/gi;
+const RD_CMD = /(assinale|marque|indique|aponte|alternativa|op[cç][aã]o|afirmativas?|afirma[cç][oõ]es|[eé] (in)?correto (o que se )?(afirmar|dizer))/i;
+function stemHtml(raw, url) {
+  return formatRichQuestionHtml(raw, url, false).replace(/(<p [^>]*>)([^<]*)(<\/p>)/g, (_, a, txt, z) =>
+    a + txt.replace(/[^.!?]+[.!?]*/g, s => s.replace(RD_CMD.test(s) ? RD_KEY_ANY : RD_KEY_UP, '$1<span class="rd-key">$2</span>')) + z);
 }
 
 function applyLayout(id, skipSave) {
@@ -3978,7 +4149,7 @@ const VIEW_TITLES = {
 };
 
 function goView(view) {
-  stopSolverClock(); stopTabGame();
+  stopSolverClock(); stopTabGame(); toggleReadFocus(false); closeReadPanel();
   if (typeof pauseSimExamClock === 'function' && view !== 'simulados') pauseSimExamClock();
   currentView = view;
   document.querySelectorAll('.page-view').forEach(el=>el.classList.remove('active'));
@@ -5705,6 +5876,7 @@ function renderSolverCardOnly() {
   if (!wrap) return;
   const list = getFilteredSolverList();
   if (!list.length) {
+    toggleReadFocus(false);
     wrap.innerHTML = '<div class="card" style="text-align:center;padding:30px;color:var(--text-muted);">Nenhuma questão encontrada neste filtro.</div>';
     stopSolverClock(); return;
   }
@@ -5730,6 +5902,7 @@ function renderSolverCardOnly() {
           ${solverFilter.showSolved && state.solvedQIds && state.solvedQIds[q.id] ? `<span class="badge ${state.solvedQIds[q.id]==='ok'?'success':'danger'}" style="font-size:10.5px;padding:2px 7px;">${state.solvedQIds[q.id]==='ok'?'Já acertou':'Errou antes'}</span>` : ''}
         </div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          ${readBar()}
           <span class="badge primary tabular" title="Somado automaticamente ao seu tempo de estudo"><i data-lucide="clock" style="width:12px;height:12px;"></i><span id="solverQClock">${fmtClock(solverSec)}</span></span>
           <select class="select-box" id="solverNotebookSelect" aria-label="Salvar no caderno" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="addQToNotebook('${safeQid}',this.value);this.value='';">
             <option value="">Salvar no caderno</option>${state.notebooks.map(n=>`<option value="${n.id}">${escHtml(n.name)}</option>`).join('')}
@@ -5753,11 +5926,11 @@ function renderSolverCardOnly() {
       ${(() => {
         const sp = splitInlineAssocFromStem(q);
         return `
-          ${sp.assoc ? `<details style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);"><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--primary);">📄 Texto associado (clique para abrir/fechar)</summary><div style="margin-top:10px;font-size:13.5px;max-height:460px;overflow-y:auto;padding-right:8px;">${formatAssocTextHtml(sp.assoc, q.sourceUrl)}</div></details>` : ''}
-          <div style="font-size:14.5px;font-weight:500;line-height:1.6;margin-bottom:14px;">${formatRichQuestionHtml(sp.stem, q.sourceUrl, false)}</div>`;
+          ${sp.assoc ? `<details class="rd-assoc-box"><summary>📄 Texto associado (clique para abrir/fechar)</summary><div class="rd-assoc">${formatAssocTextHtml(sp.assoc, q.sourceUrl)}</div></details>` : ''}
+          <div class="rd-stem">${stemHtml(sp.stem, q.sourceUrl)}</div>`;
       })()}
 
-      <div>
+      <div class="rd-opts">
         ${q.selfCheck ? renderSelfCheckBlock(q) : (q.opts||[]).map((o, oi) => {
           let cls = '';
           if (solverCut[oi]) cls += ' cut';
@@ -5800,16 +5973,16 @@ function renderSolverCardOnly() {
         const errNote = noteInfo.text;
         const errAtt = primaryErr ? getErrorAttempts(primaryErr) : 1;
         return `
-        <div style="margin-top:14px;padding:13px 15px;border-radius:12px;background:${isOk?'var(--success-bg)':'var(--danger-bg)'};font-size:13px;">
+        <div style="margin-top:14px;padding:13px 15px;border-radius:12px;background:${isOk?'var(--success-bg)':'var(--danger-bg)'};font-size:calc(14.5px * var(--rd-ks));">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <strong style="color:${isOk?'var(--success)':'var(--danger)'};">${isOk ? 'Parabéns! Resposta correta.' : (q.selfCheck ? 'Marcada como erro · vai para revisar' : 'Resposta incorreta · Gabarito: ' + String.fromCharCode(65+(q.ans||0)))}</strong>
             ${primaryErr ? `<span class="badge ${errStage==='rev'?'success':(errStage==='cons'?'primary':'warn')}" style="font-size:11px;">${stLabels[errStage]||'Pendente'}${errAtt>1?' · '+errAtt+'x':''}</span>` : ''}
           </div>
-          ${q.exp ? `<div style="margin-top:5px;color:var(--text);">${safeRichText(q.exp)}</div>` : ''}
+          ${q.exp ? `<div class="rd-exp" style="margin-top:6px;">${safeRichText(q.exp)}</div>` : ''}
           ${primaryErr ? `
             <div style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--border);">
               ${!isOk ? solverCauseChips(primaryErr) : ''}
-              ${errNote ? `<div style="margin-bottom:6px;padding:7px 10px;border-radius:8px;background:${!isOk?'var(--warn-bg)':'var(--surface)'};color:var(--text);font-size:12px;line-height:1.45;"><strong>${noteInfo.isAuto ? '✨ Lembrete automático:' : '💡 Seu lembrete:'}</strong> ${escHtml(errNote)}</div>` : ''}
+              ${errNote ? `<div class="rd-exp" style="margin-bottom:8px;padding:9px 12px;border-radius:8px;background:${!isOk?'var(--warn-bg)':'var(--surface)'};color:var(--text);"><strong>${noteInfo.isAuto ? '✨ Lembrete automático:' : '💡 Seu lembrete:'}</strong> ${escHtml(errNote)}</div>` : ''}
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <input class="input" id="solverErrNoteInp" value="${escHtml(errNote)}" placeholder="Editar ou complementar lembrete conceitual..." style="flex:1;min-width:200px;font-size:12px;padding:6px 10px;" onkeydown="if(event.key==='Enter'){event.preventDefault();saveSolverErrorNote('${primaryErr.id}');}" />
                 <button type="button" class="btn btn-soft btn-sm" onclick="saveSolverErrorNote('${primaryErr.id}')">Salvar ajuste</button>
@@ -5819,7 +5992,7 @@ function renderSolverCardOnly() {
       })()}
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px;">
-        <div style="font-size:12px;color:var(--text-muted);">Use a <strong>tesourinha</strong> para eliminar alternativas · o tempo vai automático para <strong>${q.subj}</strong>.</div>
+        <div class="rd-small" style="color:var(--text-muted);">Use a <strong>tesourinha</strong> para eliminar alternativas · o tempo vai automático para <strong>${q.subj}</strong>.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           ${list.length > 1 ? `<button class="btn btn-outline" onclick="prevSolverQ()" title="Voltar para a questão anterior">← Anterior</button>` : ''}
           ${solverAnswered === null ? `<button class="btn btn-outline" onclick="nextSolverQ(true)"><i data-lucide="skip-forward" style="width:14px;height:14px;"></i>Pular questão</button>` : `<button class="btn btn-primary" onclick="nextSolverQ(false)">Próxima questão →</button>`}
@@ -6078,7 +6251,7 @@ function renderQSubtab() {
           </div>
         ` : ''}
       </div>
-      <div id="solverCardWrap"></div>`;
+      <div id="solverCardWrap" class="rd"></div>`;
     renderSolverCardOnly();
     if (solverAnswered === null) startSolverClock();
   }
@@ -7211,9 +7384,9 @@ function redoErrorInBank(id) {
 }
 function renderSelfCheckBlock(q) {
   if (solverAnswered !== null) return '';
-  if (solverRevealId !== q.id) return `<div style="padding:12px;border-radius:12px;background:var(--surface-2);font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Questão sem alternativas clicáveis: responda de cabeça e depois confira a resposta.</div>
+  if (solverRevealId !== q.id) return `<div class="rd-small" style="padding:12px;border-radius:12px;background:var(--surface-2);color:var(--text-muted);margin-bottom:10px;">Questão sem alternativas clicáveis: responda de cabeça e depois confira a resposta.</div>
     <button class="btn btn-primary" onclick="solverRevealId='${q.id}';renderSolverCardOnly();">Mostrar resposta</button>`;
-  return `<div style="padding:13px 15px;border-radius:12px;background:var(--surface-2);font-size:13px;margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp ? safeRichText(q.exp) : '—'}</div>
+  return `<div class="rd-exp" style="padding:13px 15px;border-radius:12px;background:var(--surface-2);margin-bottom:10px;white-space:pre-line;"><strong style="color:var(--success);">Resposta:</strong> ${q.exp ? safeRichText(q.exp) : '—'}</div>
     <div style="display:flex;gap:8px;"><button class="btn btn-success" onclick="submitSolverAnswer(0)">Acertei</button><button class="btn btn-danger" onclick="submitSolverAnswer(1)">Errei</button></div>`;
 }
 let _lastDeletedPA = null;
@@ -7869,13 +8042,14 @@ function renderHome() {
               <span>Próxima atividade recomendada</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">${nextBadges.join('')}</div>
-            <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nextItem.topic)}</div>
+            <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nd.nome)}</div>
             <div id="nextInstr" style="font-size:14px;line-height:1.5;margin-top:4px;">${escHtml(nd.instr)}</div>
             <div class="act-crit"><strong>Terminei quando:</strong> ${escHtml(nd.crit)}</div>
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Por que esta: ${escHtml(nd.why || TODAY_WHY[nextItem.group] || '')}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-primary" id="btnStartNextActivity" onclick="startActivityTimer('${escHtml(nextItem.subj)}','${safeNextTopic}',${nextItem.min},'${safeNextId}')"><i data-lucide="play" style="width:15px;height:15px;"></i>Começar estudo</button>
+            <button class="btn btn-outline" onclick="openEditActText('${safeNextId}')"><i data-lucide="pencil" style="width:14px;height:14px;"></i>Editar texto</button>
             <button class="btn btn-outline" id="btnReplanDay" onclick="goView('plano')"><i data-lucide="calendar-cog" style="width:15px;height:15px;"></i>Ver plano</button>
           </div>
         </div>${renderEndOfDayRealBox(todayItems)}`;
@@ -7907,10 +8081,11 @@ function renderHome() {
     return `<div class="task-item act-item" data-id="${escHtml(sid)}">
       <button class="task-check ${item.done ? 'done' : ''}" aria-label="${item.done ? 'Reabrir' : 'Concluir'}" onclick="${planItemCheckAction(item)}">${item.done ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
       <div style="flex:1;min-width:0;">
-        <div class="task-title ${item.done ? 'done' : ''}">${item.done ? escHtml(item.subj) + ' · ' : ''}${escHtml(item.topic)}</div>
+        <div class="task-title ${item.done ? 'done' : ''}">${item.done ? escHtml(item.subj) + ' · ' : ''}${escHtml(d.nome)}</div>
         ${item.done ? '' : `<div class="act-instr">${escHtml(d.instr)}</div><div class="act-crit"><strong>Terminei quando:</strong> ${escHtml(d.crit)}</div>`}
         <div class="task-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;">
           <span class="badge ${ACT_ST_CLS[d.status]}">${d.status}</span>${isPrio && !item.done ? '<span class="badge warn">★ Prioridade</span>' : ''}${examTag(item)}<span title="${escHtml(d.why)}">${d.tipo} · ${item.min} min${d.feito ? ` (feitos ${fmtHM(d.feito)})` : ''} · ${d.origem}</span>
+          ${item.done ? '' : `<button type="button" class="act-edit" onclick="openEditActText('${sid}')">✎ Editar texto${d.meu ? ' (seu)' : ''}</button>`}
         </div>
       </div>
       <div class="act-btns">
@@ -9705,6 +9880,7 @@ function openEditTodayTaskModal(idx) {
       <label style="font-size:12px;font-weight:600;">Assunto</label>
       <input class="input" id="etTopic" value="${esc(t.topic)}" style="margin-top:4px;" />
     </div>
+    ${(() => { const it = findTodayItem(t.id), d = it ? describeActivity(it, activityContext()) : { sugI: '', sugC: '' }; return actTextFields('et', t.instr, t.crit, d.sugI, d.sugC); })()}
     <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:14px;">
       <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Não vai fazer hoje? Mova para outro dia${days.length ? ' do plano' : ''}:</div>
       <div style="display:flex;gap:8px;align-items:center;">
@@ -9719,7 +9895,7 @@ function openEditTodayTaskModal(idx) {
       <button class="btn btn-danger btn-sm" onclick="state.todayTasks.splice(${idx},1);saveState();closeModal();renderHome();if(currentView==='plano')renderPlan();showToast('Atividade removida do plano.');">Remover</button>
       <div style="display:flex;gap:8px;">
         <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
-        <button class="btn btn-primary" onclick="state.todayTasks[${idx}].subj=document.getElementById('etSubj').value;state.todayTasks[${idx}].min=Number(document.getElementById('etMin').value)||60;state.todayTasks[${idx}].topic=document.getElementById('etTopic').value.trim()||'Estudo';saveState();closeModal();renderHome();if(currentView==='plano')renderPlan();showToast('Atividade atualizada!');">Salvar</button>
+        <button class="btn btn-primary" onclick="saveTodayTaskEdit(${idx})">Salvar</button>
       </div>
     </div>
   `);
@@ -9955,8 +10131,9 @@ function openAddActivityModal(targetDayNum) {
       <input class="input" type="number" id="naMin" value="60" placeholder="Minutos" />
     </div>
     <input class="input" id="naTopic" placeholder="Assunto (ex: Crase, Excel, Licitações...)" style="margin-bottom:8px;" />
-    <label for="naTipo" style="font-size:12px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">O que fazer</label>
+    <label for="naTipo" style="font-size:12px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Tipo de atividade</label>
     <select class="select-box" id="naTipo" style="width:100%;margin-bottom:8px;"><option value="">Escolher pelo meu desempenho</option>${ACT_TYPES.map(t => `<option>${t}</option>`).join('')}</select>
+    ${actTextFields('na', '', '', '', '')}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
       <span style="font-size:11px;color:var(--text-muted);align-self:center;">Atalhos:</span>
       ${(curExam() !== DEFAULT_EXAM ? [['Simulado', 180], ['Correção de simulado + erros para o caderno', 120], ['Questões da banca', 60]] : [['Simulado minhas dificuldades · ambos os cargos (40 q, 3h)', 180], ['Simulado Agente Administrativo (40 q, 3h)', 180], ['Simulado Suporte Técnico (40 q + dissertativa, 3h30)', 210], ['Correção de simulado + erros para o caderno', 120], ['Prova dissertativa: treino cronometrado + correção', 60]]).map(([t, m]) => `<button type="button" class="btn btn-soft btn-sm" style="font-size:11px;padding:4px 8px;" onclick="document.getElementById('naSubj').value='Específicos';document.getElementById('naTopic').value=${JSON.stringify(t).replace(/"/g, '&quot;')};document.getElementById('naMin').value=${m};">${escHtml(t.split(' (')[0])}</button>`).join('')}
@@ -10002,9 +10179,9 @@ function updateNaDateInfo() {
 }
 
 function saveNewPlanActivity() {
-  const { date, dayNum, isToday, exam } = readNaDate(), tipo = document.getElementById('naTipo').value, subj = document.getElementById('naSubj').value, now = Date.now();
+  const { date, dayNum, isToday, exam } = readNaDate(), tipo = document.getElementById('naTipo').value, subj = document.getElementById('naSubj').value, now = Date.now(), [instr, crit] = readActText('na');
   splitTaskTopics(document.getElementById('naTopic').value.trim() || 'Estudo', Number(document.getElementById('naMin').value) || 60).forEach((p, i) => {
-    state.todayTasks.push({ id: 't' + now + (i ? '_' + i : ''), exam, subj, topic: p.topic, min: p.min, tipo, done: false, dayNum, date });
+    state.todayTasks.push({ id: 't' + now + (i ? '_' + i : ''), exam, subj, topic: p.topic, min: p.min, tipo, instr, crit, done: false, dayNum, date });
   });
   saveState();
   closeModal();
@@ -11113,7 +11290,7 @@ function renderActiveSimExam() {
   const cuts = simExam.cuts[idx] || {};
 
   const assocHtml = (typeof formatAssocTextHtml === 'function' && q.assocText) ? formatAssocTextHtml(q.assocText, q.sourceUrl) : '';
-  const qHtml = (typeof formatRichQuestionHtml === 'function') ? formatRichQuestionHtml(q.q, q.sourceUrl, false) : escHtml(q.q);
+  const qHtml = stemHtml(q.q, q.sourceUrl);
 
   box.innerHTML = `
     <div class="sim-exam-bar">
@@ -11141,11 +11318,11 @@ function renderActiveSimExam() {
             ${q.topic ? `<span class="badge neutral">${escHtml(q.topic)}</span>` : ''}
             ${q.banca ? `<span class="badge neutral">${escHtml(q.banca)}${q.ano ? ' · ' + q.ano : ''}</span>` : ''}
           </div>
-          ${chosen !== undefined ? `<button class="btn btn-soft btn-sm" style="font-size:11.5px;padding:3px 9px;" onclick="clearSimAnswer(${idx})">Limpar marcação</button>` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${chosen !== undefined ? `<button class="btn btn-soft btn-sm" style="font-size:11.5px;padding:3px 9px;" onclick="clearSimAnswer(${idx})">Limpar marcação</button>` : ''}${readBar()}</div>
         </div>
-        ${assocHtml}
-        <div style="font-size:15px;line-height:1.65;color:var(--text);margin-bottom:16px;white-space:pre-line;">${qHtml}</div>
-        <div>
+        ${assocHtml ? `<div class="rd-assoc" style="margin-bottom:14px;">${assocHtml}</div>` : ''}
+        <div class="rd-stem" style="white-space:pre-line;">${qHtml}</div>
+        <div class="rd-opts">
           ${q.opts.map((opt, oi) => {
             const letter = String.fromCharCode(65 + oi);
             const isSel = chosen === oi;
@@ -11343,7 +11520,8 @@ function renderSimExamResult() {
           </div>
           <p style="font-size:12.5px;color:var(--text-muted);">Resultado salvo em Simulados, Sessões e Caderno de Erros (${r.wrong} erro(s) enviado(s) para revisão).</p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          ${readBar()}
           <button class="btn btn-soft" onclick="openSimAiExportModal('active')"><i data-lucide="sparkles" style="width:15px;height:15px;"></i>Levar para IA (erros e chutes)</button>
           <button class="btn btn-soft" onclick="exitCustomSimExam(true);setTimeout(openBuildSimModal,40);">Montar outro simulado</button>
           <button class="btn btn-primary" onclick="exitCustomSimExam(true)">Voltar para Simulados</button>
@@ -11394,7 +11572,7 @@ function renderSimExamResult() {
           const badgeTxt = isBlank ? 'Em branco' : (isOk ? (isGuess ? 'Acertou (Chute)' : 'Acertou') : 'Errou');
           const chosenLbl = isBlank ? '—' : `${String.fromCharCode(65 + chosen)}) ${q.opts[chosen] || ''}`;
           const rightLbl = `${String.fromCharCode(65 + q.ans)}) ${q.opts[q.ans] || ''}`;
-          const qHtml = (typeof formatRichQuestionHtml === 'function') ? formatRichQuestionHtml(q.q, q.sourceUrl, false) : escHtml(q.q);
+          const qHtml = stemHtml(q.q, q.sourceUrl);
           return `<div style="padding:14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -11407,11 +11585,11 @@ function renderSimExamResult() {
                 <span class="badge ${badgeCls}">${badgeTxt}</span>
               </div>
             </div>
-            <div style="font-size:13.5px;line-height:1.55;margin-bottom:8px;white-space:pre-line;">${qHtml}</div>
-            <div style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">
+            <div class="rd-stem" style="white-space:pre-line;">${qHtml}</div>
+            <div class="rd-exp" style="display:flex;flex-direction:column;gap:8px;">
               <div><strong>Sua resposta:</strong> <span style="color:${isBlank?'var(--text-muted)':(isOk?'var(--success)':'var(--danger)')};">${escHtml(chosenLbl)}</span></div>
               <div><strong style="color:var(--success);">Gabarito oficial:</strong> ${escHtml(rightLbl)}</div>
-              ${q.exp ? `<div style="color:var(--text-muted);margin-top:2px;"><strong>Comentário:</strong> ${escHtml(q.exp)}</div>` : ''}
+              ${q.exp ? `<div style="margin-top:2px;white-space:pre-line;"><strong>Comentário:</strong> ${escHtml(q.exp)}</div>` : ''}
             </div>
           </div>`;
         }).join('')}
@@ -11971,12 +12149,12 @@ function renderErrors(){
         </div>
         <span class="tabular" style="font-size:12px;color:var(--text-soft);">${fmtDateBR(e.date)}</span>
       </div>
-      <div style="font-size:13.5px;margin-bottom:10px;white-space:pre-line;">${formatRichQuestionHtml(cleanErrTxt, e.sourceUrl, false)}</div>
+      <div class="rd-stem" style="white-space:pre-line;">${stemHtml(cleanErrTxt, e.sourceUrl)}</div>
       <details style="margin-bottom:10px;padding:8px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
-        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--text-muted);">👁️ Ver gabarito, explicação e lembrete (oculto para não dar spoiler)</summary>
+        <summary class="rd-small" style="cursor:pointer;font-weight:700;color:var(--text-muted);">👁️ Ver gabarito, explicação e lembrete (oculto para não dar spoiler)</summary>
         <div style="margin-top:8px;">
-          ${marqMatch ? `<div style="font-size:12px;color:var(--danger);margin-bottom:5px;"><strong>Você marcou:</strong> ${escHtml(marqMatch[1])}</div>` : ''}
-          <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;"><strong style="color:var(--success);">Gabarito / Explicação:</strong> ${e.ok}</div>
+          ${marqMatch ? `<div class="rd-exp" style="color:var(--danger);margin-bottom:6px;"><strong>Você marcou:</strong> ${escHtml(marqMatch[1])}</div>` : ''}
+          <div class="rd-exp" style="margin-bottom:10px;"><strong style="color:var(--success);">Gabarito / Explicação:</strong> ${e.ok}</div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input class="input" id="errNote_${e.id}" value="${escHtml(note)}" placeholder="💡 Lembrete conceitual em 1 linha..." style="flex:1;min-width:190px;font-size:12px;padding:5px 10px;" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineErrorNote('${e.id}');}" />
             <button type="button" class="btn btn-soft btn-sm" onclick="saveInlineErrorNote('${e.id}')">Salvar lembrete</button>
