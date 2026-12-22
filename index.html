@@ -2420,8 +2420,8 @@ function initFirebase() {
 }
 function stopCloudSync() {
   cloudConnected = false; _shardsSynced = false; _cloudMainSeen = false;
-  [_unsubFirestore, _shardUnsub, _unsubInbox, _unsubExtQuestions, _unsubExtBuckets].forEach(u => { if (u) { try { u(); } catch (e) {} } });
-  _unsubFirestore = _shardUnsub = _unsubInbox = _unsubExtQuestions = _unsubExtBuckets = null;
+  [_unsubFirestore, _shardUnsub, _unsubInbox, _unsubExtQuestions, _unsubExtBuckets, _unsubRawCatMain, _unsubRawCatBuckets, _unsubRawCatInbox].forEach(u => { if (u) { try { u(); } catch (e) {} } });
+  _unsubFirestore = _shardUnsub = _unsubInbox = _unsubExtQuestions = _unsubExtBuckets = _unsubRawCatMain = _unsubRawCatBuckets = _unsubRawCatInbox = null;
 }
 /* Se a nuvem recusar ou cair (ex.: regras ainda não publicadas, internet), tenta de novo sozinho */
 let _cloudRetryTimer = null, _cloudRetryN = 0;
@@ -2436,6 +2436,7 @@ function startCloudSync() {
   cloudConnected = true;
   setCloudUI(true, 'Firestore: Conectado');
   logCloud('Conectado ao Firestore (escuta em tempo real ativa)');
+  if (typeof startExtRawCatalogReadOnly === 'function') startExtRawCatalogReadOnly();
   let firstSnap = true;
   _unsubFirestore = mainDocRef().onSnapshot(snap => {
     _cloudRetryN = 0;
@@ -6991,6 +6992,374 @@ function _normMatrixSubj(s) {
   if (s === 'Português' || s === 'Matemática' || s === 'Específicos') return s;
   return 'Específicos';
 }
+var realCovSubj = realCovSubj || 'Todas';
+var realCovFilter = realCovFilter || 'todos';
+var _extRawCatalog = _extRawCatalog || {};
+var _unsubRawCatMain = _unsubRawCatMain || null, _unsubRawCatBuckets = _unsubRawCatBuckets || null, _unsubRawCatInbox = _unsubRawCatInbox || null, _rawCatRenderTimer = _rawCatRenderTimer || null;
+function _ingestRawCatalogMap(map) {
+  if (!map || typeof map !== 'object') return;
+  if (!_extRawCatalog) _extRawCatalog = {};
+  let changed = false;
+  Object.values(map).forEach(raw => {
+    if (!raw || typeof raw !== 'object' || !raw.id) return;
+    const safeId = String(raw.id).replace(/[^\w]/g, '_').slice(0, 80);
+    if (!safeId) return;
+    const prev = _extRawCatalog[safeId];
+    if (!prev || (Number(raw.ts) || 0) >= (Number(prev.ts) || 0)) {
+      if (!prev) changed = true;
+      _extRawCatalog[safeId] = raw;
+    }
+  });
+  if (changed) {
+    if (typeof logCloud === 'function') logCloud('Catálogo real (Tec/Gran): ' + Object.keys(_extRawCatalog).length + ' questões lidas');
+    if (typeof currentView !== 'undefined' && currentView === 'desempenho') {
+      clearTimeout(_rawCatRenderTimer);
+      _rawCatRenderTimer = setTimeout(() => { if (typeof renderAnalytics === 'function') renderAnalytics(); }, 150);
+    }
+  }
+}
+function startExtRawCatalogReadOnly() {
+  if (!db || !cloudUser) return;
+  if (!_extRawCatalog) _extRawCatalog = {};
+  // Lê SEMPRE em modo somente-leitura da caixa real rapha_questions_inbox (+ 32 gavetas b/00..31), mesmo no Modo Teste
+  try {
+    if (!_unsubRawCatMain) {
+      _unsubRawCatMain = db.collection(CLOUD_DOCS.col).doc('rapha_questions_inbox').onSnapshot(snap => {
+        const items = snap.exists && snap.data() && snap.data().items;
+        if (items) {
+          _ingestRawCatalogMap(items);
+          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(items);
+        }
+      }, err => { _unsubRawCatMain = null; if (typeof logCloud === 'function') logCloud('Aviso leitura rapha_questions_inbox: ' + (err && err.code || err)); });
+    }
+    if (!_unsubRawCatBuckets) {
+      _unsubRawCatBuckets = db.collection(CLOUD_DOCS.col).doc('rapha_questions_inbox').collection('b').onSnapshot(snap => {
+        const merged = {};
+        snap.forEach(doc => {
+          const it = doc.data() && doc.data().items;
+          if (it && typeof it === 'object') Object.assign(merged, it);
+        });
+        if (Object.keys(merged).length) {
+          _ingestRawCatalogMap(merged);
+          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(merged);
+        }
+      }, err => { _unsubRawCatBuckets = null; if (typeof logCloud === 'function') logCloud('Aviso leitura gavetas b/: ' + (err && err.code || err)); });
+    }
+    if (!_unsubRawCatInbox) {
+      _unsubRawCatInbox = db.collection(CLOUD_DOCS.col).doc('rapha_inbox').onSnapshot(snap => {
+        const eq = snap.exists && snap.data() && snap.data().extQuestions;
+        if (eq) {
+          _ingestRawCatalogMap(eq);
+          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(eq);
+        }
+      }, () => { _unsubRawCatInbox = null; });
+    }
+  } catch (e) {
+    if (typeof logCloud === 'function') logCloud('Erro startExtRawCatalogReadOnly: ' + (e && e.message || e));
+  }
+}
+
+function _realRadarGroup(subj, topicName) {
+  const rs = normTxt(String(subj || ''));
+  const t = normTxt(String(topicName || ''));
+  // 1) Prioriza a matéria exata vinda do Tec Concursos / Gran (rawSubj)
+  if (/portugues|lingua portuguesa/.test(rs)) return 'Língua Portuguesa';
+  if (/matematica|raciocinio logico/.test(rs)) return 'Matemática';
+  if (/informatica/.test(rs)) return 'Informática';
+  if (/\bafo\b|direito financeiro|contabilidade publica/.test(rs)) return 'AFO';
+  if (/arquivologia/.test(rs)) return 'Arquivologia';
+  if (/recursos materiais/.test(rs)) return 'Administração de Recursos Materiais';
+  if (/direito administrativo/.test(rs)) return 'Direito Administrativo';
+  if (/direito penal/.test(rs)) return 'Direito Penal';
+  if (/administracao geral e publica/.test(rs)) return 'Administração Geral e Pública';
+  if (/direito constitucional/.test(rs)) return 'Direito Constitucional';
+  if (/etica/.test(rs)) return 'Ética no Serviço Público';
+  if (/engenharia|auditoria de obras/.test(rs)) return 'Engenharia / Manutenção';
+  if (/direito digital|\blgpd\b/.test(rs)) return 'Direito Digital (LGPD)';
+  if (/seguranca e saude|\bsst\b/.test(rs)) return 'Segurança e Saúde no Trabalho (SST)';
+  if (/secretariado|taquigrafia|redacao oficial/.test(rs)) return 'Secretariado / Redação Oficial';
+
+  // 2) Fallback pelo nome do tópico (para itens internos do edital cuja matéria é "Específicos")
+  if (/seguranca da informacao|malware|phishing|backup|windows|word|excel|navegador|correio eletronico|internet/.test(t)) return 'Informática';
+  if (/lgpd|13\.?709|dado pessoal|protecao de dados|direito digital|anpd/.test(t)) return 'Direito Digital (LGPD)';
+  if (/afo|orcament|financeir|contabilidade publica|funcoes de governo|\bppa\b|\bldo\b|\bloa\b|empenho|despesa|receita|credito adicional|restos a pagar|4\.?320|\blrf\b/.test(t)) return 'AFO';
+  if (/crime|peculat|concuss|corrup|penal|fins penais|312|327|prevaric|condescendencia|advocacia administrativa|desacato|resistencia|desobediencia|usurpacao|excesso de exacao/.test(t)) return 'Direito Penal';
+  if (/constituc|art\.?\s*37|art\.?\s*5|direitos e garantias/.test(t)) return 'Direito Constitucional';
+  if (/arquiv|protocol|documento|temporalidade|proveniencia|organicidade|tres idades|8\.?159/.test(t)) return 'Arquivologia';
+  if (/materi(?:al|ais)|almoxarif|patrimon|estoque|logistic|curva abc|peps|ueps|tombamento|bens inserviveis|inventario|classificacao de materi|compras publicas/.test(t)) return 'Administração de Recursos Materiais';
+  if (/etica|1\.?171|improbidade|deontolog|conflito de interesses/.test(t)) return 'Ética no Serviço Público';
+  if (/seguranca do trabalho|seguranca e saude|riscos? ocupacion|riscos? ambienta|acidente de trabalho|acidente de trajeto|mapa de riscos|incendio|extintor|\bepi\b|\bepc\b|\bcipa\b|sesmt|nr-?5|nr-?6|\bsst\b/.test(t)) return 'Segurança e Saúde no Trabalho (SST)';
+  if (/manutenc|planta|croqui|engenharia|obra|escala|eletrica|hidraulica/.test(t)) return 'Engenharia / Manutenção';
+  if (/redacao oficial|redacao tecnica|oficio|memorando|ata\b|manual de redacao|secretariado|agenda|reuni(?:ao|oes)|evento|cerimonial|dissertativ/.test(t)) return 'Secretariado / Redação Oficial';
+  if (/licitac|contrat|14\.?133|fiscaliz|direta|indireta|organizacao|9\.?784|direito administr|ato administrativo|poderes da administr|servicos publicos|responsabilidade civil|8\.?112/.test(t)) return 'Direito Administrativo';
+  if (/atendimento|13\.?460|relac|interpesso|processo|principio|limpe|administracao|comunicacao|indicador|relatorio|planilha|eficiencia|eficacia/.test(t)) return 'Administração Geral e Pública';
+  return 'Outros';
+}
+function getRealTopicCoverage() {
+  const topics = getTopics();
+  const byTid = {};
+  const nameIdx = {};
+  topics.forEach(t => {
+    byTid[t.id] = { t, n: 0, a: 0 };
+    nameIdx[normTxt(t.name)] = t.id;
+  });
+  const unlinkedBySubj = {};
+  const addUnlinked = (subj, n, a) => {
+    const s = subj || 'Específicos';
+    if (!unlinkedBySubj[s]) unlinkedBySubj[s] = { n: 0, a: 0 };
+    unlinkedBySubj[s].n += n;
+    unlinkedBySubj[s].a += a;
+  };
+  const radarGroups = {};
+  const addRadar = (grp, subLabel, tid, subj, n, a) => {
+    if (!radarGroups[grp]) radarGroups[grp] = { label: grp, n: 0, a: 0, subs: {} };
+    radarGroups[grp].n += n;
+    radarGroups[grp].a += a;
+    const sk = subLabel || grp;
+    if (!radarGroups[grp].subs[sk]) radarGroups[grp].subs[sk] = { label: sk, tid: tid || '', subj: subj || '', n: 0, a: 0 };
+    radarGroups[grp].subs[sk].n += n;
+    radarGroups[grp].subs[sk].a += a;
+    if (tid && !radarGroups[grp].subs[sk].tid) radarGroups[grp].subs[sk].tid = tid;
+  };
+  const matchTid = (rawTid, rawTopic, rawSubj, rawHeader, rawQ) => {
+    const cleanT = String(rawTopic || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão|Revisão IA)\)\s*$/i, '').trim();
+    const rs = normTxt(String(rawSubj || ''));
+    const rt = normTxt(cleanT);
+    const rh = normTxt(String(rawHeader || ''));
+    const rq = normTxt(String(rawQ || '').slice(0, 500));
+    const pool = [rs, rt, rh].filter(Boolean).join(' ');
+    const pick = id => byTid[id] ? id : '';
+
+    // 1) PORTUGUÊS (p1..p15) — mapeia nomenclaturas do Tec Concursos por palavras-chave
+    if (/portugues|lingua portuguesa/.test(rs) || rawSubj === 'Português') {
+      if (/crase/.test(rt)) return pick('p14');
+      if (/colocacao pronominal|proclise|enclise|mesoclise/.test(rt)) return pick('p15');
+      if (/concordancia verbal/.test(rt)) return pick('p10');
+      if (/concordancia nominal/.test(rt)) return pick('p11');
+      if (/concordancia/.test(rt)) return pick('p10');
+      if (/regencia nominal/.test(rt)) return pick('p13');
+      if (/regencia/.test(rt)) return pick('p12');
+      if (/pontuacao|virgula/.test(rt)) return pick('p5');
+      if (/acentuacao/.test(rt)) return pick('p4');
+      if (/ortografia|emprego das letras|hifen|porques/.test(rt)) return pick('p3');
+      if (/semantica|sinonimo|antonimo|paronimo|homonimo|polissemia|denotac|conotac|significac|sentido/.test(rt)) return pick('p2');
+      if (/pronome/.test(rt)) return pick('p7');
+      if (/verbo|vozes verbais|tempos e modos/.test(rt)) return pick('p8');
+      if (/adverbio|preposicao|conjunc|conectiv|coordenac|subordinac|oracoes|periodo composto/.test(rt)) return pick('p9');
+      if (/substantivo|adjetivo|numeral|artigo|morfologia|classes de palavras|formacao de palavras/.test(rt)) return pick('p6');
+      if (/interpretacao|compreensao|tipologia|genero|reescrita|coerencia|coesao|texto/.test(rt)) return pick('p1');
+    }
+
+    // 2) MATEMÁTICA & RACIOCÍNIO LÓGICO (m1..m14)
+    if (/matematica|raciocinio logico|estatistica/.test(rs) || rawSubj === 'Matemática') {
+      if (/raciocinio logico/.test(rs) || /proposic|tabela[- ]verdade|negacao|equivalencia|de morgan|sequencia|logica|argumentac|diagramas logicos/.test(rt)) return pick('m14');
+      if (/equac.*1|1.*grau|sistema.*equac|problemas do 1|inequac.*1/.test(rt)) return pick('m9');
+      if (/regra de tres composta/.test(rt)) return pick('m4');
+      if (/regra de tres/.test(rt)) return pick('m3');
+      if (/porcentag/.test(rt)) return pick('m5');
+      if (/juros compostos/.test(rt)) return pick('m7');
+      if (/juros simples|juros/.test(rt)) return pick('m6');
+      if (/razao|proporc|divisao proporcional|grandezas proporcionais/.test(rt)) return pick('m2');
+      if (/unidade.*medida|sistema metrico|conversao de unidades|comprimento|massa|capacidade|tempo/.test(rt)) return pick('m8');
+      if (/volume|solidos|paralelepipedo|cubo|cilindro|geometria espacial|prisma/.test(rt)) return pick('m12');
+      if (/area|perimetro|geometria plana|triangulo|quadrilatero|retangulo|circulo|circunferencia|poligono|pitagoras/.test(rt)) return pick('m11');
+      if (/estatistica|media|moda|mediana|grafico|tabela/.test(rt)) return pick('m13');
+      if (/inteiro|raciona|fracao|fracoes|decima|mmc|mdc|divisibilidade|operacoes fundamentais|conjuntos numericos|aritmetica|potenciac|radiciac/.test(rt)) return pick('m1');
+      if (/problema/.test(rt)) return pick('m10');
+    }
+
+    // 3) INFORMÁTICA (i1..i5 e a7)
+    if (/informatica/.test(rs) || rawSubj === 'Informática') {
+      if (/seguranca da informacao|malware|virus|worm|trojan|ransomware|phishing|backup|firewall|antivirus|criptografia/.test(rt)) return pick('a7');
+      if (/excel|planilha|calc\b/.test(rt)) return pick('i3');
+      if (/word|editor de texto|writer/.test(rt)) return pick('i2');
+      if (/windows|sistema operacional|explorador de arquivos|atalhos do windows/.test(rt)) return pick('i1');
+      if (/correio eletronico|e-?mail|outlook|webmail|smtp|imap|pop3/.test(rt)) return pick('i4');
+      if (/internet|navegador|browser|chrome|edge|firefox|intranet|url|http|cloud|nuvem|busca/.test(rt)) return pick('i5');
+    }
+
+    // 4) ESPECÍFICOS (e1..e9, a1..a7, s1..s8) — regras de alta precisão por matéria/assunto do Tec Concursos
+    if (/\bafo\b|orcament|direito financeiro|contabilidade publica|funcoes de governo|\bppa\b|\bldo\b|\bloa\b|empenho|liquidacao|restos a pagar|credito adicional|4\.?320|\blrf\b|receita publica|despesa publica|ciclo orcamentario/.test(pool)) return pick('a6');
+    if (/licitac|14\.?133|8\.?666|10\.?520|pregao|concorrencia|dialogo competitivo|inexigibilidade|dispensa|contratacao direta|contrato administrativo|contratos administrativos|fase preparatoria|termo de referencia|estudo tecnico preliminar|agente de contratacao|habilitacao|criterios? de julgamento|registro de precos|credenciamento|procedimentos auxiliares|adjudicacao|homologacao|infracoes e sancoes|irregularidades.*14\.?133/.test(pool)) return pick('e6');
+    // Se a matéria é Direito Administrativo e o subtópico é genérico ("Disposições Preliminares", "Agentes Públicos", "Irregularidades"), checa se o enunciado cita 14.133 / licitação
+    if (/direito administrativo/.test(rs) && /14\.?133|licitac|pregao|licitatorio|edital de licitacao|agente de contratacao/.test(rq)) return pick('e6');
+    if (/fiscalizacao de contrato|fiscal do contrato|gestor do contrato|acompanhamento e fiscalizacao|recebimento provisorio|recebimento definitivo/.test(pool)) return pick('s6') || pick('e6');
+    if (/compras publicas/.test(pool)) return pick('a5') || pick('e6');
+    if (/direito penal|crimes? contra a administracao|peculat|concuss|corrupcao|fins penais|312|327|prevaric|condescendencia|advocacia administrativa|desacato|resistencia|desobediencia|usurpacao|excesso de exacao/.test(pool)) return pick('s1');
+    if (/\blgpd\b|13\.?709|protecao de dados|direito digital|dado pessoal|dado sensivel|\banpd\b/.test(pool)) return pick('e7');
+    if (/arquivolog|protocolo|tabela de temporalidade|tres idades|arquivo corrente|arquivo permanente|proveniencia|organicidade|8\.?159|classificacao de documentos|metodos de arquivamento|gestao de documentos/.test(pool)) return pick('e4');
+    if (/estoque|logistic|curva abc|peps|ueps|ponto de pedido|giro de estoque|cadeia de suprimentos/.test(pool)) return pick('s3') || pick('e5');
+    if (/recursos materiais|almoxarif|patrimon|tombamento|bens inserviveis|classificacao de materi|materiais de consumo|material permanente|inventario/.test(pool)) return pick('e5');
+    if (/etica|1\.?171|deontolog|comissao de etica|improbidade|8\.?429/.test(pool)) return pick('e8');
+    if (/seguranca e saude|seguranca do trabalho|riscos? ocupacion|riscos? ambienta|acidente de trabalho|acidente de trajeto|mapa de riscos|incendio|extintor|\bepi\b|\bepc\b|\bcipa\b|sesmt|nr-?5|nr-?6|\bsst\b/.test(pool)) return pick('s7');
+    if (/planta|croqui|escala|corte|fachada|projeto|desenho tecnico|manual tecnico/.test(pool)) return pick('s5');
+    if (/manutencao|preventiva|corretiva|preditiva|ordem de servico|predial/.test(pool)) return pick('s4');
+    if (/agenda|reuni(?:ao|oes)|evento|cerimonial|precedencia/.test(pool)) return pick('a4');
+    if (/oficio|memorando|ata\b|declaracao|certidao|atestado/.test(rt) && !/manual de redacao/.test(rt)) return pick('a3') || pick('e3');
+    if (/redacao oficial|manual de redacao|padrao oficio|pronome de tratamento|comunicacao administrativa|correspondencia/.test(pool)) return pick('e3');
+    if (/atendimento|13\.?460|ouvidoria|carta de servicos|qualidade no atendimento/.test(pool)) return pick('a1');
+    if (/relacoes interpessoais|trabalho em equipe|conflito|empatia|feedback|comunicacao verbal|escuta ativa/.test(pool)) return pick('e9');
+    if (/processo administrativo|9\.?784|fluxograma|mapeamento de processos|pdca|gestao de processos/.test(pool)) return pick('a2');
+    if (/indicador|relatorio tecnico|planilha de controle|eficiencia.*eficacia.*efetividade/.test(pool)) return pick('s2');
+    if (/direta e indireta|autarquia|fundacao|empresa publica|sociedade de economia mista|desconcentracao|descentralizacao|organizacao administrativa|orgaos publicos/.test(pool)) return pick('e2');
+    if (/principios|limpe|art\.?\s*37|legalidade|impessoalidade|moralidade|publicidade|autotutela|supremacia|indisponibilidade|direito constitucional|administracao geral e publica|direito administrativo/.test(pool)) return pick('e1');
+
+    if (rawTid && byTid[rawTid]) return rawTid;
+    if (!cleanT) return '';
+    if (nameIdx[rt]) return nameIdx[rt];
+    if (typeof resolveTopicByName === 'function') {
+      const r = resolveTopicByName(cleanT, rawSubj || '');
+      if (r && r.topic && byTid[r.topic.id]) return r.topic.id;
+    }
+    return '';
+  };
+
+  const qm = {};
+  getAllQuestions().forEach(q => { qm[q.id] = q; });
+  const custom = new Set((state.customQuestions || []).map(q => q.id));
+  let totalN = 0, totalA = 0;
+
+  // 1) Questões reais resolvidas direto no banco embutido
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
+    const q = qm[id];
+    if (!q || q.selfCheck || custom.has(id) || /^(errq_|sq_|auto_)/.test(id)) return;
+    const ok = v === 'ok' ? 1 : 0;
+    totalN++; totalA += ok;
+    const tid = matchTid(q.tid, q.topic, q.subj);
+    const tName = (tid && byTid[tid]) ? byTid[tid].t.name : (q.topic || '');
+    const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : q.subj;
+    addRadar(_realRadarGroup(tSubj, tName), tName || tSubj, tid, tSubj, 1, ok);
+    if (tid && byTid[tid]) { byTid[tid].n++; byTid[tid].a += ok; }
+    else addUnlinked(q.subj, 1, ok);
+  });
+
+  // 2) Questões reais do Tec Concursos / Gran:
+  //    Prioriza o catálogo bruto original (_extRawCatalog, lido de rapha_questions_inbox + 32 gavetas b/00..31),
+  //    pois ele guarda cada questão individual com rawSubj e rawTopic 100% originais do Tec/Gran (ex.: todas as 27 de AFO, Licitações, etc.)!
+  const rawCatItems = Object.values(_extRawCatalog).filter(raw =>
+    raw && raw.id && !raw.savedOnly && !raw.recapture && (raw.exam || 'SETEC') !== 'CETESB'
+  );
+  const hasRawCatalog = rawCatItems.length > 0;
+  const seenExtSessIds = new Set();
+  const extSessList = hasRawCatalog ? [] : (state.customSessions || []).filter(s => {
+    if (!s || s.src !== 'ext_questoes' || !(Number(s.n) > 0) || !isSetecEntry(s)) return false;
+    if (s.id && seenExtSessIds.has(s.id)) return false;
+    if (s.id) seenExtSessIds.add(s.id);
+    return true;
+  });
+
+  if (hasRawCatalog) {
+    rawCatItems.forEach(raw => {
+      const ok = raw.correct ? 1 : 0;
+      totalN++; totalA += ok;
+      const rawSubjStr = String(raw.rawSubj || '').trim();
+      const rawTopicStr = String(raw.rawTopic || '').trim();
+      const grp = _realRadarGroup(rawSubjStr, rawTopicStr || rawSubjStr);
+      const normSubj = grp === 'Língua Portuguesa' ? 'Português' : (grp === 'Matemática' ? 'Matemática' : (grp === 'Informática' ? 'Informática' : 'Específicos'));
+      const tid = matchTid('', rawTopicStr, rawSubjStr || normSubj, raw.rawHeader || '', raw.q || '');
+      let subLabel = rawTopicStr || ((tid && byTid[tid]) ? byTid[tid].t.name : (rawSubjStr || normSubj));
+      if (tid === 'e6' && !/licitac/i.test(subLabel)) subLabel = 'Licitações (Lei 14.133) · ' + subLabel;
+      addRadar(grp, subLabel, tid, normSubj, 1, ok);
+      if (tid && byTid[tid]) { byTid[tid].n++; byTid[tid].a += ok; }
+      else addUnlinked(normSubj, 1, ok);
+    });
+  } else {
+    extSessList.forEach(s => {
+      const n = Number(s.n) || 0, a = Number(s.a) || 0;
+      totalN += n; totalA += a;
+      const cleanTopic = String(s.topic || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão)\)\s*$/i, '').trim();
+      const tid = matchTid(s.tid, cleanTopic, s.subj);
+      const tName = cleanTopic || ((tid && byTid[tid]) ? byTid[tid].t.name : s.subj);
+      const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : s.subj;
+      addRadar(_realRadarGroup(tSubj, cleanTopic || tName), tName, tid, tSubj, n, a);
+      if (tid && byTid[tid]) { byTid[tid].n += n; byTid[tid].a += a; }
+      else addUnlinked(s.subj, n, a);
+    });
+  }
+
+  // 3) Demais registros de questões reais no qLog (sessões manuais reais e simulados reais; nunca soma de novo itens da extensão)
+  const seenQLogIds = new Set();
+  (state.qLog || []).forEach(e => {
+    if (!e || !e.real || !isSetecEntry(e) || e.src === 'banco' || !(Number(e.n) > 0)) return;
+    if (e.id && seenQLogIds.has(e.id)) return;
+    if (e.id) seenQLogIds.add(e.id);
+    const isExtQLog = Boolean(e.extPlatform || /^ext/i.test(String(e.id || '')) || e.src === 'ext_questoes');
+    if (isExtQLog && (hasRawCatalog || extSessList.length > 0)) return;
+    const n = Number(e.n) || 0, a = Number(e.a) || 0;
+    totalN += n; totalA += a;
+    const hintTopic = e.topic || '';
+    const tid = matchTid(e.tid, hintTopic, e.subj);
+    const tName = (tid && byTid[tid]) ? byTid[tid].t.name : (hintTopic || e.subj);
+    const tSubj = (tid && byTid[tid]) ? byTid[tid].t.subj : e.subj;
+    addRadar(_realRadarGroup(tSubj, hintTopic || tName), tName, tid, tSubj, n, a);
+    if (tid && byTid[tid]) { byTid[tid].n += n; byTid[tid].a += a; }
+    else addUnlinked(e.subj, n, a);
+  });
+
+  // Inclui também os tópicos do edital com 0 questões dentro do seu grupo do Radar (para aparecer no acordeão)
+  topics.forEach(t => {
+    const grp = _realRadarGroup(t.subj, t.name);
+    if (!radarGroups[grp]) radarGroups[grp] = { label: grp, n: 0, a: 0, subs: {} };
+    if (!radarGroups[grp].subs[t.name]) {
+      radarGroups[grp].subs[t.name] = { label: t.name, tid: t.id, subj: t.subj, n: 0, a: 0 };
+    }
+  });
+
+  const rows = topics.map(t => {
+    const st = byTid[t.id];
+    const p = st.n ? Math.round(st.a / st.n * 100) : 0;
+    return { t, n: st.n, a: st.a, p };
+  });
+
+  const bySubj = {};
+  rows.forEach(r => {
+    const s = r.t.subj || 'Específicos';
+    if (!bySubj[s]) bySubj[s] = { tot: 0, tested: 0, n: 0, a: 0 };
+    bySubj[s].tot++;
+    if (r.n > 0) bySubj[s].tested++;
+    bySubj[s].n += r.n;
+    bySubj[s].a += r.a;
+  });
+
+  const radarOrder = [
+    'Língua Portuguesa', 'Matemática', 'Arquivologia',
+    'Administração de Recursos Materiais', 'Direito Administrativo', 'Informática',
+    'AFO', 'Direito Penal', 'Administração Geral e Pública',
+    'Direito Constitucional', 'Ética no Serviço Público', 'Engenharia / Manutenção',
+    'Direito Digital (LGPD)', 'Segurança e Saúde no Trabalho (SST)', 'Secretariado / Redação Oficial', 'Outros'
+  ];
+  const radarAll = radarOrder.map(k => {
+    const g = radarGroups[k] || { n: 0, a: 0, subs: {} };
+    const e = Math.max(0, g.n - g.a);
+    const p = g.n ? Math.round(g.a / g.n * 100) : 0;
+    const subs = Object.values(g.subs || {}).map(s => {
+      const se = Math.max(0, s.n - s.a);
+      const sp = s.n ? Math.round(s.a / s.n * 100) : 0;
+      return { label: s.label, tid: s.tid, subj: s.subj, n: s.n, a: s.a, e: se, p: sp, ep: s.n ? (100 - sp) : 0 };
+    }).sort((x, y) => {
+      if (x.n === 0 && y.n === 0) return x.label.localeCompare(y.label);
+      if (x.n === 0) return 1;
+      if (y.n === 0) return -1;
+      return x.p - y.p || y.n - x.n;
+    });
+    return { label: k, n: g.n, a: g.a, e, p, ep: g.n ? (100 - p) : 0, subs };
+  });
+  const radarList = radarAll.filter(x => x.n > 0);
+
+  return {
+    rows,
+    bySubj,
+    unlinkedBySubj,
+    radarList,
+    radarAll,
+    totalN,
+    totalA,
+    totalTopics: rows.length,
+    testedTopics: rows.filter(r => r.n > 0).length,
+    zeroTopics: rows.filter(r => r.n === 0).length,
+    lowTopics: rows.filter(r => r.n > 0 && r.n < 10).length
+  };
+}
 function getRealTopicRows(mode) {
   const m = mode || matrixViewMode || 'assuntos';
   const subjMinRaw = getCombinedSubjMin();
@@ -7234,6 +7603,9 @@ function deleteCustomSession(id) {
 }
 
 function renderAnalytics() {
+  if (typeof startExtRawCatalogReadOnly === 'function' && typeof db !== 'undefined' && db && typeof cloudUser !== 'undefined' && cloudUser && !_unsubRawCatBuckets) {
+    startExtRawCatalogReadOnly();
+  }
   const box=document.getElementById('anaContent'), c1=getCss('--chart-1'), c2=getCss('--chart-2'), c3=getCss('--chart-3'), c4=getCss('--chart-4'), c5=getCss('--chart-5'), txt=getCss('--text-muted'), grid=getCss('--border');
   ['ana1','ana2'].forEach(destroyChart);
 
@@ -7251,6 +7623,8 @@ function renderAnalytics() {
         <div class="font-display tabular" style="font-size:34px;font-weight:800;line-height:1.15;color:${col};">${fmtNota(n)}<span style="font-size:14px;color:var(--text-muted);font-weight:600;"> / 100</span></div>
         <div style="position:relative;height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;margin:4px 0 3px;"><div style="height:100%;width:${n || 0}%;background:${col};border-radius:99px;"></div><div style="position:absolute;top:0;bottom:0;left:90%;width:2px;background:var(--text);opacity:.4;"></div><div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:#DC2626;opacity:.5;"></div></div>
         <div style="font-size:11px;color:var(--text-muted);">${n == null ? 'sem questões reais ainda' : (n >= 90 ? 'meta 90 batida 🎉' : `faltam ${fmtNota(Math.round((90 - n) * 10) / 10)} pts para a meta 90`)}</div></div>`; };
+    const covGeral = getRealTopicCoverage();
+    const radarGeral = covGeral.radarList || [];
     box.innerHTML = `
       <div class="card" style="padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;gap:22px;flex-wrap:wrap;">
         <div>${lbl('Tempo de estudo acumulado')}<div class="font-display tabular" style="font-size:38px;font-weight:800;line-height:1.1;">${fmtHM(Math.round(totG))}</div></div>
@@ -7264,9 +7638,11 @@ function renderAnalytics() {
           <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">${notaBox('adm', 'Agente Administrativo')}${notaBox('sup', 'Agente de Suporte Técnico')}</div>
           <div class="chart-box" style="height:220px;"><canvas id="chartAna2"></canvas></div>
         </div>
-        <div class="card">
-          <div class="card-header"><div class="card-title">Horas por matéria</div><span class="badge neutral">desde o início</span></div>
-          ${(() => { const s = subjHoursPeriod; subjHoursPeriod = 'tudo'; const r = renderSubjHoursRows(); subjHoursPeriod = s; return r; })()}
+        <div class="card" style="display:flex;flex-direction:column;">
+          <div class="card-header" style="margin-bottom:4px;"><div><div class="card-title">Gráfico de Radar · Questões Reais</div><div style="font-size:11px;color:var(--text-muted);">Quanto mais distante do centro, maior o % de acerto real</div></div></div>
+          ${radarGeral.length >= 3
+            ? `<div class="chart-box" style="height:310px;flex:1;"><canvas id="chartAna1"></canvas></div>`
+            : `<div style="padding:32px 14px;text-align:center;color:var(--text-muted);font-size:12.5px;">Faça questões reais em pelo menos 3 matérias para formar o Radar.</div>`}
         </div>
       </div>
       <div class="card">
@@ -7295,7 +7671,56 @@ function renderAnalytics() {
           </details>`;
         })()}
       </div>`;
-    setTimeout(()=>{ buildNotaChart('chartAna2', 'ana2'); },30);
+    setTimeout(()=>{
+      buildNotaChart('chartAna2', 'ana2');
+      const rEl = document.getElementById('chartAna1');
+      if (rEl && radarGeral.length >= 3) {
+        charts.ana1 = new Chart(rEl, {
+          type: 'radar',
+          data: {
+            labels: radarGeral.map(r => r.label),
+            datasets: [{
+              label: '% de acerto real',
+              data: radarGeral.map(r => r.p),
+              backgroundColor: 'rgba(59, 130, 246, 0.22)',
+              borderColor: '#3B82F6',
+              borderWidth: 2,
+              pointBackgroundColor: radarGeral.map(r => accColor(r.p)),
+              pointBorderColor: '#fff',
+              pointBorderWidth: 1.5,
+              pointRadius: 5,
+              pointHoverRadius: 7
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: items => radarGeral[items[0].dataIndex]?.label || '',
+                  label: ctx => {
+                    const it = radarGeral[ctx.dataIndex];
+                    return it ? `${it.p}% de acerto (${it.a}/${it.n} questões reais)` : '';
+                  }
+                }
+              }
+            },
+            scales: {
+              r: {
+                min: 0,
+                max: 100,
+                ticks: { stepSize: 20, backdropColor: 'transparent', color: txt, font: { size: 10 } },
+                grid: { color: grid },
+                angleLines: { color: grid },
+                pointLabels: { color: txt, font: { size: 10.5, weight: '600' } }
+              }
+            }
+          }
+        });
+      }
+    },30);
 
   } else if (anaTab==='matriz') {
     const withData = getRealTopicRows(matrixViewMode);
@@ -7452,11 +7877,227 @@ function renderAnalytics() {
     },30);
 
   } else if (anaTab==='questoes') {
+    const cov = getRealTopicCoverage();
+    const subjTabs = ['Todas', 'Português', 'Matemática', 'Específicos', 'Informática'];
+    const scopedAll = cov.rows.filter(r => realCovSubj === 'Todas' || r.t.subj === realCovSubj);
+    const filtered = scopedAll.filter(r => {
+      if (realCovFilter === 'zero') return r.n === 0;
+      if (realCovFilter === 'low') return r.n > 0 && r.n < 10;
+      if (realCovFilter === 'weak') return r.n > 0 && r.p < 75;
+      if (realCovFilter === 'strong') return r.n >= 10 && r.p >= 75;
+      return true;
+    }).sort((a, b) => {
+      if (a.n === 0 && b.n === 0) return a.t.subj.localeCompare(b.t.subj) || a.t.name.localeCompare(b.t.name);
+      if (a.n === 0) return -1;
+      if (b.n === 0) return 1;
+      return a.p - b.p || a.n - b.n;
+    });
+
+    // Radar por grandes matérias (nomenclatura Tec Concursos) + Barras Verde/Vermelho por Matéria
+    const radarItems = cov.radarList || [];
+    const tecBars = (cov.radarAll || [])
+      .filter(x => x.n > 0 || x.label !== 'Outros')
+      .sort((a, b) => {
+        if (a.n === 0 && b.n === 0) return a.label.localeCompare(b.label);
+        if (a.n === 0) return 1;
+        if (b.n === 0) return -1;
+        return a.p - b.p || b.n - a.n;
+      });
+
+    const covPct = cov.totalTopics ? Math.round(cov.testedTopics / cov.totalTopics * 100) : 0;
+    const realAccPct = cov.totalN ? Math.round(cov.totalA / cov.totalN * 100) : null;
+    const unlinkedTotal = realCovSubj === 'Todas'
+      ? Object.values(cov.unlinkedBySubj).reduce((s, x) => s + x.n, 0)
+      : (cov.unlinkedBySubj[realCovSubj]?.n || 0);
+
+    const statusBadge = r => {
+      if (r.n === 0) return '<span class="badge danger" style="font-size:10.5px;">Não testado</span>';
+      if (r.n < 10) return '<span class="badge warn" style="font-size:10.5px;">Pouca amostra</span>';
+      if (r.p < 70) return '<span class="badge danger" style="font-size:10.5px;">Atenção</span>';
+      if (r.p < 85) return '<span class="badge primary" style="font-size:10.5px;">Em evolução</span>';
+      return '<span class="badge success" style="font-size:10.5px;">Forte</span>';
+    };
+
     box.innerHTML = `<div style="display:flex;flex-direction:column;gap:14px;">
-      <div class="card"><div class="card-header"><div class="card-title">Acerto por matéria</div><span class="badge neutral">todas as questões</span></div><div>${renderSubjAccRows()}</div></div>
-      <div class="card"><div class="card-header"><div class="card-title">Questões por dia · últimos 14 dias</div></div>
-        <div style="font-size:11px;color:var(--text-muted);margin:-6px 0 6px;">Barras = quantas questões fez · Linha = % de acerto do dia</div>
-        <div class="chart-box tall"><canvas id="chartAna1"></canvas></div></div>
+      <!-- Bloco 1: KPIs de Questões Reais -->
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div>
+            <div class="card-title">🎯 Desempenho em Questões Reais</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Visão limpa de <strong>questões reais</strong> por matéria e por tópico do edital</div>
+          </div>
+          <span class="badge primary tabular">${cov.testedTopics}/${cov.totalTopics} tópicos testados (${covPct}%)</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
+          <div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Questões reais</div>
+            <div class="font-display tabular" style="font-size:24px;font-weight:800;margin-top:2px;">${cov.totalN.toLocaleString('pt-BR')}</div>
+            <div style="font-size:11px;color:${realAccPct==null?'var(--text-muted)':accColor(realAccPct)};font-weight:700;">${realAccPct == null ? 'sem registro ainda' : `${realAccPct}% de acerto (${cov.totalA}/${cov.totalN})`}</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Cobertura do edital</div>
+            <div class="font-display tabular" style="font-size:24px;font-weight:800;margin-top:2px;color:var(--primary);">${covPct}%</div>
+            <div style="height:6px;border-radius:99px;background:var(--bar-track);overflow:hidden;margin-top:4px;"><div style="height:100%;width:${covPct}%;background:var(--primary);border-radius:99px;"></div></div>
+          </div>
+          <div style="padding:10px 12px;border-radius:12px;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.22);cursor:pointer;" onclick="realCovFilter='zero';renderAnalytics();">
+            <div style="font-size:10.5px;font-weight:700;color:var(--danger);text-transform:uppercase;">Sem teste real (0 q)</div>
+            <div class="font-display tabular" style="font-size:24px;font-weight:800;margin-top:2px;color:var(--danger);">${cov.zeroTopics}</div>
+            <div style="font-size:11px;color:var(--text-muted);">clique para filtrar abaixo</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:12px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.25);cursor:pointer;" onclick="realCovFilter='low';renderAnalytics();">
+            <div style="font-size:10.5px;font-weight:700;color:var(--warn, #D97706);text-transform:uppercase;">Pouca amostra (1–9 q)</div>
+            <div class="font-display tabular" style="font-size:24px;font-weight:800;margin-top:2px;color:var(--warn, #D97706);">${cov.lowTopics}</div>
+            <div style="font-size:11px;color:var(--text-muted);">precisam de mais volume</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bloco 2: Acertos x Erros por Matéria em largura total (estilo Tec Concursos, sem truncamento) -->
+      <div class="card">
+        <div class="card-header" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+          <div>
+            <div class="card-title">Acertos × Erros por Matéria (Questões Reais)</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Clique em qualquer matéria para expandir os assuntos · Verde = acertos · Vermelho = erros</div>
+          </div>
+          <span class="badge neutral tabular">${tecBars.filter(x => x.n > 0).length} matérias testadas</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${tecBars.map(m => `
+            <details style="border-radius:10px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden;">
+              <summary style="list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(180px,1.6fr) 56px minmax(140px,1.4fr) 155px;align-items:center;gap:12px;padding:8px 12px;font-size:12.5px;">
+                <span style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escHtml(m.label)}">▸ ${escHtml(m.label)}</span>
+                <span class="tabular" style="text-align:right;font-weight:700;color:${m.n?'var(--text)':'var(--text-muted)'};">${m.n} q</span>
+                ${m.n ? `
+                  <div style="height:11px;border-radius:99px;overflow:hidden;display:flex;background:var(--bar-track);">
+                    <div style="width:${m.p}%;background:#16A34A;height:100%;"></div>
+                    <div style="width:${m.ep}%;background:#DC2626;height:100%;"></div>
+                  </div>
+                  <div class="tabular" style="text-align:right;font-size:12px;white-space:nowrap;">
+                    <span style="color:#16A34A;font-weight:800;">${m.p}%</span><span style="color:var(--text-muted);"> (${m.a})</span>
+                    <span style="color:#DC2626;font-weight:800;margin-left:8px;">${m.ep}%</span><span style="color:var(--text-muted);"> (${m.e})</span>
+                  </div>
+                ` : `
+                  <div style="height:11px;border-radius:99px;border:1px dashed var(--border);background:transparent;"></div>
+                  <div style="text-align:right;font-size:11.5px;color:var(--text-muted);">sem teste</div>
+                `}
+              </summary>
+              <div style="border-top:1px solid var(--border);padding:6px 12px 8px 28px;display:flex;flex-direction:column;gap:5px;background:var(--surface);">
+                ${(m.subs && m.subs.length) ? m.subs.map(sub => `
+                  <div style="display:grid;grid-template-columns:minmax(160px,1.6fr) 54px minmax(120px,1.4fr) 150px;align-items:center;gap:12px;padding:4px 2px;font-size:12px;${sub.tid?'cursor:pointer;':''}" ${sub.tid?`onclick="goToTopicQuestions('${sub.tid}')" title="Clique para praticar ${escHtml(sub.label)}"`:''}>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${sub.n?'var(--text)':'var(--text-muted)'};" title="${escHtml(sub.label)}">${escHtml(sub.label)}</span>
+                    <span class="tabular" style="text-align:right;color:var(--text-muted);">${sub.n} q</span>
+                    ${sub.n ? `
+                      <div style="height:8px;border-radius:99px;overflow:hidden;display:flex;background:var(--bar-track);">
+                        <div style="width:${sub.p}%;background:#16A34A;height:100%;"></div>
+                        <div style="width:${sub.ep}%;background:#DC2626;height:100%;"></div>
+                      </div>
+                      <div class="tabular" style="text-align:right;font-size:11.5px;white-space:nowrap;">
+                        <span style="color:#16A34A;font-weight:700;">${sub.p}%</span><span style="color:var(--text-muted);"> (${sub.a})</span>
+                        <span style="color:#DC2626;font-weight:700;margin-left:6px;">${sub.ep}%</span><span style="color:var(--text-muted);"> (${sub.e})</span>
+                      </div>
+                    ` : `
+                      <div style="height:8px;border-radius:99px;border:1px dashed var(--border);"></div>
+                      <div style="text-align:right;font-size:11px;color:var(--text-muted);">0 q</div>
+                    `}
+                  </div>
+                `).join('') : '<div style="font-size:11.5px;color:var(--text-muted);padding:3px 0;">Sem subtópicos registrados.</div>'}
+              </div>
+            </details>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Bloco 3: Acerto por matéria (só questões reais) + Questões por dia -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><div class="card-title">Acerto por matéria · questões reais</div><span class="badge primary">só questões reais</span></div>
+          <div style="display:flex;flex-direction:column;gap:12px;margin-top:4px;">
+            ${['Português', 'Matemática', 'Específicos', 'Informática'].map(s => {
+              const b = cov.bySubj[s] || { n: 0, a: 0 };
+              const u = cov.unlinkedBySubj[s] || { n: 0, a: 0 };
+              const n = b.n + u.n;
+              const a = b.a + u.a;
+              const p = n ? Math.round(a / n * 100) : null;
+              const col = p == null ? 'var(--text-muted)' : accColor(p);
+              return `<div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;font-size:13px;">
+                  <strong>${s}</strong>
+                  <span class="tabular" style="font-weight:800;color:${col};">${p == null ? '—' : p + '%'} <span style="font-weight:500;font-size:11.5px;color:var(--text-muted);">(${a}/${n} reais)</span></span>
+                </div>
+                <div style="height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;">
+                  <div style="height:100%;width:${p || 0}%;background:${col};border-radius:99px;"></div>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="card"><div class="card-header"><div class="card-title">Questões por dia · últimos 14 dias</div></div>
+          <div style="font-size:11px;color:var(--text-muted);margin:-6px 0 6px;">Barras = quantas questões fez · Linha = % de acerto do dia</div>
+          <div class="chart-box" style="height:240px;"><canvas id="chartAna1"></canvas></div></div>
+      </div>
+
+      <!-- Bloco 4: Detalhamento completo por tópico com filtros -->
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div class="card-title">Detalhamento por tópico (${filtered.length})</div>
+          ${unlinkedTotal > 0 ? `<span class="badge neutral" style="font-size:11px;">+ ${unlinkedTotal} real(is) sem tópico vinculado</span>` : ''}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+          ${subjTabs.map(s => {
+            const st = s === 'Todas' ? { tested: cov.testedTopics, tot: cov.totalTopics } : (cov.bySubj[s] || { tested: 0, tot: 0 });
+            return `<button class="btn ${realCovSubj===s?'btn-primary':'btn-outline'} btn-sm" style="padding:4px 10px;font-size:11.5px;" onclick="realCovSubj='${s}';renderAnalytics();">${s} <span style="opacity:.8;">(${st.tested}/${st.tot})</span></button>`;
+          }).join('')}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          ${[
+            ['todos', 'Todos'],
+            ['zero', 'Sem teste (0 q)'],
+            ['low', 'Pouca amostra (1–9 q)'],
+            ['weak', 'Abaixo de 75%'],
+            ['strong', 'Consolidados (≥75% e 10+ q)']
+          ].map(([k, lbl]) => `<button class="btn ${realCovFilter===k?'btn-soft':'btn-outline'} btn-sm" style="padding:3px 9px;font-size:11px;${realCovFilter===k?'font-weight:700;border-color:var(--primary);':''}" onclick="realCovFilter='${k}';renderAnalytics();">${lbl}</button>`).join('')}
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Tópico do edital</th>
+                <th>Matéria</th>
+                <th>Reais feitas</th>
+                <th>Acerto real</th>
+                <th>Status</th>
+                <th>Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length ? filtered.map(r => {
+                const safeTopic = escHtml(r.t.name).replace(/'/g, "\\'");
+                const barW = r.n ? r.p : 0;
+                const barCol = r.n ? accColor(r.p) : 'var(--border)';
+                return `<tr>
+                  <td>
+                    <div style="font-weight:700;font-size:12.5px;">${escHtml(r.t.name)}</div>
+                    <div style="font-size:10.5px;color:var(--text-muted);">${escHtml(r.t.cargo || 'AMBOS')} · Domínio: ${escHtml(r.t.nivel || 'Sem nível')}</div>
+                  </td>
+                  <td><span class="badge neutral" style="font-size:10.5px;">${escHtml(r.t.subj)}</span></td>
+                  <td class="tabular" style="font-weight:800;color:${r.n===0?'var(--danger)':'var(--text)'};">${r.n} q</td>
+                  <td style="min-width:130px;">
+                    ${r.n ? `<div style="display:flex;align-items:center;gap:8px;"><div style="flex:1;height:8px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${barW}%;background:${barCol};border-radius:99px;"></div></div><span class="tabular" style="font-weight:700;font-size:12px;color:${barCol};min-width:68px;text-align:right;">${r.p}% (${r.a}/${r.n})</span></div>` : '<span style="font-size:11.5px;color:var(--text-muted);">—</span>'}
+                  </td>
+                  <td>${statusBadge(r)}</td>
+                  <td style="white-space:nowrap;">
+                    <div style="display:inline-flex;gap:4px;">
+                      <button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" onclick="goToTopicQuestions('${r.t.id}')">Praticar</button>
+                      <button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões inéditas deste tópico" onclick="openAiForTopic({subj:'${escHtml(r.t.subj)}',topic:'${safeTopic}',tid:'${r.t.id}',stage:'Radar de reais'},'questions')">✨ Questões</button>
+                    </div>
+                  </td>
+                </tr>`;
+              }).join('') : '<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--text-muted);">Nenhum tópico encontrado neste filtro.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>`;
     setTimeout(()=>{
       const dq = getCombinedDayQ(), days = getLastNDaysISO(14);
