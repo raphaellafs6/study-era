@@ -4347,7 +4347,19 @@ function questionAddedTs(q) {
 function getWrongPracticeIds(practice) {
   const pool = practice || getPracticeQuestions();
   const idSet = new Set(pool.map(x => x.id));
-  const ids = new Set([...(state.wrongQIds || []), ...getAllErrors().filter(e => !e.rev).map(e => errorQuestionId(e, idSet))]);
+  const allE = getAllErrors();
+  const superadoQids = new Set();
+  const activeErrQids = new Set();
+  allE.forEach(e => {
+    const qid = errorQuestionId(e, idSet);
+    if (!qid) return;
+    if (getErrorStage(e) === 'rev') superadoQids.add(qid);
+    else activeErrQids.add(qid);
+  });
+  const ids = new Set([
+    ...(state.wrongQIds || []).filter(id => activeErrQids.has(id) || !superadoQids.has(id)),
+    ...activeErrQids
+  ]);
   return new Set([...ids].filter(id => idSet.has(id)));
 }
 function getFilteredSolverList() {
@@ -4373,8 +4385,7 @@ function getFilteredSolverList() {
     const dueRevs = getAllReviews().filter(r=>r.status==='overdue'||r.status==='today');
     const revTids = new Set(dueRevs.map(r=>r.tid).filter(Boolean));
     const revTopics = new Set(dueRevs.map(r=>normTxt(r.topic)).filter(Boolean));
-    const idSet = new Set(getAllQuestions().map(x => x.id));
-    const activeErrQids = new Set([...state.wrongQIds, ...getAllErrors().filter(e => getErrorStage(e) !== 'rev').map(e => errorQuestionId(e, idSet))]);
+    const activeErrQids = getWrongPracticeIds(getAllQuestions());
     list = list.filter(q => activeErrQids.has(q.id) || (q.tid && revTids.has(q.tid)) || (q.topic && revTopics.has(normTxt(q.topic))));
   }
   if (solverFilter.onlyWrong) {
@@ -6224,6 +6235,15 @@ function setErrorStage(id, stage) {
   setErrorRev(id, valid === 'rev');
   const ce = (state.customErrors || []).find(x => x.id === id);
   if (ce) ce.stage = valid;
+  const errObj = ce || (REAL.erros || []).find(x => x.id === id);
+  const qid = errObj && errObj.qid ? errObj.qid : '';
+  state.wrongQIds = state.wrongQIds || [];
+  if (valid === 'rev') {
+    const drop = new Set([id, 'errq_' + id, ...(qid ? [qid] : [])]);
+    state.wrongQIds = state.wrongQIds.filter(x => !drop.has(x));
+  } else if (qid && !state.wrongQIds.includes(qid)) {
+    state.wrongQIds.unshift(qid);
+  }
 }
 function saveErrorNote(id, note) {
   const clean = String(note || '').trim();
@@ -6760,7 +6780,7 @@ function renderHome() {
 
   const allErr = getAllErrors();
   document.getElementById('hojeErrTot').textContent = allErr.length;
-  document.getElementById('hojeErrRev').textContent = allErr.filter(e=>e.rev).length;
+  document.getElementById('hojeErrRev').textContent = allErr.filter(e => getErrorStage(e) === 'rev').length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e => getErrorStage(e) === 'pend').length;
 
   const todayPlan = getTodayPlanItems(isC);
