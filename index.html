@@ -10350,6 +10350,25 @@ function renderQDay() {
       <div><div class="task-title ${ok ? 'done' : ''}" title="${escHtml(r.topic)}">${escHtml(qdNome(r.topic))}</div><div style="font-size:13px;">${escHtml(r.mat || r.subj)}${examTag(r)} · <strong class="tabular">${!ok ? `${f} de ${r.n}` : f >= r.n ? `${f} ${f === 1 ? 'feita' : 'feitas'}` : `${r.n} marcadas como feitas`}</strong>${onde}</div></div>
       ${!ok && pool ? `<button class="btn btn-primary btn-sm" onclick="startQDay('${jsq(r.id)}')">Fazer</button>` : ''}</div>`; }).join('');
 }
+/* Uma única vez (22/12/2026): traz para os dados reais a divisão de questões que a pessoa montou no modo teste.
+   Só lê o documento de teste; não troca nada que já exista e ignora assunto ou concurso que não existe aqui. */
+const QDAY_TESTE_DIA = '2026-12-22';
+async function importQDayTeste() {
+  if (TEST_MODE || !db || !cloudUser || state.migQDayTeste || getTodayISO() !== QDAY_TESTE_DIA) return 0;
+  try {
+    const s = await db.collection(CLOUD_DOCS.col).doc('teste_main').get(), p = s.exists && s.data() && s.data().payload ? JSON.parse(s.data().payload) : null;
+    const T = p && p.qDayOverrides || {}, M = state.qDayOverrides || (state.qDayOverrides = {}); let n = 0;
+    Object.entries(T).forEach(([id, r]) => {
+      if (!id.startsWith(QDAY_TESTE_DIA + '|') || !r || !(Number(r.n) > 0) || M[id] || !examById(r.exam) || !getTopicById(r.tid)) return;
+      M[id] = { exam: r.exam, key: String(r.key || r.tid), tid: r.tid, topic: String(r.topic || ''), subj: String(r.subj || ''), mat: String(r.mat || ''), n: Math.min(100, Math.round(Number(r.n))), o: Number(r.o) || 0, why: String(r.why || ''), ok: false }; n++;
+    });
+    if (!n) return 0;
+    state.migQDayTeste = true; saveState(); if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); if (window.lucide) lucide.createIcons(); }
+    logCloud('Questões de hoje: ' + n + ' assunto(s) trazidos do teste'); showToast('Sua divisão de questões do teste foi trazida para cá.');
+    return n;
+  } catch (e) { logCloud('Questões de hoje: não deu para ler o teste (' + ((e && (e.code || e.message)) || 'erro') + ')'); return 0; }
+}
+whenCloudReady(importQDayTeste);
 function toggleQDay(id) {
   const r = (state.qDayOverrides || {})[id]; if (!r) return;
   if (!r.ok && qDayDone(r) >= r.n) { showToast('Já está completo pelas questões que você fez.'); return; }
