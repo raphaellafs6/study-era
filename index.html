@@ -2690,7 +2690,11 @@ const LAYOUTS = [
 const DEFAULT_EXAM = 'SETEC';
 function examById(id) { return (state.exams || []).find(e => e && e.id === id) || null; }
 function examOf(x) { return (x && x.exam) || DEFAULT_EXAM; }
-function curExam() { const a = state.activeExam; return a && a !== 'ALL' && examById(a) ? a : DEFAULT_EXAM; } // "Todos" grava na SETEC
+function isExamActive(id) { const e = examById(id); return !!e && (!e.archived || id === DEFAULT_EXAM); }
+function openExams() { return (state.exams || []).filter(e => e && isExamActive(e.id)); } // os que não estão arquivados
+function curExam() { const a = state.activeExam; return a && a !== 'ALL' && isExamActive(a) ? a : DEFAULT_EXAM; } // "Todos" grava na SETEC
+/* Concurso aberto neste aparelho: se foi arquivado ou não existe mais, volta para o padrão */
+function normActiveExam() { if (state.activeExam !== 'ALL') state.activeExam = curExam(); }
 function inExam(x, id) { return examOf(x) === (id || curExam()); }
 function examName(id) { const e = examById(id || DEFAULT_EXAM); return e ? e.name : String(id || DEFAULT_EXAM); }
 function examKey(v) { return normTxt(String(v || '')).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
@@ -3755,16 +3759,47 @@ function goView(view) {
 }
 
 function renderExamSelectors() {
-  const opts = [{ id:'ALL', name:'Todos', color:'var(--primary)' }, ...state.exams];
+  normActiveExam();
+  const opts = [{ id:'ALL', name:'Todos', color:'var(--primary)' }, ...openExams()];
   document.getElementById('sidebarExams').innerHTML = opts.map(e=>`<button class="exam-item ${state.activeExam===e.id?'active':''}" onclick="selectExam('${escHtml(e.id)}')"><span class="exam-dot" style="background:${e.color};"></span><span class="exam-label">${escHtml(e.name)}</span>${e.date && e.date >= getTodayISO() ? `<span class="exam-badge">${daysUntil(e.date)}d</span>` : ''}</button>`).join('');
   const sel = document.getElementById('headerExamSelect');
-  sel.innerHTML = opts.map(e=>`<option value="${escHtml(e.id)}" ${state.activeExam===e.id?'selected':''}>${escHtml(e.name)}</option>`).join('') + '<option value="__novo">+ Novo</option>';
-  sel.onchange = () => { if (sel.value === '__novo') { sel.value = state.activeExam; openNewExamModal(); return; } selectExam(sel.value); };
+  sel.innerHTML = opts.map(e=>`<option value="${escHtml(e.id)}" ${state.activeExam===e.id?'selected':''}>${escHtml(e.name)}</option>`).join('') + '<option value="__novo">+ Novo</option><option value="__ger">Gerenciar</option>';
+  sel.onchange = () => { const v = sel.value; if (v === '__novo' || v === '__ger') { sel.value = state.activeExam; if (v === '__novo') openNewExamModal(); else openExamManager(); return; } selectExam(v); };
+}
+/* ---------- Meus concursos: editar, arquivar, reativar. Arquivar só esconde: nada é apagado ---------- */
+function openExamManager() {
+  const row = e => {
+    const id = escHtml(e.id), dt = getExamDate(e.id), def = e.id === DEFAULT_EXAM, arq = !isExamActive(e.id);
+    return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
+      <span class="exam-dot" style="background:${escHtml(e.color || 'var(--primary)')};flex:none;"></span>
+      <div style="flex:1;min-width:130px;"><strong>${escHtml(e.name)}</strong>${def ? ' <span class="badge primary">padrão</span>' : ''}<div style="font-size:12px;color:var(--text-muted);">${dt ? 'Prova em ' + fmtDateBR(dt) : 'Sem data de prova'}</div></div>
+      <div style="display:flex;gap:6px;">${arq ? `<button class="btn btn-primary btn-sm" onclick="setExamArchived('${id}',false)">Reativar</button>`
+        : `<button class="btn btn-outline btn-sm" onclick="openNewExamModal('${id}')">Editar</button>${def ? '' : `<button class="btn btn-outline btn-sm" onclick="setExamArchived('${id}',true)">Arquivar</button>`}`}</div></div>`;
+  };
+  const arq = (state.exams || []).filter(e => e && !isExamActive(e.id));
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Meus concursos</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;">Arquivar tira o concurso do seletor. O histórico dele continua guardado e volta igual quando você reativar.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">${openExams().map(row).join('')}</div>
+    ${arq.length ? `<div style="font-size:12px;font-weight:700;color:var(--text-muted);margin:16px 0 8px;">Arquivados (${arq.length})</div><div style="display:flex;flex-direction:column;gap:8px;">${arq.map(row).join('')}</div>` : ''}
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:16px;"><button class="btn btn-soft" onclick="openNewExamModal()">+ Novo concurso</button><button class="btn btn-outline" onclick="closeModal()">Fechar</button></div>`);
+}
+function setExamArchived(id, on) {
+  const e = examById(id); if (!e || id === DEFAULT_EXAM) return;
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const wasOpen = state.activeExam === id;
+  e.archived = !!on; e.archivedAt = on ? Date.now() : 0;
+  normActiveExam(); saveState(); renderExamSelectors();
+  if (on) ['examId', 'importExamId'].forEach(k => { if (aiState[k] === id) aiState[k] = curExam(); }); // a tela de IA não fica presa no arquivado
+  if (wasOpen) goView(currentView);
+  openExamManager();
+  showToast(on ? `${e.name} arquivado. Nada foi apagado.` + (wasOpen ? ` Agora você está em ${examName(curExam())}.` : '') : `${e.name} reativado.`);
 }
 /* ---------- Cadastro de concurso (dá para criar antes de sair o edital) ---------- */
-function openNewExamModal() {
+let _editExamId = '';
+function openNewExamModal(editId) {
+  const ed = editId ? examById(editId) : null; _editExamId = ed ? ed.id : '';
   const lab = 'font-size:12px;font-weight:700;color:var(--text-muted);display:block;margin:10px 0 4px;';
-  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Adicionar concurso</h3>
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">${ed ? 'Editar concurso' : 'Adicionar concurso'}</h3>
     <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 6px;">Só o nome é obrigatório. O que ainda não saiu no edital pode ficar em branco.</p>
     <label style="${lab}" for="neName">Nome curto</label><input class="input" id="neName" maxlength="40" placeholder="Ex.: TJ-SP" />
     <label style="${lab}" for="neFull">Instituição</label><input class="input" id="neFull" maxlength="120" placeholder="Ex.: Tribunal de Justiça de São Paulo" />
@@ -3774,22 +3809,38 @@ function openNewExamModal() {
     </div>
     <label style="${lab}" for="neCargos">Cargo(s), separados por vírgula</label><input class="input" id="neCargos" maxlength="200" placeholder="Ex.: Escrevente" />
     <div id="neErr" role="alert" style="color:var(--danger);font-size:12.5px;min-height:18px;margin-top:8px;"></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" id="neSave" onclick="saveNewExam()">Criar</button></div>`);
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;"><button class="btn btn-outline" onclick="${ed ? 'openExamManager()' : 'closeModal()'}">Cancelar</button><button class="btn btn-primary" id="neSave" onclick="saveNewExam()">${ed ? 'Salvar' : 'Criar'}</button></div>`);
+  if (ed) {
+    const set = (id, v) => { document.getElementById(id).value = v || ''; };
+    set('neName', ed.name); set('neFull', ed.full); set('neDate', getExamDate(ed.id));
+    set('neBanca', ed.banca !== undefined ? ed.banca : (AI_EXAM_PROFILES[ed.id] || {}).banca); set('neCargos', (ed.cargos || []).join(', '));
+  }
   setTimeout(() => document.getElementById('neName')?.focus(), 60);
 }
 async function saveNewExam() {
   const v = id => (document.getElementById(id)?.value || '').trim(), err = t => { const el = document.getElementById('neErr'); if (el) el.textContent = t; };
   const name = v('neName'), full = v('neFull'), k = examKey(name);
   if (!k) { err('Digite o nome do concurso.'); return; }
-  if (k === 'TODOS' || k === 'ALL' || (state.exams || []).some(e => examKey(e.name) === k)) { err('Já existe um concurso com esse nome.'); return; }
+  if (k === 'TODOS' || k === 'ALL' || (state.exams || []).some(e => e.id !== _editExamId && examKey(e.name) === k)) { err('Já existe um concurso com esse nome' + ((state.exams || []).some(e => examKey(e.name) === k && !isExamActive(e.id)) ? ' nos arquivados.' : '.')); return; }
+  if (_editExamId === DEFAULT_EXAM && !v('neDate')) { err('A SETEC precisa de data: o seu cronograma é calculado por ela.'); return; }
   if (!cloudReadyForAuto()) { err('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const cargos = v('neCargos').split(',').map(s => s.trim()).filter(Boolean); if (!cargos.length) cargos.push('Geral');
+  if (_editExamId) {
+    const e = examById(_editExamId); if (!e) { err('Este concurso não existe mais.'); return; }
+    const oldDate = getExamDate(e.id), date = v('neDate');
+    // O aviso de "Data da prova" acompanha a data nova
+    if (date && date !== oldDate) (state.examAlerts || []).forEach(a => { if (a.type === 'prova' && inExam(a, e.id) && a.date === oldDate) a.date = date; });
+    Object.assign(e, { name, full: full || name, date, banca: v('neBanca'), cargos }); // o id nunca muda
+    saveState(); renderExamSelectors(); goView(currentView); openExamManager();
+    showToast(`${name} atualizado.`);
+    return;
+  }
   const btn = document.getElementById('neSave'); if (btn) btn.disabled = true;
   const safe = await milestoneBackup();
   if (btn) btn.disabled = false;
   if (!safe && !confirm('Não deu para guardar uma cópia de segurança neste navegador. Criar o concurso mesmo assim?')) return;
   const colors = ['#EB8568', '#2F8FD8', '#D9488B', '#C98A12', '#159A8C', '#8A5CF6'];
-  const ex = { id: newExamId(name), name, full: full || name, date: v('neDate'), banca: v('neBanca'), cargos: v('neCargos').split(',').map(s => s.trim()).filter(Boolean), color: colors[(state.exams || []).length % colors.length], createdAt: Date.now() };
-  if (!ex.cargos.length) ex.cargos = ['Geral'];
+  const ex = { id: newExamId(name), name, full: full || name, date: v('neDate'), banca: v('neBanca'), cargos, color: colors[(state.exams || []).length % colors.length], createdAt: Date.now() };
   state.exams.push(ex);
   saveState(); renderExamSelectors(); closeModal();
   showToast(`${name} criado. Escolha-o no seletor de concurso quando for estudar para ele.`);
@@ -5648,7 +5699,7 @@ function openNewNotebookModal() {
       </div>
       <div>
         <label style="font-size:12px;font-weight:700;color:var(--text-muted);">Concurso</label>
-        <select class="select-box" id="nbExam" style="margin-top:4px;">${state.exams.map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select>
+        <select class="select-box" id="nbExam" style="margin-top:4px;">${openExams().map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select>
       </div>
     </div>
     <div style="margin-bottom:10px;">
@@ -5870,7 +5921,7 @@ function openNotificationsModal() {
 }
 function addExamAlertPrompt() {
   openModal(`<h3 style="font-size:17px;margin-bottom:10px;">Adicionar alerta / data importante</h3>
-    <div class="grid-2" style="gap:8px;margin-bottom:10px;"><select class="select-box" id="alExam">${state.exams.map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select><input class="input" type="date" id="alDate" value="2027-01-10" /></div>
+    <div class="grid-2" style="gap:8px;margin-bottom:10px;"><select class="select-box" id="alExam">${openExams().map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select><input class="input" type="date" id="alDate" value="2027-01-10" /></div>
     <input class="input" id="alTitle" placeholder="Ex.: Publicação do local de prova" style="margin-bottom:14px;" />
     <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="openNotificationsModal()">Voltar</button><button class="btn btn-primary" onclick="const t=document.getElementById('alTitle').value.trim();if(t){state.examAlerts.unshift({id:'al'+Date.now(),exam:document.getElementById('alExam').value,date:document.getElementById('alDate').value,title:t});saveState();openNotificationsModal();showToast('Alerta salvo!');}">Salvar alerta</button></div>`);
 }
@@ -6851,7 +6902,7 @@ function getStudyStreak() {
   return n;
 }
 /* '' = concurso ainda sem data */
-function getExamDate(id) { const e = examById(id); return (e && e.date) || (id === 'CETESB' ? '2027-04-18' : (!id || id === DEFAULT_EXAM ? '2027-01-17' : '')); }
+function getExamDate(id) { const e = examById(id); return (e && e.date) || (!id || id === DEFAULT_EXAM ? '2027-01-17' : ''); }
 function fmtShortDateBR(ymd) { const p = (ymd || '').split('-'); if (p.length !== 3) return ymd || ''; return `${Number(p[2])} ${PT_MONTHS[Number(p[1]) - 1].slice(0, 3)} ${p[0]}`; }
 function getWeekStartISO(dt) { const d = dt ? new Date(dt) : new Date(); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return getTodayISO(d); }
 function renderWeeklyGoal() {
@@ -11249,7 +11300,7 @@ function applyRestoredState(src) {
   ['planOverrides', 'topicOverrides', 'mapaChecks', 'mapaFinalChecks', 'errorRevOverrides', 'errorMotOverrides', 'errorStageOverrides', 'errorNoteOverrides', 'errorAttempts', 'reviewDoneOverrides', 'hiddenPA', 'reviewNivel', 'solvedQIds'].forEach(k => { if (!syncIsPlainObj(state[k])) state[k] = {}; });
   ['customReviews', 'qLog', 'attentionPoints', 'hiddenQIds', 'notebooks', 'todayTasks', 'todayPriorityIds', 'customSessions', 'customSims', 'wrongQIds'].forEach(k => { if (!Array.isArray(state[k])) state[k] = []; });
   try { ensureAllErrorQuestions(); } catch (e) {}
-  saveState();
+  saveState(); renderExamSelectors();
   try { applyTheme(state.theme || 'lavanda-clean', true); applyLayout(state.layout || 'editorial-bento', true); } catch (e) {}
   if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); } else goView(currentView);
 }
@@ -11464,8 +11515,10 @@ function getAiContextGroup(view) {
 }
 
 function getAiExamProfile(examId) {
-  if (AI_EXAM_PROFILES[examId]) return AI_EXAM_PROFILES[examId];
-  const ex = (state.exams || []).find(e => e.id === examId) || { name: examId, full: examId, cargos: ['Geral'] };
+  const ex = (state.exams || []).find(e => e.id === examId) || { name: examId, full: examId, cargos: ['Geral'] }, fix = AI_EXAM_PROFILES[examId];
+  // Perfil pronto (SETEC/CETESB) vale enquanto a banca for a mesma; se você trocou a banca, mantém só o formato da prova
+  if (fix && (!ex.banca || examKey(ex.banca) === examKey(fix.banca))) return fix;
+  if (fix) return Object.assign({}, fix, { inst: ex.full || fix.inst, banca: ex.banca, style: `Perfil da banca ${ex.banca} (${ex.full || ex.name}), ${fix.alts} alternativas por questão.` });
   return {
     inst: ex.full || ex.name,
     banca: ex.banca || ex.name,
@@ -13433,11 +13486,11 @@ function openAiAssistantModal(forceImport) {
   const cfg = AI_CONTEXT_GOALS[grp] || AI_CONTEXT_GOALS.planejamento;
   if (!cfg.goals.some(g => g.id === aiState.goalId)) aiState.goalId = cfg.goals[0].id;
   _applyDefaultAiDataForGroup(grp, aiState.goalId);
-  if (state.activeExam && state.activeExam !== 'ALL' && !aiState._examLocked) aiState.examId = state.activeExam;
+  if (state.activeExam && state.activeExam !== 'ALL' && !aiState._examLocked) aiState.examId = curExam();
   if (!aiState.importExamId) aiState.importExamId = aiState.examId;
   if (forceImport) aiState.showImport = true;
 
-  const examOpts = (state.exams && state.exams.length) ? state.exams : [{ id: 'SETEC', name: 'SETEC', cargos: ['Agente Administrativo'] }];
+  const examOpts = openExams().length ? openExams() : [{ id: 'SETEC', name: 'SETEC', cargos: ['Agente Administrativo'] }];
   if (!examOpts.some(e => e.id === aiState.examId)) aiState.examId = examOpts[0].id;
   const curExamObj = examOpts.find(e => e.id === aiState.examId) || examOpts[0];
   const baseCargos = (curExamObj && curExamObj.cargos && curExamObj.cargos.length) ? curExamObj.cargos : ['Geral'];
@@ -13614,7 +13667,7 @@ document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=
 document.getElementById('collapseBtn').onclick = () => document.getElementById('sidebar').classList.toggle('collapsed');
 document.getElementById('mobileMenuBtn').onclick = () => document.getElementById('sidebar').classList.toggle('mobile-open');
 
-state.activeExam = 'SETEC'; // padrão ao abrir: SETEC (o concurso que está estudando agora)
+normActiveExam(); // abre no último concurso usado neste aparelho (sem nenhum, ou se foi arquivado: SETEC)
 applyTheme(state.theme, true);
 applyLayout(state.layout || 'editorial-bento', true);
 renderExamSelectors();
