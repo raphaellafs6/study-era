@@ -1656,7 +1656,7 @@ function setCloudUI(ok, text) {
   if (btn) btn.title = `${text || 'Firebase Firestore'} · clique para sincronizar`;
   if (log) log.textContent = text + ' · ' + new Date().toLocaleTimeString('pt-BR');
 }
-const APP_VERSION = 5; // suba a cada publicação que muda o formato dos dados
+const APP_VERSION = 6; // suba a cada publicação que muda o formato dos dados
 let appOutdated = false;
 function handleOutdatedApp(remVer) {
   appOutdated = true;
@@ -2038,7 +2038,7 @@ function importExternalAttention(list, weak) {
     const subj = normExtSubj(subjRaw) || '', key = 'pa:' + String(rawId).replace(/[^\w\-áéíóúâêôãõç]/gi, '_').slice(0, 80);
     if (!txt || state.extImported[key]) return;
     const tp = topic ? getTopics().find(t => topicNameIs(t, topic) && (!subj || notaGroup(t.subj) === subj)) : null;
-    state.attentionPoints.unshift({ id: 'pax_' + key.slice(3), d: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : getTodayISO(), subj: tp ? tp.subj : subj, topic: tp ? tp.name : (topic || ''), tid: tp ? tp.id : '', txt: String(txt).slice(0, 500) });
+    state.attentionPoints.unshift({ id: 'pax_' + key.slice(3), exam: DEFAULT_EXAM, d: /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : getTodayISO(), subj: tp ? tp.subj : subj, topic: tp ? tp.name : (topic || ''), tid: tp ? tp.id : '', txt: String(txt).slice(0, 500) });
     state.extImported[key] = { at: Date.now() }; added++;
   };
   (Array.isArray(list) ? list : []).forEach(p => { if (p && typeof p === 'object') add(p.id || `${p.subj}_${p.topic}_${String(p.txt || '').slice(0, 40)}`, p.subj, p.topic, p.txt || p.text, p.date); });
@@ -2105,8 +2105,8 @@ function importRecapturedQuestion(raw, baseId, key, prev, isErrOrDoubt, res) {
   const expFull = [gabTxt, raw.exp ? String(raw.exp).trim() : '', raw.url ? 'Link: ' + raw.url : ''].filter(Boolean).join('\n') || 'Questão capturada pela extensão.';
   const data = { id: qid, subj, topic, tid, cargo, banca: [plat, raw.banca].filter(Boolean).join(' · '), ano: Number(raw.ano) || Number(date.slice(0, 4)), lv: 'M',
     q: qStem, assocText: String(raw.assocText || '').trim(), opts: selfCheck ? [] : opts, ans, exp: expFull, selfCheck, real: true, sourceUrl: raw.url || '' };
-  const ex = state.customQuestions.find(q => q.id === qid);
-  if (ex) Object.assign(ex, data); else state.customQuestions.unshift(data);
+  const ex = state.customQuestions.find(q => q.id === qid), exam = examById(raw.exam) ? raw.exam : DEFAULT_EXAM;
+  if (ex) Object.assign(ex, data); else state.customQuestions.unshift(Object.assign({ exam }, data));
   if (isErrOrDoubt) {
     const exErr = state.customErrors.find(e => e.qid === qid);
     if (exErr) {
@@ -2114,9 +2114,9 @@ function importRecapturedQuestion(raw, baseId, key, prev, isErrOrDoubt, res) {
     } else {
       const metaLine = [plat, raw.banca, raw.ano || ''].filter(Boolean).join(' · ');
       const markedLine = raw.marked ? `\nMarquei: ${raw.marked}${(Number.isInteger(raw.markedIdx) && opts[raw.markedIdx]) ? ' — ' + opts[raw.markedIdx] : ''}` : '';
-      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj, topic, tid, mot: raw.doubt ? 'Acertei com dúvida / chute' : 'Falta de conhecimento', rev: false,
+      state.customErrors.unshift({ id: 'ce_' + qid, qid, exam, date, subj, topic, tid, mot: raw.doubt ? 'Acertei com dúvida / chute' : 'Falta de conhecimento', rev: false,
         txt: (metaLine ? `[${metaLine}]\n` : '') + qStem + markedLine + (raw.url ? `\nFonte: ${raw.url}` : ''), ok: expFull });
-      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(subj, topic, tid);
+      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(subj, topic, tid, exam);
     }
     if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
   }
@@ -2156,7 +2156,7 @@ function importExternalQuestions(itemsMap) {
 
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) ? String(raw.date) : getTodayISO();
     const ts = Number(raw.ts) > 0 ? Number(raw.ts) : Date.now();
-    const exam = raw.exam === 'CETESB' ? 'CETESB' : 'SETEC';
+    const exam = examById(raw.exam) ? raw.exam : DEFAULT_EXAM;
     const plat = raw.platform === 'gran' ? 'Gran Questões' : (raw.platform === 'tec' ? 'Tec Concursos' : 'Extensão');
     const platKey = raw.platform === 'gran' ? 'gran' : (raw.platform === 'tec' ? 'tec' : 'ext');
     const { subj, topic, tid, cargo } = resolveExtQuestionMeta(raw);
@@ -2174,7 +2174,7 @@ function importExternalQuestions(itemsMap) {
       const bancaLabel = [plat, raw.banca].filter(Boolean).join(' · ');
       if (!state.customQuestions.some(q => q.id === qid)) {
         state.customQuestions.unshift({
-          id: qid, subj, topic, tid, cargo,
+          id: qid, exam, subj, topic, tid, cargo,
           banca: bancaLabel,
           ano: Number(raw.ano) || Number(date.slice(0, 4)),
           lv: 'M',
@@ -2233,7 +2233,7 @@ function importExternalQuestions(itemsMap) {
       else if (!twinIsSelf) {
         const keep = twins[0];
         recordErrorAttempt(keep.id); setErrorStage(keep.id, 'pend');
-        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(keep.subj, keep.topic, keep.tid);
+        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(keep.subj, keep.topic, keep.tid, exam);
         res.errors++;
         state.extImported[key] = { at: Date.now(), hasError: true };
         return;
@@ -2269,7 +2269,7 @@ function importExternalQuestions(itemsMap) {
       if (existingCq) {
         Object.assign(existingCq, cqData);
       } else {
-        const cq = cqData;
+        const cq = Object.assign({ exam }, cqData);
         state.customQuestions.unshift(cq);
       }
 
@@ -2281,6 +2281,7 @@ function importExternalQuestions(itemsMap) {
         state.customErrors.unshift({
           id: 'ce_' + qid,
           qid,
+          exam,
           date,
           subj,
           topic,
@@ -2292,7 +2293,7 @@ function importExternalQuestions(itemsMap) {
         });
       }
       if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
-      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(subj, topic, tid);
+      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(subj, topic, tid, exam);
 
       if (needsUpgrade) res.upgraded++;
       else res.errors++;
@@ -2683,6 +2684,24 @@ const LAYOUTS = [
   }
 ];
 
+/* ==================== CONCURSOS: regras únicas ====================
+   - Item sem concurso gravado é da SETEC (tudo que existia antes dos vários concursos).
+   - O id do concurso nunca muda, mesmo que o nome mude. Compare sempre por aqui, nunca com "é CETESB?". */
+const DEFAULT_EXAM = 'SETEC';
+function examById(id) { return (state.exams || []).find(e => e && e.id === id) || null; }
+function examOf(x) { return (x && x.exam) || DEFAULT_EXAM; }
+function curExam() { const a = state.activeExam; return a && a !== 'ALL' && examById(a) ? a : DEFAULT_EXAM; } // "Todos" grava na SETEC
+function inExam(x, id) { return examOf(x) === (id || curExam()); }
+function examName(id) { const e = examById(id || DEFAULT_EXAM); return e ? e.name : String(id || DEFAULT_EXAM); }
+function examKey(v) { return normTxt(String(v || '')).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+/* Id, nome ou nome completo → id do concurso cadastrado ('' se não existe) */
+function resolveExamId(v) {
+  const k = examKey(v); if (!k) return '';
+  const L = state.exams || [], hit = L.find(e => examKey(e.id) === k) || L.find(e => examKey(e.name) === k || examKey(e.full) === k);
+  return hit ? hit.id : (k.includes('SETEC') ? 'SETEC' : (k.includes('CETESB') ? 'CETESB' : ''));
+}
+function newExamId(name) { return (examKey(name).slice(0, 14) || 'CONC') + '_' + (Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 4)).toUpperCase(); }
+
 let state = {
   updatedAt: 0, theme: 'lavanda-clean', layout: 'editorial-bento', riskColors: true, gamification: true, activeExam: 'SETEC',
   exams: [
@@ -2884,9 +2903,9 @@ function ensureActivePlanDayDated() {
   if (!cloudReadyForAuto()) return false;
   const today = getTodayISO();
   let changed = false;
-  [false, true].forEach(isC => {
-    const r = getTodayPlanItems(isC);
-    const d = getPlanDays().find(x => x.dayNum === r.activeDayNum && (x.exam || 'SETEC') === (isC ? 'CETESB' : 'SETEC'));
+  [...new Set(getPlanDays().map(examOf))].forEach(ex => {
+    const r = getTodayPlanItems(ex);
+    const d = getPlanDays().find(x => x.dayNum === r.activeDayNum && inExam(x, ex));
     if (d && !d.date && !d.done && r.items.some(i => i.dayNum === d.dayNum && i.kind === 'plan')) {
       state.planOverrides[d.dayNum] = Object.assign({}, state.planOverrides[d.dayNum] || {}, { date: today, autoDated: true });
       changed = true;
@@ -2896,7 +2915,7 @@ function ensureActivePlanDayDated() {
   return changed;
 }
 /* Dia do plano ⇄ data do calendário. Dia ainda sem data: conta a partir do dia de hoje, um por dia. */
-function planActiveDayNum() { return getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum; }
+function planActiveDayNum() { return getTodayPlanItems(curExam()).activeDayNum; }
 function planDateForDay(dayNum, active) {
   const d = getPlanDays().find(x => x.dayNum === Number(dayNum));
   if (d && d.date) return d.date;
@@ -2910,12 +2929,12 @@ function planDayForDate(date, active) {
   return Math.min(Math.max(1, days.length), act + diff);
 }
 /* Terminou tudo e quer continuar? Puxa o próximo dia do cronograma para hoje (só quando você pede) */
-function nextPlanDayToAdvance(isC) {
-  const ex = isC ? 'CETESB' : 'SETEC', today = getTodayISO();
-  return getPlanDays().find(d => (d.exam || 'SETEC') === ex && !d.done && (!d.date || d.date > today)) || null;
+function nextPlanDayToAdvance(ex) {
+  const today = getTodayISO();
+  return getPlanDays().find(d => inExam(d, ex) && !d.done && (!d.date || d.date > today)) || null;
 }
 function advanceNextPlanDay() {
-  const d = nextPlanDayToAdvance(state.activeExam === 'CETESB');
+  const d = nextPlanDayToAdvance(curExam());
   if (!d) { showToast('Não há mais dias no plano.'); return; }
   updatePlanDay(d.dayNum, { date: getTodayISO() });
   if (window.lucide) lucide.createIcons();
@@ -2926,10 +2945,9 @@ const TODAY_WHY = { prio: 'você marcou como prioridade', custom: 'você colocou
 function planItemCheckAction(it) {
   return it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}'${it.part != null ? ',' + it.part : ''})` : `toggleTask(${it.customIdx})`;
 }
-function getTodayPlanItems(isC) {
+function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão)
   const todayISO = getTodayISO();
-  const examKey = isC ? 'CETESB' : 'SETEC';
-  const days = getPlanDays().filter(d => (d.exam || 'SETEC') === examKey);
+  const days = getPlanDays().filter(d => inExam(d, ex || DEFAULT_EXAM));
   const items = [];
   const usedDays = new Set();
 
@@ -3181,10 +3199,12 @@ function runErrorHousekeeping() {
     if (!lastTry[k] || (Number(r.ts) || 0) > lastTry[k].ts) lastTry[k] = { ts: Number(r.ts) || 0, ok: !!r.correct && !r.doubt, sid };
   });
   state.extRedoOverrides = state.extRedoOverrides || {};
+  // Quando o erro aconteceu: o acerto no Tec/Gran só baixa erros ANTERIORES a ele
+  const errAt = e => { const m = /(?:^|\D)(1[6-9]\d{11})(?:\D|$)/.exec(String(e.id || '')); return m ? Number(m[1]) : (Date.parse(String(e.date || '') + 'T00:00:00') || 0); };
   Object.entries(lastTry).forEach(([k, t]) => {
     if (!t.ok || !bySrc[k]) return;
     bySrc[k].forEach(e => {
-      if (state.extRedoOverrides[e.id] >= t.ts || e.qid === 'extq_' + t.sid) return;
+      if (state.extRedoOverrides[e.id] >= t.ts || e.qid === 'extq_' + t.sid || errAt(e) > t.ts) return;
       state.extRedoOverrides[e.id] = t.ts; changed = true;
       if (isErrPend(e)) setErrorStage(e.id, 'cons');
     });
@@ -3218,13 +3238,14 @@ function updateReviewBadges() {
   const nb = document.getElementById('navRevBadge'); if (nb) nb.style.display = pend ? '' : 'none';
 }
 /* Revisões automáticas a partir dos erros: errou uma questão -> agenda R1 / R7 / R30 do assunto */
-function scheduleErrorReviews(subj, topic, tid) {
+function scheduleErrorReviews(subj, topic, tid, exam) {
   if (!topic) return;
+  exam = exam || curExam();
   state.customReviews = state.customReviews || [];
   const today = getTodayISO();
   // Já existe revisão pendente do assunto que vence em até 3 dias (ou atrasada)? Ela basta.
   // Se só existe revisão distante (ex.: daqui a 25 dias), o erro de hoje ganha uma revisão para amanhã: o erro não pode esperar tanto.
-  const pend = getAllReviews().filter(r => r.status !== 'done' && r.due && (tid ? r.tid === tid : r.topic === topic));
+  const pend = getAllReviews().filter(r => r.status !== 'done' && r.due && inExam(r, exam) && (tid ? r.tid === tid : r.topic === topic));
   const soon = new Date(); soon.setDate(soon.getDate() + 3);
   if (pend.some(r => r.due <= getTodayISO(soon))) return false;
   const base = Date.now();
@@ -3232,7 +3253,7 @@ function scheduleErrorReviews(subj, topic, tid) {
   steps.forEach(([n, st], i) => {
     const d = new Date(); d.setDate(d.getDate() + n);
     state.customReviews.push({ id: 'er_' + base + '_' + i, tid: tid || '', topic, subj, cargo: 'Ambos',
-      exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', stage: st + ' · erro', due: getTodayISO(d), status: 'upcoming', fromError: true });
+      exam, stage: st + ' · erro', due: getTodayISO(d), status: 'upcoming', fromError: true });
   });
   return true;
 }
@@ -3735,17 +3756,50 @@ function goView(view) {
 
 function renderExamSelectors() {
   const opts = [{ id:'ALL', name:'Todos', color:'var(--primary)' }, ...state.exams];
-  document.getElementById('sidebarExams').innerHTML = opts.map(e=>`<button class="exam-item ${state.activeExam===e.id?'active':''}" onclick="selectExam('${e.id}')"><span class="exam-dot" style="background:${e.color};"></span><span class="exam-label">${e.name}</span>${e.id==='SETEC'?'<span class="exam-badge">40d</span>':''}</button>`).join('');
+  document.getElementById('sidebarExams').innerHTML = opts.map(e=>`<button class="exam-item ${state.activeExam===e.id?'active':''}" onclick="selectExam('${escHtml(e.id)}')"><span class="exam-dot" style="background:${e.color};"></span><span class="exam-label">${escHtml(e.name)}</span>${e.date && e.date >= getTodayISO() ? `<span class="exam-badge">${daysUntil(e.date)}d</span>` : ''}</button>`).join('');
   const sel = document.getElementById('headerExamSelect');
-  sel.innerHTML = opts.map(e=>`<option value="${e.id}" ${state.activeExam===e.id?'selected':''}>${e.name}</option>`).join('');
-  sel.onchange = () => selectExam(sel.value);
+  sel.innerHTML = opts.map(e=>`<option value="${escHtml(e.id)}" ${state.activeExam===e.id?'selected':''}>${escHtml(e.name)}</option>`).join('') + '<option value="__novo">+ Novo</option>';
+  sel.onchange = () => { if (sel.value === '__novo') { sel.value = state.activeExam; openNewExamModal(); return; } selectExam(sel.value); };
+}
+/* ---------- Cadastro de concurso (dá para criar antes de sair o edital) ---------- */
+function openNewExamModal() {
+  const lab = 'font-size:12px;font-weight:700;color:var(--text-muted);display:block;margin:10px 0 4px;';
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Adicionar concurso</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 6px;">Só o nome é obrigatório. O que ainda não saiu no edital pode ficar em branco.</p>
+    <label style="${lab}" for="neName">Nome curto</label><input class="input" id="neName" maxlength="40" placeholder="Ex.: TJ-SP" />
+    <label style="${lab}" for="neFull">Instituição</label><input class="input" id="neFull" maxlength="120" placeholder="Ex.: Tribunal de Justiça de São Paulo" />
+    <div class="grid-2" style="gap:8px;">
+      <div><label style="${lab}" for="neBanca">Banca</label><input class="input" id="neBanca" maxlength="60" placeholder="Ainda não definida" /></div>
+      <div><label style="${lab}" for="neDate">Data da prova</label><input class="input" type="date" id="neDate" /></div>
+    </div>
+    <label style="${lab}" for="neCargos">Cargo(s), separados por vírgula</label><input class="input" id="neCargos" maxlength="200" placeholder="Ex.: Escrevente" />
+    <div id="neErr" role="alert" style="color:var(--danger);font-size:12.5px;min-height:18px;margin-top:8px;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" id="neSave" onclick="saveNewExam()">Criar</button></div>`);
+  setTimeout(() => document.getElementById('neName')?.focus(), 60);
+}
+async function saveNewExam() {
+  const v = id => (document.getElementById(id)?.value || '').trim(), err = t => { const el = document.getElementById('neErr'); if (el) el.textContent = t; };
+  const name = v('neName'), full = v('neFull'), k = examKey(name);
+  if (!k) { err('Digite o nome do concurso.'); return; }
+  if (k === 'TODOS' || k === 'ALL' || (state.exams || []).some(e => examKey(e.name) === k)) { err('Já existe um concurso com esse nome.'); return; }
+  if (!cloudReadyForAuto()) { err('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const btn = document.getElementById('neSave'); if (btn) btn.disabled = true;
+  const safe = await milestoneBackup();
+  if (btn) btn.disabled = false;
+  if (!safe && !confirm('Não deu para guardar uma cópia de segurança neste navegador. Criar o concurso mesmo assim?')) return;
+  const colors = ['#EB8568', '#2F8FD8', '#D9488B', '#C98A12', '#159A8C', '#8A5CF6'];
+  const ex = { id: newExamId(name), name, full: full || name, date: v('neDate'), banca: v('neBanca'), cargos: v('neCargos').split(',').map(s => s.trim()).filter(Boolean), color: colors[(state.exams || []).length % colors.length], createdAt: Date.now() };
+  if (!ex.cargos.length) ex.cargos = ['Geral'];
+  state.exams.push(ex);
+  saveState(); renderExamSelectors(); closeModal();
+  showToast(`${name} criado. Escolha-o no seletor de concurso quando for estudar para ele.`);
 }
 function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); goView(currentView); }
 
 /* ==================== TIMERS (MAIN + QUESTION LAP + AUTO STUDY TIME) ==================== */
 let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0, activityTopic:'', activityPlanMin:0, activityId:'', activityTid:'', _saving:false };
 function timerElapsedSec() { return timer.mode === 'stopwatch' ? timer.elapsedSec : Math.max(0, timer.totalSec - timer.leftSec); }
-function clearTimerSegments() { timer.subjSec = {}; timer.segMark = 0; timer.dayISO = ''; timer.daySplits = []; }
+function clearTimerSegments() { timer.exam = ''; timer.subjSec = {}; timer.segMark = 0; timer.dayISO = ''; timer.daySplits = []; }
 /* Virada da meia-noite com o cronômetro ligado (ou pausado): guarda quanto de cada matéria foi estudado ATÉ a meia-noite.
    Ao parar, esse pedaço vai para o dia anterior e o resto para o dia novo. */
 function splitTimerAtMidnight(wasRunning) {
@@ -3940,6 +3994,7 @@ function persistTimerState() {
     activityPlanMin: Number(timer.activityPlanMin) || 0,
     activityId: timer.activityId || '',
     activityTid: timer.activityTid || '',
+    exam: timer.exam || '',
     dayISO: timer.dayISO || '',
     daySplits: timer.daySplits || []
   };
@@ -3996,6 +4051,7 @@ function restoreTimerFromState() {
   timer.activityPlanMin = Number(ts.activityPlanMin) || 0;
   timer.activityId = ts.activityId || '';
   timer.activityTid = ts.activityTid || '';
+  timer.exam = ts.exam || '';
   timer.dayISO = ts.dayISO || '';
   timer.daySplits = Array.isArray(ts.daySplits) ? ts.daySplits : [];
   const deltaSec = (ts.running && ts.startedAt) ? Math.max(0, Math.floor((Date.now() - ts.startedAt) / 1000)) : 0;
@@ -4019,6 +4075,7 @@ function toggleTimer() {
     timer.running = false;
   } else {
     splitTimerAtMidnight(false); // estava pausado: o que foi contado até agora fica no dia em que foi estudado
+    if (!timer.exam) timer.exam = curExam();
     timer.running = true;
     startTimerIntervalOnly();
     maybeAutoOpenTimerPip(); // o clique em Iniciar permite abrir a mini janela
@@ -4048,9 +4105,9 @@ function creditAutoStudyTime(subj, sec, label) {
   state.autoSubjSec[subj] = (state.autoSubjSec[subj]||0) + sec;
   const addMin = sec / 60;
   // Group into a rolling auto-session for today + subject
-  const existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && s.autoQ);
+  const exam = curExam(), existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && s.autoQ && inExam(s, exam));
   if (existing) existing.min = +(existing.min + addMin).toFixed(1);
-  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj, ts: Date.now(), date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam: state.activeExam==='CETESB'?'CETESB':'SETEC', autoQ:true });
+  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj+(exam === DEFAULT_EXAM ? '' : '_'+exam), ts: Date.now(), date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam, autoQ:true });
   saveState();
 }
 function renderQuestionLaps() {
@@ -4220,6 +4277,7 @@ function startActivityTimer(subj, topic, mins, activityId) {
   const fg = document.getElementById('focusGoalText');
   if (fg) fg.textContent = cleanTopic ? (planMin ? `${cleanTopic} (ref. ${planMin} min)` : cleanTopic) : cleanSubj;
   timer.running = true;
+  timer.exam = curExam();
   timer.dayISO = getTodayISO();
   startTimerIntervalOnly();
   persistTimerState();
@@ -4244,7 +4302,8 @@ function stopTimerAndSave() {
     const startMs = endMs - total * 1000;
     const startDate = getTodayISO(startMs);
     const endDate = getTodayISO(endMs);
-    const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', base = 'tm' + endMs;
+    // Vale o concurso de quando o cronômetro começou, mesmo que você troque de concurso no meio
+    const exam = examById(timer.exam) ? timer.exam : curExam(), base = 'tm' + endMs;
     const actTopic = timer.activityTopic || '';
     const actTid = timer.activityTid || '';
     const actId = timer.activityId || '';
@@ -4319,7 +4378,7 @@ function saveAddTime() {
   const subj = document.getElementById('atSubj').value, date = document.getElementById('atDate').value || getTodayISO();
   const tIn = (document.getElementById('atTopic').value || '').trim();
   const tp = tIn ? getTopics().find(t => t.subj === subj && topicNameIs(t, tIn)) : null;
-  state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC', n: 0, a: 0, src: 'manual' });
+  state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: curExam(), n: 0, a: 0, src: 'manual' });
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
   showToast('Tempo adicionado: ' + subj + ' ' + fmtHM(min));
@@ -4709,7 +4768,7 @@ function submitSolverAnswer(oi) {
       linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'pend'); });
     } else {
       state.customErrors.unshift({
-        id:'ce_'+Date.now(), qid:q.id, date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
+        id:'ce_'+Date.now(), qid:q.id, exam:curExam(), date:getTodayISO(), subj:q.subj, topic:q.topic, tid:q.tid||'',
         mot:'Causa ainda não identificada', rev:false, stage:'pend', attempts:1, note:'',
         txt: q.q + (q.opts && q.opts[oi] ? `\nMarquei: ${q.opts[oi]}` : ''),
         ok: `${(q.opts && q.opts[q.ans]) || ''}${q.exp ? ' — ' + q.exp : ''}`
@@ -5375,7 +5434,7 @@ function renderQSubtab() {
             <div class="card-header" style="margin-bottom:6px;flex-wrap:wrap;gap:5px;">
               <div style="display:flex;gap:4px;flex-wrap:wrap;">${subjsList.map(s=>`<span class="badge primary" style="font-size:10.5px;">${escHtml(s)}</span>`).join('')}</div>
               <div style="display:flex;align-items:center;gap:6px;">
-                <span class="badge neutral">${escHtml(nb.exam || 'SETEC')}</span>
+                <span class="badge neutral">${escHtml(examName(nb.exam))}</span>
                 <button class="icon-btn" style="width:26px;height:26px;" title="Excluir caderno" onclick="event.stopPropagation();if(confirm('Excluir este caderno?')){state.notebooks.splice(${nbIdx},1);saveState();renderQSubtab();showToast('Caderno excluído.');}"><i data-lucide="trash-2" style="width:13px;height:13px;"></i></button>
               </div>
             </div>
@@ -5589,7 +5648,7 @@ function openNewNotebookModal() {
       </div>
       <div>
         <label style="font-size:12px;font-weight:700;color:var(--text-muted);">Concurso</label>
-        <select class="select-box" id="nbExam" style="margin-top:4px;">${state.exams.map(e=>`<option>${e.name}</option>`).join('')}</select>
+        <select class="select-box" id="nbExam" style="margin-top:4px;">${state.exams.map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select>
       </div>
     </div>
     <div style="margin-bottom:10px;">
@@ -5797,7 +5856,7 @@ function openNotificationsModal() {
     </div>
     <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:14px;">
       ${alerts.map(a=>`<div style="padding:10px 12px;border-radius:11px;background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;display:flex;justify-content:space-between;gap:8px;align-items:center;">
-        <div><span class="badge primary" style="margin-right:6px;">${a.exam}</span><strong>${a.title}</strong></div>
+        <div><span class="badge primary" style="margin-right:6px;">${escHtml(examName(a.exam))}</span><strong>${escHtml(a.title)}</strong></div>
         <span class="tabular" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;">${fmtDateBR(a.date)}</span>
       </div>`).join('')}
     </div>
@@ -5811,7 +5870,7 @@ function openNotificationsModal() {
 }
 function addExamAlertPrompt() {
   openModal(`<h3 style="font-size:17px;margin-bottom:10px;">Adicionar alerta / data importante</h3>
-    <div class="grid-2" style="gap:8px;margin-bottom:10px;"><select class="select-box" id="alExam"><option>SETEC</option><option>CETESB</option></select><input class="input" type="date" id="alDate" value="2027-01-10" /></div>
+    <div class="grid-2" style="gap:8px;margin-bottom:10px;"><select class="select-box" id="alExam">${state.exams.map(e=>`<option value="${escHtml(e.id)}" ${e.id===curExam()?'selected':''}>${escHtml(e.name)}</option>`).join('')}</select><input class="input" type="date" id="alDate" value="2027-01-10" /></div>
     <input class="input" id="alTitle" placeholder="Ex.: Publicação do local de prova" style="margin-bottom:14px;" />
     <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="openNotificationsModal()">Voltar</button><button class="btn btn-primary" onclick="const t=document.getElementById('alTitle').value.trim();if(t){state.examAlerts.unshift({id:'al'+Date.now(),exam:document.getElementById('alExam').value,date:document.getElementById('alDate').value,title:t});saveState();openNotificationsModal();showToast('Alerta salvo!');}">Salvar alerta</button></div>`);
 }
@@ -6348,7 +6407,7 @@ function saveSessionForm(isReal) {
   const topicObj = sessMeta && sessMeta.topic && sessMeta.topic.subj === subj ? sessMeta.topic : null;
   const tid = topicObj ? topicObj.id : '', topic = topicObj ? topicObj.name : subj;
   const type = isReal ? 'real' : 'treino';
-  const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  const exam = curExam();
   const sid = 'ss' + Date.now();
   const byT = Array.isArray(parsed.byTopic) ? parsed.byTopic : [];
   const byTSumN = byT.reduce((s, x) => s + x.n, 0), byTSumA = byT.reduce((s, x) => s + x.a, 0);
@@ -6369,7 +6428,7 @@ function saveSessionForm(isReal) {
       state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid, cargo, n, a, real: !!isReal, type, src: 'sessao', exam });
     }
   }
-  parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, d: date, subj, topic, tid, txt: p }));
+  parsed.points.forEach((p, i) => state.attentionPoints.unshift({ id: 'pa_' + sid + '_' + i, exam, d: date, subj, topic, tid, txt: p }));
 
   let wrongN = 0;
   const revScheduled = new Set();
@@ -6382,12 +6441,12 @@ function saveSessionForm(isReal) {
     const selfCheck = pq.opts.length < 2;
     const gabTxt = pq.gab ? `Gabarito ${pq.gab}${pq.opts[pq.ans] ? ' — ' + pq.opts[pq.ans] : ''}` : '';
     const expFull = [gabTxt, pq.exp].filter(Boolean).join(' · ') || 'Resposta não informada no texto colado.';
-    state.customQuestions.unshift({ id: qid, subj: qSubj, topic: qTopic, tid: qTid, banca: pq.banca || ('Sessão ' + fmtDateBR(date)), ano: pq.ano || Number(date.slice(0, 4)), lv: 'M',
+    state.customQuestions.unshift({ id: qid, exam, subj: qSubj, topic: qTopic, tid: qTid, banca: pq.banca || ('Sessão ' + fmtDateBR(date)), ano: pq.ano || Number(date.slice(0, 4)), lv: 'M',
       q: pq.q, opts: selfCheck ? [] : pq.opts,
       ans: selfCheck ? 0 : pq.ans, exp: selfCheck ? expFull : (pq.exp || ''), selfCheck, real: !!isReal });
     if (pq.wrong) {
       wrongN++;
-      state.customErrors.unshift({ id: 'ce_' + qid, qid, date, subj: qSubj, topic: qTopic, tid: qTid, mot: pq.mot || 'Falta de conhecimento', rev: false,
+      state.customErrors.unshift({ id: 'ce_' + qid, qid, exam, date, subj: qSubj, topic: qTopic, tid: qTid, mot: pq.mot || 'Falta de conhecimento', rev: false,
         txt: pq.q + (pq.marked ? `\nMarquei: ${pq.marked}${pq.opts[pq.marked.charCodeAt(0) - 65] ? ' — ' + pq.opts[pq.marked.charCodeAt(0) - 65] : ''}` : ''), ok: expFull });
       if (!state.wrongQIds.includes(qid)) state.wrongQIds.unshift(qid);
       const rk = qSubj + '|' + (qTid || qTopic);
@@ -6474,7 +6533,7 @@ function ensureAllErrorQuestions() {
     if ((e.qid && (idSet.has(e.qid) || hid.has(e.qid))) || hid.has('errq_' + e.id)) return;
     const id = 'errq_' + e.id;
     const ex = state.customQuestions.find(x => x.id === id);
-    if (!ex) { state.customQuestions.push({ id, subj: e.subj, topic: e.topic, tid: e.tid || '', banca: 'Caderno de Erros', ano: 2026, lv: 'M', q: e.txt, opts: [], ans: 0, exp: e.ok || 'Sem resposta registrada.', selfCheck: true }); created++; }
+    if (!ex) { state.customQuestions.push({ id, exam: examOf(e), subj: e.subj, topic: e.topic, tid: e.tid || '', banca: 'Caderno de Erros', ano: 2026, lv: 'M', q: e.txt, opts: [], ans: 0, exp: e.ok || 'Sem resposta registrada.', selfCheck: true }); created++; }
     else if (!ex.selfCheck) { ex.selfCheck = true; ex.opts = []; ex.ans = 0; ex.exp = e.ok || ex.exp; created++; }
   });
   return created;
@@ -6558,8 +6617,8 @@ function logBankAnswer(q, ok) {
   state.qLog = state.qLog || [];
   const d = getTodayISO(), real = isBankReal(q), since = getNotaCfg().sinceTs || 0, cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid);
   if (q.savedOnly && real) q.countedInNota = true;
-  const exam = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
-  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.exam || 'SETEC') === exam && entryTs(x) >= since);
+  const exam = curExam();
+  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && inExam(x, exam) && entryTs(x) >= since);
   if (!e) { e = { id: 'qb_' + Date.now(), d, ts: Date.now(), subj: q.subj, tid: '', cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
 }
@@ -6676,7 +6735,9 @@ function buildNotaChart(canvasId, chartKey, lastN) {
 function getNewQByDay() { const m = {}; (state.qLog || []).filter(isSetecEntry).forEach(e => { const v = m[e.d] || (m[e.d] = [0, 0]); v[0] += e.a; v[1] += e.n; }); return m; }
 function renderTodayQ() {
   const el = document.getElementById('heroTodayQ'); if (!el) return;
-  const v = getCombinedDayQ()[getTodayISO()] || [0, 0], a = v[0], n = v[1];
+  const ex = curExam(), v = ex === DEFAULT_EXAM ? (getCombinedDayQ()[getTodayISO()] || [0, 0])
+    : (state.qLog || []).filter(e => e.d === getTodayISO() && inExam(e, ex)).reduce((o, e) => [o[0] + (Number(e.a) || 0), o[1] + (Number(e.n) || 0)], [0, 0]);
+  const a = v[0], n = v[1];
   if (!n) { el.innerHTML = '<span style="color:var(--text-muted);">0 questões</span>'; return; }
   const pa = Math.round(a / n * 100);
   el.innerHTML = '<strong class="tabular">' + n + (n === 1 ? ' questão' : ' questões') + '</strong>'
@@ -6691,7 +6752,7 @@ function getCombinedDayQ() {
 }
 function getCombinedSubjQ() {
   const m = {}; Object.entries(REAL.subjQ || {}).forEach(([s, v]) => { m[s] = [v[0], v[1]]; });
-  (state.qLog || []).forEach(e => { const x = m[e.subj] || (m[e.subj] = [0, 0]); x[0] += e.a; x[1] += e.n; });
+  (state.qLog || []).filter(isSetecEntry).forEach(e => { const x = m[e.subj] || (m[e.subj] = [0, 0]); x[0] += e.a; x[1] += e.n; });
   return m;
 }
 /* Mapa de constância: cores fixas (independem do tema) */
@@ -6789,7 +6850,8 @@ function getStudyStreak() {
   let n = 0; while ((m[getTodayISO(d)] || 0) > 0 && n < 1000) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-function getExamDate(id) { const e = (state.exams || []).find(x => x.id === id); return (e && e.date) || (id === 'CETESB' ? '2027-04-18' : '2027-01-17'); }
+/* '' = concurso ainda sem data */
+function getExamDate(id) { const e = examById(id); return (e && e.date) || (id === 'CETESB' ? '2027-04-18' : (!id || id === DEFAULT_EXAM ? '2027-01-17' : '')); }
 function fmtShortDateBR(ymd) { const p = (ymd || '').split('-'); if (p.length !== 3) return ymd || ''; return `${Number(p[2])} ${PT_MONTHS[Number(p[1]) - 1].slice(0, 3)} ${p[0]}`; }
 function getWeekStartISO(dt) { const d = dt ? new Date(dt) : new Date(); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return getTodayISO(d); }
 function renderWeeklyGoal() {
@@ -6930,27 +6992,26 @@ function renderHome() {
   try { runErrorHousekeeping(); } catch (e) { console.warn('erros: arrumação', e); }
   updateHeaderDate();
   if (currentView === 'hoje') renderDailyQuote();
-  const isC = state.activeExam==='CETESB';
+  const ex = curExam(), isC = ex !== DEFAULT_EXAM; // isC: outro concurso que não o padrão
   const todayISO = getTodayISO();
   const dayMap = getCombinedDayMin();
   const todayMin = isC
-    ? (state.customSessions||[]).filter(s => s.date === todayISO && s.exam === 'CETESB').reduce((a,s)=>a+(Number(s.min)||0), 0)
+    ? (state.customSessions||[]).filter(s => s.date === todayISO && inExam(s, ex)).reduce((a,s)=>a+(Number(s.min)||0), 0)
     : (dayMap[todayISO] || 0);
   const goalPct = Math.min(100, Math.round(todayMin/360*100));
-  document.getElementById('heroExamLbl').textContent = isC?'Próxima prova · CETESB':(state.activeExam==='ALL'?'Consolidado · SETEC':'Próxima prova · SETEC');
-  const examDate = getExamDate(isC ? 'CETESB' : 'SETEC');
+  document.getElementById('heroExamLbl').textContent = (state.activeExam === 'ALL' ? 'Consolidado · ' : 'Próxima prova · ') + examName(ex);
+  const examDate = getExamDate(ex);
   const dLeft = daysUntil(examDate);
-  document.getElementById('heroCountdown').textContent = dLeft + (dLeft === 1 ? ' dia' : ' dias');
-  const targetExam = isC ? 'CETESB' : 'SETEC';
-  const editalTopics = getTopics().filter(t => (t.exam || 'SETEC') === targetExam);
+  document.getElementById('heroCountdown').textContent = examDate ? dLeft + (dLeft === 1 ? ' dia' : ' dias') : 'Sem data';
+  const editalTopics = getTopics().filter(t => inExam(t, ex));
   const studiedTopics = editalTopics.filter(t => t.studied).length;
-  const planDays = getPlanDays().filter(d => (d.exam || 'SETEC') === targetExam);
+  const planDays = getPlanDays().filter(d => inExam(d, ex));
   const planDone = planDays.filter(d => d.done).length;
   const useEdital = editalTopics.length > 0;
   const pp = useEdital
     ? Math.round(studiedTopics / editalTopics.length * 100)
     : (planDays.length ? Math.round(planDone / planDays.length * 100) : 0);
-  document.getElementById('heroExamDate').textContent = fmtShortDateBR(examDate) + (useEdital ? ` · ${studiedTopics}/${editalTopics.length} do edital` : '');
+  document.getElementById('heroExamDate').textContent = (examDate ? fmtShortDateBR(examDate) : 'Data da prova a definir') + (useEdital ? ` · ${studiedTopics}/${editalTopics.length} do edital` : '');
   document.getElementById('heroPlanPct').textContent = pp + '%';
   const planLblEl = document.getElementById('heroPlanLbl');
   if (planLblEl) planLblEl.textContent = useEdital ? 'edital' : 'plano';
@@ -6960,8 +7021,9 @@ function renderHome() {
   document.getElementById('heroGoalBar').style.width = goalPct+'%';
   document.getElementById('heroGoalPct').textContent = goalPct+'%';
   const qs = renderHomeLiveNumbers(isC);
-  document.getElementById('heroAcc').textContent = isC?'—':fmtPct(qs.pct);
-  document.getElementById('heroQTotal').textContent = isC?'0 questões':`${fmtInt(qs.a)} / ${fmtInt(qs.f)} questões`;
+  const exQ = (state.qLog || []).filter(e => inExam(e, ex)).reduce((o, e) => ({ n: o.n + (Number(e.n) || 0), a: o.a + (Number(e.a) || 0) }), { n: 0, a: 0 });
+  document.getElementById('heroAcc').textContent = isC?(exQ.n ? fmtPct(exQ.a / exQ.n * 100) : '—'):fmtPct(qs.pct);
+  document.getElementById('heroQTotal').textContent = isC?(exQ.n ? `${fmtInt(exQ.a)} / ${fmtInt(exQ.n)} questões` : '0 questões'):`${fmtInt(qs.a)} / ${fmtInt(qs.f)} questões`;
   const sw = document.getElementById('heroStreakWrap');
   if (sw) sw.style.display = state.gamification ? 'flex' : 'none';
 
@@ -6970,7 +7032,7 @@ function renderHome() {
   document.getElementById('hojeErrRev').textContent = allErr.filter(e => getErrorStage(e) === 'rev').length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e => getErrorStage(e) === 'pend').length;
 
-  const todayPlan = getTodayPlanItems(isC);
+  const todayPlan = getTodayPlanItems(ex);
   const todayItems = todayPlan.items;
   const prios = Array.isArray(state.todayPriorityIds) ? state.todayPriorityIds : [];
   const dayBadge = document.getElementById('hojePlanDayBadge');
@@ -7040,7 +7102,7 @@ function renderHome() {
 
   let lastGroup = '';
   const groupN = {}; todayItems.forEach(it => { groupN[it.group] = (groupN[it.group] || 0) + 1; });
-  const advDay = todayItems.some(it => it.kind === 'plan' && !it.done) ? null : nextPlanDayToAdvance(isC);
+  const advDay = todayItems.some(it => it.kind === 'plan' && !it.done) ? null : nextPlanDayToAdvance(ex);
   const advBtn = advDay ? `<div style="padding:10px 0 2px;"><button class="btn btn-soft btn-sm" onclick="advanceNextPlanDay()" title="${escHtml(advDay.b1 + ' · ' + advDay.b2)}">Quer continuar? Adiantar o Dia ${advDay.dayNum} para hoje</button></div>` : '';
   document.getElementById('hojeChecklist').innerHTML = (todayItems.length ? todayItems.map(item => {
     const grpHead = item.group === lastGroup ? '' : `<div class="today-group" data-group="${item.group}" style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:${item.group === 'late' ? 'var(--danger)' : item.group === 'done' ? 'var(--success)' : 'var(--primary)'};margin:${lastGroup ? '14px' : '2px'} 0 4px;">${TODAY_GROUPS[item.group]} <span class="tabular" style="opacity:.75;">(${groupN[item.group]})</span></div>`;
@@ -7537,7 +7599,7 @@ function getRealTopicCoverage() {
   // Questão do banco respondida num simulado já entra pelo registro do simulado (item 3): não conta de novo aqui
   const simLogKeys = new Set((state.qLog || []).filter(e => e && e.real && e.src === 'simulado' && isSetecEntry(e)).map(e => e.d + '|' + e.subj));
   const simQids = new Set();
-  (state.customSims || []).forEach(sm => { if (sm && sm.exam !== 'CETESB') (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (q && simLogKeys.has(sm.date + '|' + q.subj)) simQids.add(it.qid); }); });
+  (state.customSims || []).forEach(sm => { if (sm && isSetecEntry(sm)) (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (q && simLogKeys.has(sm.date + '|' + q.subj)) simQids.add(it.qid); }); });
 
   // 1) Questões reais resolvidas direto no banco embutido
   Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
@@ -7557,7 +7619,7 @@ function getRealTopicCoverage() {
   //    Prioriza o catálogo bruto original (_extRawCatalog, lido de rapha_questions_inbox + 32 gavetas b/00..31),
   //    pois ele guarda cada questão individual com rawSubj e rawTopic 100% originais do Tec/Gran (ex.: todas as 27 de AFO, Licitações, etc.)!
   const rawCatItems = Object.values(_extRawCatalog).filter(raw =>
-    raw && raw.id && !raw.savedOnly && !raw.recapture && (raw.exam || 'SETEC') !== 'CETESB'
+    raw && raw.id && !raw.savedOnly && !raw.recapture && (!examById(raw.exam) || isSetecEntry(raw))
   );
   const hasRawCatalog = rawCatItems.length > 0;
   const seenExtSessIds = new Set();
@@ -7603,7 +7665,7 @@ function getRealTopicCoverage() {
   // Simulado feito no site: o registro guarda só "Específicos: 39 questões"; aqui abre pelo assunto de cada questão respondida
   const simPool = {}, simLog = {}, simDone = new Set();
   (state.customSims || []).forEach(sm => {
-    if (!sm || !sm.date || (sm.exam && sm.exam === 'CETESB')) return;
+    if (!sm || !sm.date || !isSetecEntry(sm)) return;
     (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (!q) return; const k = sm.date + '|' + q.subj, p = simPool[k] || (simPool[k] = { n: 0, a: 0, l: [] }); const ok = it.chosen === q.ans ? 1 : 0; p.n++; p.a += ok; p.l.push([q, ok]); });
   });
   (state.qLog || []).forEach(e => { if (!e || !e.real || e.src !== 'simulado' || !isSetecEntry(e)) return; const k = e.d + '|' + e.subj, x = simLog[k] || (simLog[k] = { n: 0, a: 0 }); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; });
@@ -7908,8 +7970,8 @@ function deleteAnySession(id) {
   else deleteCustomSession(id);
 }
 
-/* Tudo que for do CETESB fica fora dos números do SETEC (o padrão) */
-function isSetecEntry(x) { return ((x && x.exam) || 'SETEC') !== 'CETESB'; }
+/* Só o que é da SETEC (o padrão). Qualquer outro concurso fica fora destes números */
+function isSetecEntry(x) { return examOf(x) === DEFAULT_EXAM; }
 function getCombinedDayMin() {
   const map = applySessionOverrideDeltas(Object.assign({}, REAL.dayMin || {}), s => s.date);
   (state.customSessions || []).filter(isSetecEntry).forEach(s => {
@@ -8774,7 +8836,7 @@ function openEditTodayTaskModal(idx) {
   const t = state.todayTasks[idx];
   if (!t) return;
   const days = getPlanDays();
-  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
+  const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
   const defaultTargetDay = Math.min(days.length || activeDayNum + 1, activeDayNum + 1);
   const esc = s => String(s||'').replace(/"/g, '&quot;');
   openModal(`
@@ -8822,7 +8884,7 @@ function moveTodayTaskToPlanDay(idx) {
   const days = getPlanDays();
   const dst = days.find(d => d.dayNum === targetDayNum);
   if (!dst) return;
-  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
+  const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
   t.dayNum = targetDayNum;
   t.date = targetDayNum === activeDayNum ? getTodayISO() : planDateForDay(targetDayNum, activeDayNum);
   saveState();
@@ -8879,14 +8941,14 @@ function addPrioSuggestionToday(subj, topic, dayNum) {
   state.todayTasks = state.todayTasks || [];
   const today = getTodayISO();
   if (state.todayTasks.some(t => t && !t.done && normTxt(t.topic) === normTxt(topic) && (t.date === today || !t.date))) { showToast('Esse assunto já está no Plano de hoje.'); return; }
-  state.todayTasks.push({ id: 'prio_' + Date.now(), subj, topic, min: Math.min(PLAN_PART_MAX_MIN, getConfiguredBlockMin()), done: false, dayNum, date: today });
+  state.todayTasks.push({ id: 'prio_' + Date.now(), exam: curExam(), subj, topic, min: Math.min(PLAN_PART_MAX_MIN, getConfiguredBlockMin()), done: false, dayNum, date: today });
   saveState(); renderHome(); renderPlan();
   showToast('Adicionada ao Plano de hoje!');
 }
 function renderPlan(){
   const box=document.getElementById('planContent');
   const days = getPlanDays();
-  const todayPlan = getTodayPlanItems(state.activeExam === 'CETESB');
+  const todayPlan = getTodayPlanItems(curExam());
   const activeDayNum = todayPlan.activeDayNum;
   if(planMode==='diaria'){
     const c = days.find(d=>d.dayNum===selectedPlanDay) || days.find(d=>d.dayNum===activeDayNum) || days[0];
@@ -8951,7 +9013,7 @@ function renderPlan(){
           <button class="btn btn-outline btn-sm" onclick="goView('questoes')">Abrir Questões →</button>
         </div>
         ${(() => {
-          const topPrios = computeTopicPriorityIndex(state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC').slice(0, 3);
+          const topPrios = computeTopicPriorityIndex(curExam()).slice(0, 3);
           if (!topPrios.length) return '';
           return `<details style="margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
             <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--primary);">Sugestões de prioridade adaptativa (sem alterar seu plano)</summary>
@@ -8998,7 +9060,7 @@ function renderPlan(){
 
 function openAddActivityModal(targetDayNum) {
   const days = getPlanDays();
-  const activeDayNum = getTodayPlanItems(state.activeExam === 'CETESB').activeDayNum;
+  const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
   const today = getTodayISO(), tomorrow = addDaysISO(today, 1);
   const defDate = targetDayNum ? planDateForDay(Number(targetDayNum), activeDayNum) : today;
   const setDate = d => `document.getElementById('naDate').value='${d}';updateNaDateInfo();`;
@@ -9057,6 +9119,7 @@ function saveNewPlanActivity() {
   const { date, dayNum, isToday } = readNaDate();
   state.todayTasks.push({
     id: 't' + Date.now(),
+    exam: curExam(),
     subj: document.getElementById('naSubj').value,
     topic: document.getElementById('naTopic').value.trim() || 'Estudo',
     min: Number(document.getElementById('naMin').value) || 60,
@@ -9081,6 +9144,7 @@ function addPickedReviewToToday() {
   const { date, dayNum, isToday } = readNaDate();
   state.todayTasks.push({
     id: 'revt_' + Date.now(),
+    exam: examOf(r),
     subj: r.subj || 'Geral',
     topic: `${r.topic} (${r.stage || 'Revisão'})`,
     min: 30,
@@ -9181,7 +9245,7 @@ function openTopicActionModal(tid) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px;">
       <div>
-        <div style="font-size:11px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;">${t.exam || 'SETEC'} · ${t.subj}</div>
+        <div style="font-size:11px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.04em;">${escHtml(examName(t.exam))} · ${t.subj}</div>
         <h3 style="font-size:18px;margin-top:2px;">${t.name}</h3>
       </div>
       <button class="badge ${t.studied?'success':'neutral'}" style="border:none;cursor:pointer;padding:6px 10px;" onclick="toggleTopicStudied('${t.id}');openTopicActionModal('${t.id}');">${t.studied?'✓ Estudado':'Marcar como estudado'}</button>
@@ -9511,9 +9575,9 @@ const REV_NIVEL_ORDER = { 'Fraco': 0, '': 1, 'Médio': 2, 'Domino': 3 };
 function revStageNum(r) { const m = String(r.stage || '').match(/\d+/); return m ? Number(m[0]) : 99; }
 function planRevRedistribution(perDay) {
   const today = getTodayISO();
-  const ex = (state.exams || []).find(e => e.id === (state.activeExam || 'SETEC'));
+  const ex = examById(curExam());
   const lastDay = ex && ex.date > today ? addDaysISO(ex.date, -1) : addDaysISO(today, 30);
-  const list = getAllReviews().filter(r => r.status === 'overdue' && (!r.exam || r.exam === (state.activeExam || 'SETEC')))
+  const list = getAllReviews().filter(r => r.status === 'overdue' && inExam(r))
     .sort((a, b) => (REV_NIVEL_ORDER[a.nivel || ''] ?? 1) - (REV_NIVEL_ORDER[b.nivel || ''] ?? 1) || revStageNum(a) - revStageNum(b) || String(a.due).localeCompare(String(b.due)));
   const days = []; for (let d = today; d <= lastDay && days.length < 60; d = addDaysISO(d, 1)) days.push(d);
   if (!days.length) days.push(today);
@@ -9658,7 +9722,7 @@ function renderSessions() {
             <td>${s.topic}</td>
             <td class="tabular"><strong>${s.a}/${s.n}</strong>${s.qType === 'real' ? ' <span class="badge success">reais</span>' : (s.qType === 'simulado' ? ' <span class="badge primary">simulado</span>' : '')}</td>
             <td class="tabular"><span class="badge ${pctCls}">${pct}%</span></td>
-            <td>${s.exam}</td>
+            <td>${escHtml(examName(s.exam))}</td>
             <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar data, matéria ou assunto" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td>
           </tr>`;
         }).join('') + (qList.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${qList.length - sessShowN})</button></td></tr>` : '')
@@ -9666,7 +9730,7 @@ function renderSessions() {
   } else {
     if (head) head.innerHTML = '<tr><th>Data</th><th>Registrado</th><th>Matéria</th><th>Assunto</th><th>Duração</th><th>Questões</th><th>Concurso</th><th></th></tr>';
     body.innerHTML = timeList.length
-      ? timeList.slice(0, sessShowN).map(s => `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${s.exam}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (timeList.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${timeList.length - sessShowN})</button></td></tr>` : '')
+      ? timeList.slice(0, sessShowN).map(s => `<tr><td class="tabular">${fmtDateBR(s.date)}</td><td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td><td><span class="badge primary">${s.subj}</span></td><td>${s.topic}</td><td class="tabular"><strong>${fmtHM(s.min)}</strong></td><td class="tabular">${s.n ? `${s.a}/${s.n}${s.qType==='real' ? ' <span class="badge success">reais</span>' : (s.qType==='simulado' ? ' <span class="badge primary">simulado</span>' : '')}` : '—'}</td><td>${escHtml(examName(s.exam))}</td><td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" style="padding:2px 9px;font-size:11px;" title="Editar tempo, data ou matéria" onclick="openEditSessionModal('${s.id}')">✎ Editar</button></td></tr>`).join('') + (timeList.length > sessShowN ? `<tr><td colspan="8" style="text-align:center;"><button class="btn btn-outline btn-sm" onclick="sessShowN+=40;renderSessions();">Ver mais (${timeList.length - sessShowN})</button></td></tr>` : '')
       : '<tr><td colspan="8" style="text-align:center;padding:18px;color:var(--text-muted);">Nenhuma sessão de estudo com tempo registrada ainda.</td></tr>';
   }
   renderQuestionLaps();
@@ -9715,8 +9779,8 @@ function saveExternalSim() {
   const ac = full ? groups.reduce((x, g) => x + g.a, 0) : (v('nsA') === '' ? null : Number(v('nsA')));
   if (ac == null) { showToast('Preencha os acertos (por matéria ou o total).'); return; }
   const date = v('nsDate') || getTodayISO(), cargo = v('nsCargo') || 'ambos', id = 'cs' + Date.now();
-  state.customSims.unshift({ id, name: v('nsName') || 'Simulado', date, n, ac, banca: v('nsBanca') || 'Externo', type: v('nsType') || 'Simulado', cargo, exam: 'SETEC', inNota: full, bySubj: full ? Object.fromEntries(groups.map(g => [g.subj, { n: g.n, ac: g.a }])) : undefined });
-  if (full) { state.qLog = state.qLog || []; groups.forEach(g => state.qLog.push({ id: 'qx_' + id + '_' + g.subj.slice(0, 3), d: date, ts: new Date(date + 'T12:00:00').getTime(), subj: g.subj, tid: '', cargo: g.subj === 'Específicos' ? cargo : 'ambos', n: g.n, a: g.a, real: true, src: 'simulado_externo', exam: 'SETEC', simId: id })); }
+  state.customSims.unshift({ id, name: v('nsName') || 'Simulado', date, n, ac, banca: v('nsBanca') || 'Externo', type: v('nsType') || 'Simulado', cargo, exam: curExam(), inNota: full, bySubj: full ? Object.fromEntries(groups.map(g => [g.subj, { n: g.n, ac: g.a }])) : undefined });
+  if (full) { state.qLog = state.qLog || []; groups.forEach(g => state.qLog.push({ id: 'qx_' + id + '_' + g.subj.slice(0, 3), d: date, ts: new Date(date + 'T12:00:00').getTime(), subj: g.subj, tid: '', cargo: g.subj === 'Específicos' ? cargo : 'ambos', n: g.n, a: g.a, real: true, src: 'simulado_externo', exam: curExam(), simId: id })); }
   saveState(); closeModal(); renderSimulados(); buildSimCharts(); if (typeof renderHome === 'function') renderHome();
   showToast(full ? 'Simulado salvo e contando na nota prevista!' : 'Simulado salvo (sem acertos por matéria, fica fora da nota prevista).');
 }
@@ -9731,7 +9795,7 @@ function startPendingSim(id) {
   if (!qs.length) { showToast('As questões deste simulado não foram encontradas.'); return; }
   pauseSimExamClock();
   p.startedAt = p.startedAt || Date.now();
-  simExam = { id: 'sim_' + Date.now(), title: p.title, isReal: false, mode: 'active', questions: qs, answers: {}, cuts: {}, curIdx: 0, limitSec: (Number(p.limitMin) || 0) * 60, elapsedSec: 0, startedAt: Date.now(), interval: null, result: null, pendingId: p.id, tipo: p.tipo || '', cargo: p.cargo || 'ambos', ia: p.ia || '', genDate: p.date || '' };
+  simExam = { id: 'sim_' + Date.now(), exam: examById(p.exam) ? p.exam : DEFAULT_EXAM, title: p.title, isReal: false, mode: 'active', questions: qs, answers: {}, cuts: {}, curIdx: 0, limitSec: (Number(p.limitMin) || 0) * 60, elapsedSec: 0, startedAt: Date.now(), interval: null, result: null, pendingId: p.id, tipo: p.tipo || '', cargo: p.cargo || 'ambos', ia: p.ia || '', genDate: p.date || '' };
   saveState();
   if (currentView !== 'simulados') goView('simulados'); else renderSimulados();
 }
@@ -9969,7 +10033,7 @@ function openBuildSimModal() {
     </div>
   `);
   // Concurso SETEC ativo: já abre no formato da prova (40 questões: 10 Português, 10 Matemática, 20 Específicos/Informática)
-  if (state.activeExam !== 'CETESB') { const m = document.getElementById('sbModality'); if (m) { m.value = 'oficial_setec'; onSimModalityChange('oficial_setec'); } }
+  if (curExam() === DEFAULT_EXAM) { const m = document.getElementById('sbModality'); if (m) { m.value = 'oficial_setec'; onSimModalityChange('oficial_setec'); } }
   updateSimBuilderCount();
   if (window.lucide) lucide.createIcons();
 }
@@ -10018,6 +10082,7 @@ function startCustomSimExam() {
   pauseSimExamClock();
   simExam = {
     id: 'sim_' + Date.now(),
+    exam: curExam(),
     title,
     isReal,
     mode: 'active',
@@ -10160,7 +10225,7 @@ function finishCustomSimExam(force) {
   pauseSimExamClock();
 
   const todayISO = getTodayISO();
-  const examName = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  const simEx = examById(simExam.exam) ? simExam.exam : curExam(); // o concurso de quando a prova começou
   let correct = 0, wrong = 0, blank = 0;
   const bySubj = {};
 
@@ -10199,6 +10264,7 @@ function finishCustomSimExam(force) {
         state.customErrors.unshift({
           id: 'ce_' + Date.now() + '_' + i,
           qid: q.id,
+          exam: simEx,
           date: todayISO,
           subj: q.subj,
           topic: q.topic || 'Simulado',
@@ -10210,7 +10276,7 @@ function finishCustomSimExam(force) {
           ok: `${(q.opts && q.opts[q.ans]) || ''}${q.exp ? ' — ' + q.exp : ''}`
         });
       }
-      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(q.subj, q.topic, q.tid);
+      if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(q.subj, q.topic, q.tid, simEx);
     } else {
       state.wrongQIds = state.wrongQIds.filter(id => id !== q.id);
       linked.forEach(e => setErrorStage(e.id, 'rev'));
@@ -10230,7 +10296,7 @@ function finishCustomSimExam(force) {
       a: lg.a,
       real: true,
       src: 'simulado',
-      exam: examName
+      exam: simEx
     });
   });
 
@@ -10249,7 +10315,7 @@ function finishCustomSimExam(force) {
     ia: simExam.ia || '',
     genDate: simExam.genDate || '',
     type: simExam.isReal ? 'Prova real' : (simExam.tipo && SUNDAY_SIM_KINDS[simExam.tipo] ? 'Domingo · ' + SUNDAY_SIM_KINDS[simExam.tipo].short : (simExam.pendingId ? 'Simulado IA' : 'Simulado Banco')),
-    exam: examName,
+    exam: simEx,
     cargo: simExam.cargo || 'ambos',
     bySubj: Object.fromEntries(Object.entries(bySubj).map(([k, v]) => [k, { n: v.n, ac: v.ac }])),
     elapsedMin,
@@ -10276,7 +10342,7 @@ function finishCustomSimExam(force) {
     n: total,
     a: correct,
     qType: simExam.isReal ? 'real' : 'simulado',
-    exam: examName,
+    exam: simEx,
     src: 'simulado_banco'
   });
 
@@ -10644,7 +10710,7 @@ function copyErrorsAiPrompt() {
   if (!list.length) { showToast('Nenhum erro pendente nesse filtro.'); return; }
   const total = list.length; list = list.slice(0, ERR_AI_MAX);
   const qm = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
-  const exam = state.activeExam && state.activeExam !== 'ALL' ? state.activeExam : 'SETEC';
+  const exam = curExam();
   const prof = getAiExamProfile(exam), L = 'ABCDE';
   const clip = (s, n) => { s = String(s || '').replace(/[ \t]+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
   const practiceIds = new Set(getPracticeQuestions().map(x => x.id));
@@ -10731,7 +10797,7 @@ function previewErrAiPaste() {
   });
   // Questões do treino que você errou no chat: viram questão no banco + erro pendente no caderno
   const rawWrong = (Array.isArray(o.questoes_erradas) ? o.questoes_erradas : (Array.isArray(o.questoes) ? o.questoes : [])).filter(x => x && typeof x === 'object');
-  const exam = state.activeExam && state.activeExam !== 'ALL' ? state.activeExam : 'SETEC';
+  const exam = curExam();
   const pq = rawWrong.length ? parseAiQuestionsJson(JSON.stringify(rawWrong), exam) : { valid: [], duplicates: [], invalid: [] };
   const markBy = {};
   rawWrong.forEach(r => { let m = r.marquei; if (typeof m === 'string') { const t = m.trim().toUpperCase(); m = /^[A-E]/.test(t) ? t.charCodeAt(0) - 65 : Number(t); } markBy[_normStemDup(String(r.q || r.enunciado || ''))] = Number.isInteger(m) ? m : -1; });
@@ -10764,7 +10830,7 @@ function confirmErrAiPaste() {
     const id = `aiq_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
     state.customQuestions.unshift({ id, exam: it.exam || 'SETEC', subj: it.subj, topic: it.topic, subtopic: it.subtopic || '', tid: it.tid || '', cargo: it.cargo || 'ambos', banca: it.banca, ano: yr, lv: it.lv || 'M', q: it.q, opts: it.opts, ans: it.ans, exp: it.exp, selfCheck: false, real: false, savedOnly: true, source: 'ai', fromErrors: true });
     const mk = Number.isInteger(it.marquei) && it.opts[it.marquei] != null ? it.marquei : -1;
-    state.customErrors.unshift({ id: `ce_${baseTs}_ai${idx}`, qid: id, date: today, subj: it.subj, topic: it.topic, tid: it.tid || '', mot: 'Causa ainda não identificada', rev: false, stage: 'pend', attempts: 1, note: '',
+    state.customErrors.unshift({ id: `ce_${baseTs}_ai${idx}`, qid: id, exam: examOf(it), date: today, subj: it.subj, topic: it.topic, tid: it.tid || '', mot: 'Causa ainda não identificada', rev: false, stage: 'pend', attempts: 1, note: '',
       txt: it.q + (mk >= 0 ? `\nMarquei: ${it.opts[mk]}` : ''), ok: `${it.opts[it.ans] || ''}${it.exp ? ' — ' + it.exp : ''}` });
     if (!state.wrongQIds.includes(id)) state.wrongQIds.unshift(id);
     topics.add(it.subj + '|' + (it.tid || it.topic));
@@ -10810,6 +10876,7 @@ function startSimFromFilteredErrors() {
   pauseSimExamClock();
   simExam = {
     id: 'sim_err_' + Date.now(),
+    exam: curExam(),
     title: `Simulado de Erros${sf ? ' · ' + sf : ''} (${Math.min(40, pool.length)}q)`,
     isReal: false,
     mode: 'active',
@@ -11211,6 +11278,7 @@ async function undoLastImport() {
 /* Cópia automática: guarda uma por dia (a 1ª abertura do dia), mantém as últimas 7 */
 async function autoDailyBackup() {
   if (!idbOk || !localArraysReady || _resettingTest) return;
+  await milestoneBackup();
   const today = getTodayISO();
   const idx = (await LocalBig.get('daily_index')) || [];
   if (idx.includes(today)) return;
@@ -11222,14 +11290,35 @@ async function autoDailyBackup() {
   for (const d of drop) await LocalBig.set('daily_' + d, null);
   await LocalBig.set('daily_index', keep);
 }
+/* Cópia especial de antes dos vários concursos: uma por aparelho, nunca é descartada */
+const MILESTONE_KEY = 'marco_multiconcursos';
+async function milestoneBackup() {
+  if (!idbOk || !localArraysReady || _resettingTest || !cloudReadyForAuto()) return false;
+  if (await LocalBig.get(MILESTONE_KEY)) return true;
+  if (!(Number(state.updatedAt) > 0)) return true; // aparelho sem dados: nada a guardar
+  return LocalBig.set(MILESTONE_KEY, { ts: Date.now(), state: fullStateCopy() });
+}
+async function previewMilestone() {
+  const c = await LocalBig.get(MILESTONE_KEY);
+  if (!c || !c.state) { showToast('Cópia não encontrada.'); return; }
+  openRestorePreview(c.state, 'Cópia de antes dos vários concursos', c.ts);
+}
+async function downloadMilestone() {
+  const c = await LocalBig.get(MILESTONE_KEY);
+  if (!c || !c.state) { showToast('Cópia não encontrada.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'studyera.', exportedAt: new Date(c.ts).toISOString(), state: c.state })], { type: 'application/json' }));
+  a.download = 'studyera-antes-multiconcursos.json'; a.click();
+}
 async function renderBackupBox() {
   const box = document.getElementById('autoBackupBox'); if (!box) return;
   const undoTs = Number(localStorage.getItem(STORAGE_KEY + '_undo_ts')) || 0;
   const ub = document.getElementById('undoImportBtn');
   if (ub) { ub.style.display = undoTs ? 'inline-flex' : 'none'; ub.textContent = undoTs ? 'Desfazer restauração (' + new Date(undoTs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : 'Desfazer'; }
   if (!idbOk) { box.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Cópias automáticas indisponíveis neste navegador.</div>'; return; }
-  const idx = (await LocalBig.get('daily_index')) || [];
-  box.innerHTML = `<div style="font-size:12.5px;font-weight:700;margin:12px 0 6px;">Cópias automáticas deste aparelho (últimos ${AUTO_BACKUP_DAYS} dias)</div>` + (idx.length ? idx.map(d => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><span>${fmtDateBR(d)}${d === getTodayISO() ? ' · início de hoje' : ''}</span><button class="btn btn-soft btn-sm" onclick="previewDailyBackup('${d}')">Ver e restaurar</button></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);">A primeira cópia é feita hoje, ao abrir o site.</div>');
+  const idx = (await LocalBig.get('daily_index')) || [], ms = await LocalBig.get(MILESTONE_KEY);
+  const msHtml = ms ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 11px;margin-top:12px;border-radius:10px;background:var(--surface-2);font-size:12.5px;"><span><strong>Cópia de antes dos vários concursos</strong><br><span style="color:var(--text-muted);">${new Date(ms.ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · não é apagada</span></span><span style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="downloadMilestone()">Baixar</button><button class="btn btn-outline btn-sm" onclick="previewMilestone()">Restaurar</button></span></div>` : '';
+  box.innerHTML = msHtml + `<div style="font-size:12.5px;font-weight:700;margin:12px 0 6px;">Cópias automáticas deste aparelho (últimos ${AUTO_BACKUP_DAYS} dias)</div>` + (idx.length ? idx.map(d => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><span>${fmtDateBR(d)}${d === getTodayISO() ? ' · início de hoje' : ''}</span><button class="btn btn-soft btn-sm" onclick="previewDailyBackup('${d}')">Ver e restaurar</button></div>`).join('') : '<div style="font-size:12px;color:var(--text-muted);">A primeira cópia é feita hoje, ao abrir o site.</div>');
 }
 async function previewDailyBackup(d) {
   const c = await LocalBig.get('daily_' + d);
@@ -11245,19 +11334,19 @@ function _icsFold(line) { const enc = new TextEncoder(), out = []; let cur = '',
 function _icsDate(iso) { return String(iso).replace(/-/g, ''); }
 function exportICS() {
   const today = getTodayISO();
-  const examId = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+  const examId = curExam();
   const ex = (state.exams || []).find(e => e.id === examId) || {};
   const examDate = ex.date || (typeof getExamDate === 'function' ? getExamDate(examId) : '');
-  const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(examId === 'CETESB') : { activeDayNum: 1 };
+  const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(examId) : { activeDayNum: 1 };
   const days = getPlanDays().filter(d => !d.done && (!d.exam || d.exam === examId));
   let cursor = today;
   days.forEach(d => {
     if (d.date && d.date >= today) { if (d.date > cursor) cursor = d.date; return; }
     if (d.dayNum >= (todayP.activeDayNum || 1) || (d.date && d.date < today)) { d._icsDate = cursor; cursor = addDaysISO(cursor, 1); }
   });
-  const revs = getAllReviews().filter(r => r.status !== 'done' && r.due);
+  const revs = getAllReviews().filter(r => r.status !== 'done' && r.due && inExam(r, examId));
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//studyera//plano//PT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:studyera · Plano ' + examId];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//studyera//plano//PT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:studyera · Plano ' + _icsEsc(examName(examId))];
   let n = 0;
   const byDate = {};
   days.forEach(d => {
@@ -11563,7 +11652,7 @@ function computeTopicPriorityIndex(examKey) {
   const revs = typeof getAllReviews === 'function' ? getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today') : [];
   const today = getTodayISO();
 
-  const examDate = typeof getExamDate === 'function' ? getExamDate(examKey === 'CETESB' ? 'CETESB' : 'SETEC') : '';
+  const examDate = typeof getExamDate === 'function' ? getExamDate(examKey === 'ALL' ? DEFAULT_EXAM : examKey) : '';
   const daysLeft = examDate && typeof daysUntil === 'function' ? Math.max(1, daysUntil(examDate)) : 30;
   const dailyMin = Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360);
   const timeTightFactor = daysLeft <= 15 || dailyMin < 240 ? 1.15 : 1.0;
@@ -11646,7 +11735,7 @@ function rateReviewItem(id, rating) {
   const mults = { errei: 0, dificil: 0.65, bom: 2.1, facil: 2.8 };
   let nextDays = rating === 'errei' ? 1 : Math.max(2, Math.min(45, Math.round(prevInterval * (mults[rating] || 2))));
 
-  const examDate = typeof getExamDate === 'function' ? getExamDate(r.exam === 'CETESB' ? 'CETESB' : 'SETEC') : '';
+  const examDate = typeof getExamDate === 'function' ? getExamDate(examOf(r)) : '';
   const dLeft = examDate && typeof daysUntil === 'function' ? daysUntil(examDate) : 45;
   if (dLeft > 2 && nextDays >= dLeft) nextDays = Math.max(1, Math.floor(dLeft / 2));
 
@@ -11658,7 +11747,7 @@ function rateReviewItem(id, rating) {
   state.reviewDoneOverrides[id] = { status: 'done', doneDate: todayISO, lastRating: rating };
   state.customReviews = state.customReviews || [];
 
-  const existingPending = all.find(x => x.id !== id && x.status !== 'done' && ((r.tid && x.tid === r.tid) || normTxt(x.topic) === normTxt(r.topic)));
+  const existingPending = all.find(x => x.id !== id && x.status !== 'done' && examOf(x) === examOf(r) && ((r.tid && x.tid === r.tid) || normTxt(x.topic) === normTxt(r.topic)));
   if (existingPending) {
     state.reviewDoneOverrides[existingPending.id] = Object.assign({}, state.reviewDoneOverrides[existingPending.id] || {}, {
       due: nextDue,
@@ -11842,7 +11931,7 @@ function buildAiContextXml(opts) {
   const blocks = [];
 
   if (d.exam) {
-    const dt = examObj && examObj.date ? examObj.date : (typeof getExamDate === 'function' ? getExamDate(aiState.examId === 'CETESB' ? 'CETESB' : 'SETEC') : '');
+    const dt = examObj && examObj.date ? examObj.date : (typeof getExamDate === 'function' ? getExamDate(aiState.examId) : '');
     const daysLeft = dt && typeof daysUntil === 'function' ? daysUntil(dt) : '';
     blocks.push(`<concurso>\n  <id>${_xmlEsc(aiState.examId)}</id>\n  <instituicao>${_xmlEsc(prof.inst)}</instituicao>\n  <banca>${_xmlEsc(prof.banca)}</banca>\n  <cargo>${_xmlEsc(aiState.cargo)}</cargo>\n  <nivel>${_xmlEsc(prof.nivel)}</nivel>\n  <alternativas_por_questao>${prof.alts}</alternativas_por_questao>${dt ? `\n  <data_prova>${_xmlEsc(dt)} (${daysLeft} dias restantes)</data_prova>` : ''}\n</concurso>`);
   }
@@ -11930,7 +12019,7 @@ function buildAiContextXml(opts) {
     const isPlanning = /^plan_/.test(aiState.goalId || '');
     const pendAll = days.filter(x => !x.done);
     const pend = isPlanning ? (aiPromptIsShort() ? pendAll.slice(0, 14) : pendAll) : pendAll.slice(0, 10);
-    const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(aiState.examId === 'CETESB') : { activeDayNum: 1, overdueCount: 0 };
+    const todayP = typeof getTodayPlanItems === 'function' ? getTodayPlanItems(aiState.examId) : { activeDayNum: 1, overdueCount: 0 };
     { // data prevista para dias sem data: o dia ativo é hoje e os seguintes vêm um por dia
       let cursor = getTodayISO();
       pend.forEach(x => {
@@ -12357,10 +12446,10 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     }
 
     const rawExamRaw = String(raw.exam || '').trim().toUpperCase();
-    const rawExam = rawExamRaw.includes('SETEC') ? 'SETEC' : (rawExamRaw.includes('CETESB') ? 'CETESB' : rawExamRaw);
+    const rawExam = resolveExamId(rawExamRaw);
     const exam = validExams.has(rawExam) ? rawExam : defExam;
-    if (rawExam && !validExams.has(rawExam)) {
-      invalid.push({ idx: idx + 1, reason: `Concurso "${rawExam}" não cadastrado` });
+    if (rawExamRaw && !validExams.has(rawExam)) {
+      invalid.push({ idx: idx + 1, reason: `Concurso "${rawExamRaw}" não cadastrado` });
       return;
     }
     const examObj = (state.exams || []).find(e => e.id === exam);
@@ -12537,7 +12626,7 @@ function applyAiMasteryItems(items) {
     if (qN > 0) {
       if (!Array.isArray(state.qLog)) state.qLog = [];
       if (!Array.isArray(state.customSessions)) state.customSessions = [];
-      const examId = state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC';
+      const examId = curExam();
       const ts = Date.now();
       const qlogId = 'ai_ql_' + ts + '_' + updated;
       state.qLog.push({ id: qlogId, d: today, ts, subj: it.subj, tid: tid || '', cargo: 'ambos', n: qN, a: qA, real: false, type: 'treino', src: 'ia_revisao', exam: examId });
@@ -12569,6 +12658,7 @@ function applyAiMasteryItems(items) {
       if (!dup) {
         state.customErrors.unshift({
           id: 'ce_ai_' + Date.now() + '_' + idx,
+          exam: curExam(),
           date: today,
           subj: errSubj,
           topic: errTopic,
@@ -12588,7 +12678,7 @@ function applyAiMasteryItems(items) {
     (it.pontos_atencao || []).forEach((pt, idx) => {
       if (!existingPa.has(normTxt(pt))) {
         existingPa.add(normTxt(pt));
-        state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, d: today, subj: it.subj, topic: it.topic, tid: tid || '', txt: pt });
+        state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, exam: curExam(), d: today, subj: it.subj, topic: it.topic, tid: tid || '', txt: pt });
       }
     });
   });
@@ -12628,7 +12718,7 @@ function _aiSameTopic(a, b) {
 }
 function markAiPlanDuplicates(planoDias, tarefasHoje, revisoes, pontosAtencao) {
   let today = { items: [], activeDayNum: 1 };
-  try { today = getTodayPlanItems(state.activeExam === 'CETESB'); } catch (e) {}
+  try { today = getTodayPlanItems(curExam()); } catch (e) {}
   const existing = [];
   (today.items || []).filter(i => !i.done).forEach(i => _aiTopicKeys(i.topic).forEach(k => existing.push({ k, where: i.kind === 'plan' ? 'nos blocos do plano de hoje' : 'nas tarefas de hoje' })));
   planoDias.filter(d => d.dayNum <= (today.activeDayNum || 1)).forEach(d => [d.b1, d.b2].forEach(b => _aiTopicKeys(b).forEach(k => existing.push({ k, where: `no dia ${d.dayNum} desta resposta` }))));
@@ -12737,8 +12827,9 @@ function applyAiPlanUpdate(planObj) {
   let applied = 0;
   const today = typeof getTodayISO === 'function' ? getTodayISO() : new Date().toISOString().slice(0, 10);
 
-  // 1. Ajustes em dias do cronograma (planOverrides)
+  // 1. Ajustes em dias do cronograma (planOverrides). O cronograma ainda é só da SETEC: com outro concurso ativo, não mexe nele
   if (!state.planOverrides) state.planOverrides = {};
+  if (curExam() !== DEFAULT_EXAM) planObj = Object.assign({}, planObj, { planoDias: [], diasConcluidos: [] });
   const lastPlanDay = Math.max(0, ...getPlanBaseDays().map(x => x.dayNum));
   (planObj.planoDias || []).filter(d => d.checked).sort((a, b) => a.dayNum - b.dayNum).forEach(d => {
     if (d.dayNum > lastPlanDay) {
@@ -12768,7 +12859,7 @@ function applyAiPlanUpdate(planObj) {
 splitMidnightSessions();
   (planObj.tarefasHoje || []).filter(t => t.checked).forEach((t, idx) => {
     const id = 'ai_t_' + Date.now() + '_' + idx;
-    state.todayTasks.unshift({ id, subj: t.subj, topic: t.topic, min: t.min, done: false, date: today, aiReason: t.motivo });
+    state.todayTasks.unshift({ id, exam: curExam(), subj: t.subj, topic: t.topic, min: t.min, done: false, date: today, aiReason: t.motivo });
     if (t.prioridade && !state.todayPriorityIds.includes(id)) state.todayPriorityIds.unshift(id);
     applied++;
   });
@@ -12788,7 +12879,7 @@ splitMidnightSessions();
       applied++;
     } else if (r.acao === 'priorizar') {
       const id = 'ai_rp_' + Date.now() + '_' + idx;
-      state.todayTasks.unshift({ id, subj: r.subj, topic: `Revisão: ${r.topic}`, min: 30, done: false, date: today, aiReason: r.motivo });
+      state.todayTasks.unshift({ id, exam: curExam(), subj: r.subj, topic: `Revisão: ${r.topic}`, min: 30, done: false, date: today, aiReason: r.motivo });
       if (!state.todayPriorityIds.includes(id)) state.todayPriorityIds.unshift(id);
       applied++;
     } else {
@@ -12798,7 +12889,7 @@ splitMidnightSessions();
         topic: r.topic,
         subj: r.subj,
         cargo: 'Ambos',
-        exam: state.activeExam === 'CETESB' ? 'CETESB' : 'SETEC',
+        exam: curExam(),
         stage: 'IA · revisão',
         due: r.data || today,
         status: (r.data || today) <= today ? 'today' : 'upcoming'
@@ -12817,7 +12908,7 @@ splitMidnightSessions();
   (planObj.pontosAtencao || []).filter(p => p.checked).forEach((p, idx) => {
     if (!existingPa.has(normTxt(p.txt))) {
       existingPa.add(normTxt(p.txt));
-      state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, d: today, subj: 'Geral', topic: 'Estratégia IA', tid: '', txt: p.txt });
+      state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, exam: curExam(), d: today, subj: 'Geral', topic: 'Estratégia IA', tid: '', txt: p.txt });
       applied++;
     }
   });
@@ -13124,7 +13215,7 @@ function previewAiJsonImport(textOverride) {
           ${res.valid.map((q, i) => `<div style="padding:8px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--border);font-size:12px;">
             <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:4px;">
               <span class="badge primary">✨ IA</span>
-              <span class="badge neutral">${escHtml(q.exam)}</span>
+              <span class="badge neutral">${escHtml(examName(q.exam))}</span>
               <select class="select-box" style="width:auto;padding:1px 6px;font-size:11px;" title="Cargo da questão" onchange="updateAiPreviewField(${i},'cargo',this.value);">
                 <option value="ambos" ${/ambos/i.test(q.cargo)?'selected':''}>Ambos os cargos</option>
                 ${((state.exams||[]).find(e=>e.id===q.exam)?.cargos || []).map(c => `<option value="${escHtml(c)}" ${normTxt(q.cargo)===normTxt(c)?'selected':''}>${escHtml(c)}</option>`).join('')}
@@ -13222,7 +13313,7 @@ function confirmImportAiQuestions(opts) {
       simRec = findPendingSimFor(m);
     }
     if (simRec && !simRec.ia && m.ia) simRec.ia = m.ia;
-    if (!simRec) { simRec = { id: 'psim_' + Date.now(), title: m.titulo, tipo: m.tipo || '', cargo: m.cargo || 'ambos', limitMin: m.tempo, qids: [], createdAt: Date.now(), date: m.data || getTodayISO(), ia: m.ia || '', status: 'pending' }; state.pendingSims.unshift(simRec); }
+    if (!simRec) { simRec = { id: 'psim_' + Date.now(), exam: document.getElementById('aiImportExamSel')?.value || aiState.importExamId || curExam(), title: m.titulo, tipo: m.tipo || '', cargo: m.cargo || 'ambos', limitMin: m.tempo, qids: [], createdAt: Date.now(), date: m.data || getTodayISO(), ia: m.ia || '', status: 'pending' }; state.pendingSims.unshift(simRec); }
   }
   const overrideExam = document.getElementById('aiImportExamSel')?.value || aiState.importExamId;
   state.customQuestions = state.customQuestions || [];
@@ -13507,7 +13598,7 @@ function openAiAssistantModal(forceImport) {
   _updateAiSizeHint();
 }
 document.getElementById('notifBtn').onclick = openNotificationsModal;
-document.getElementById('btnAddExamSide').onclick = () => openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Adicionar concurso</h3><input class="input" id="neName" placeholder="Ex.: TJ-SP" style="margin-bottom:12px;" /><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="const n=document.getElementById('neName').value.trim();if(n){state.exams.push({id:n.toUpperCase(),name:n,full:n,date:'2027-06-20',cargos:['Geral'],color:'#EB8568'});saveState();renderExamSelectors();closeModal();showToast('Concurso adicionado!');}">Criar</button></div>`);
+document.getElementById('btnAddExamSide').onclick = openNewExamModal;
 
 /* ==================== KEYBOARD SUPPORT FOR TABUADA + SHORTCUTS ==================== */
 document.addEventListener('keydown', e => {
