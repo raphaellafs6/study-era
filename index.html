@@ -1197,7 +1197,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1;">
             <input class="input" id="errSearch" oninput="renderErrors()" placeholder="Buscar enunciado ou assunto..." style="max-width:250px;" />
-            <select class="select-box" id="errSubjFilter" onchange="const t=document.getElementById('errTopicFilter');if(t)t.value='';renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
+            <select class="select-box" id="errSubjFilter" onchange="const t=document.getElementById('errTopicFilter');if(t)t.value='';_errShowAll=false;renderErrors()" style="width:auto;"><option value="">Todas matérias</option><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option><option value="__other__">A classificar / Outros</option></select>
             <select class="select-box" id="errTopicFilter" onchange="renderErrors()" style="width:auto;max-width:240px;" title="Assunto (só os que têm erros abertos, do que mais tem para o que menos tem)"><option value="">Todos assuntos</option></select>
             <select class="select-box" id="errMotFilter" onchange="renderErrors()" style="width:auto;"><option value="">Todos motivos</option><option>Falta de conhecimento</option><option>Confusão entre conceitos</option><option>Interpretação do enunciado</option><option>Interpretação das alternativas</option><option>Erro de cálculo</option><option>Erro de procedimento</option><option>Falha de memorização</option><option>Desatenção</option><option>Dificuldade de aplicação prática</option><option>Esquecimento</option><option>Causa ainda não identificada</option><option>Não classificado</option></select>
             <select class="select-box" id="errTypeFilter" onchange="renderErrors()" style="width:auto;" title="Tipo de erro"><option value="">Com e sem questão</option><option value="conceito">Só erro de conceito</option><option value="questao">Só com questão para refazer</option></select>
@@ -2132,7 +2132,8 @@ function importExternalQuestions(itemsMap) {
     const prev = state.extImported[key];
     const isErrOrDoubt = !raw.correct || !!raw.doubt;
     const needsUpgrade = !!(prev && !prev.hasError && isErrOrDoubt && raw.hasFull);
-    if (prev && !needsUpgrade) return;
+    const needsSavedBank = !!(raw.savedOnly && raw.hasFull && !state.customQuestions.some(q => q.id === 'extq_' + safeId));
+    if (prev && !needsUpgrade && !needsSavedBank) return;
     // "Capturar respondida" de questão que já foi contada quando você respondeu: NÃO conta de novo.
     // Usa o mesmo código da questão original (sem duplicar no banco) e só leva para o Banco (+ Caderno se for erro/dúvida).
     if (raw.recapture && raw.hasFull) {
@@ -6918,9 +6919,10 @@ function renderHome() {
   const errSubjs = ['Português', 'Matemática', 'Específicos', 'Informática'];
   const errBySubj = {};
   errSubjs.forEach(s => { errBySubj[s] = 0; });
+  let errOtherCount = 0;
   pendErrs.forEach(e => {
-    const s = errBySubj[e.subj] !== undefined ? e.subj : 'Específicos';
-    errBySubj[s]++;
+    if (errBySubj[e.subj] !== undefined) errBySubj[e.subj]++;
+    else errOtherCount++;
   });
 
   const pendBody = document.getElementById('pendCardBody');
@@ -6966,6 +6968,10 @@ function renderHome() {
               <div class="pend-mini-num tabular" style="color:${errBySubj[s] > 0 ? 'var(--text)' : 'var(--text-soft)'};">${errBySubj[s]}</div>
               <div class="pend-mini-lbl">${s}</div>
             </div>`).join('')}
+          ${errOtherCount ? `<div class="pend-mini-stat" onclick="event.stopPropagation();openErrorsForSubj('__other__');" title="Ver erros pendentes sem matéria definida">
+            <div class="pend-mini-num tabular" style="color:var(--warn, #D97706);">${errOtherCount}</div>
+            <div class="pend-mini-lbl">A classificar</div>
+          </div>` : ''}
         </div>
       </div>`;
   }
@@ -6991,6 +6997,7 @@ function openErrorsForSubj(subj) {
   if (tf) tf.value = '';
   if (sf) sf.value = subj || '';
   if (stf) stf.value = 'pend';
+  _errShowAll = false;
   renderErrors();
 }
 function toggleTask(i) {
@@ -10332,11 +10339,17 @@ function shortErrTopic(t, n) {
   return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
 }
 /* Mesmo filtro para a lista, "Refazer no banco", "Simulado dos erros" e "Levar para a IA" */
+const ERR_MAIN_SUBJS = new Set(['Português', 'Matemática', 'Específicos', 'Informática']);
+function errMatchesSubj(e, sf) {
+  if (!sf) return true;
+  if (sf === '__other__') return !ERR_MAIN_SUBJS.has(e.subj);
+  return e.subj === sf;
+}
 function errFilterPredicate() {
   const g = id => document.getElementById(id)?.value || '';
   const q = g('errSearch').toLowerCase(), sf = g('errSubjFilter'), tp = g('errTopicFilter'), mf = g('errMotFilter'), tf = g('errTypeFilter'), stf = g('errStatusFilter');
   const ids = tf ? new Set(getPracticeQuestions().map(x => x.id)) : null;
-  return e => (!sf || e.subj === sf) && (!tp || errTopicKey(e) === tp)
+  return e => errMatchesSubj(e, sf) && (!tp || errTopicKey(e) === tp)
     && (!mf || suggestErrorCause(e) === mf || e.mot === mf)
     && (!tf || (tf === 'conceito' ? !errorHasClickableQ(e, ids) : errorHasClickableQ(e, ids)))
     && matchesErrStatusFilter(e, stf)
@@ -10346,7 +10359,7 @@ function renderErrTopicOptions(allE) {
   const sel = document.getElementById('errTopicFilter'); if (!sel) return;
   const sf = document.getElementById('errSubjFilter')?.value || '', cur = sel.value;
   const c = {};
-  allE.forEach(e => { if ((sf && e.subj !== sf) || getErrorStage(e) !== 'pend') return; const t = errTopicKey(e); c[t] = (c[t] || 0) + 1; });
+  allE.forEach(e => { if (!errMatchesSubj(e, sf) || getErrorStage(e) !== 'pend') return; const t = errTopicKey(e); c[t] = (c[t] || 0) + 1; });
   const arr = Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (cur && !c[cur]) arr.push([cur, 0]);
   sel.innerHTML = '<option value="">Todos assuntos</option>' + arr.map(([t, n]) => `<option value="${escHtml(t)}"${t === cur ? ' selected' : ''}>${escHtml(shortErrTopic(t, 46))} (${n} pend.)</option>`).join('');
@@ -10559,7 +10572,7 @@ function renderErrors(){
   const allE=getAllErrors(), q=(document.getElementById('errSearch')?.value||'').toLowerCase(), sf=document.getElementById('errSubjFilter')?.value||'', mf=document.getElementById('errMotFilter')?.value||'', stf=document.getElementById('errStatusFilter')?.value||'';
   const so=document.getElementById('errSortOrder')?.value||'new';
   let cPend=0, cTrat=0, cCons=0, cRev=0;
-  const stageBase = sf ? allE.filter(e => e.subj === sf) : allE;
+  const stageBase = sf ? allE.filter(e => errMatchesSubj(e, sf)) : allE;
   stageBase.forEach(e=>{ const s=getErrorStage(e); if(s==='pend')cPend++; else if(s==='trat')cTrat++; else if(s==='cons')cCons++; else cRev++; });
   const stageStrip = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;">
     ${[
@@ -10610,7 +10623,7 @@ function renderErrors(){
   // Principais erros (assuntos com mais erros abertos) + barra de ação do filtro atual
   const tpSel = document.getElementById('errTopicFilter')?.value || '';
   const tcount = {};
-  allE.forEach(e => { if (getErrorStage(e) !== 'pend' || (sf && e.subj !== sf)) return; const k = e.subj + '\u0001' + errTopicKey(e); tcount[k] = (tcount[k] || 0) + 1; });
+  allE.forEach(e => { if (getErrorStage(e) !== 'pend' || !errMatchesSubj(e, sf)) return; const k = e.subj + '\u0001' + errTopicKey(e); tcount[k] = (tcount[k] || 0) + 1; });
   window._errTopT = Object.entries(tcount).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, c]) => [...k.split('\u0001'), c]);
   const topChips = window._errTopT.length ? `<div style="padding:10px 13px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-direction:column;gap:7px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -10634,7 +10647,8 @@ function renderErrors(){
       ${stf !== 'rev' ? `<button class="btn btn-outline btn-sm" style="color:var(--success);border-color:var(--success);" onclick="markFilteredErrorsSuperado()" title="Marca todos os erros filtrados acima como Superado">✓ Superar todos (${_barOpen.length})</button>` : ''}
     </div>
   </div>` : '';
-  document.getElementById('errorsList').innerHTML = stageStrip + topChips + actBar + muralHtml + list.slice(0,25).map(e=>{
+  const visibleList = (typeof _errShowAll !== 'undefined' && _errShowAll) ? list : list.slice(0, 25);
+  document.getElementById('errorsList').innerHTML = stageStrip + topChips + actBar + muralHtml + visibleList.map(e=>{
     const cInfo = getErrorCauseInfo(e);
     const cause = cInfo.cause;
     const st = getErrorStage(e);
@@ -10676,8 +10690,9 @@ function renderErrors(){
         <button class="btn btn-outline btn-sm" onclick="openAiForError('${e.id}')" title="Gerar prompt de questões inéditas sobre este conceito/assunto"><i data-lucide="sparkles" style="width:13px;height:13px;"></i>Gerar questões</button>
         <button class="btn btn-sm" style="${st==='rev'?'background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);font-weight:700;':'background:var(--success-bg);color:var(--success);border:1px solid var(--success);font-weight:700;'}" onclick="toggleErr('${e.id}')">${st==='rev'?'Reabrir tratamento':'Marcar como superado'}</button>
       </div>
-    </div>`;}).join('');
+    </div>`;}).join('') + (list.length > 25 && !(typeof _errShowAll !== 'undefined' && _errShowAll) ? `<div style="text-align:center;padding:8px 0;"><button type="button" class="btn btn-outline btn-sm" onclick="_errShowAll=true;renderErrors();">Mostrar todos os ${list.length} erros</button></div>` : '');
 }
+let _errShowAll = false;
 function markFilteredErrorsSuperado() {
   const stf = document.getElementById('errStatusFilter')?.value || '';
   const items = getAllErrors().filter(errFilterPredicate()).filter(e => stf ? getErrorStage(e) !== 'rev' : getErrorStage(e) === 'pend');
