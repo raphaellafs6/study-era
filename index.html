@@ -7525,6 +7525,130 @@ function getNotaHistory() {
   return h;
 }
 function fmtNota(v) { return v == null ? '—' : String(v).replace('.', ','); }
+
+/* ==================== NOTA PREVISTA PELAS REGRAS DO EDITAL (todos os concursos, menos a SETEC, que tem a conta própria acima) ====================
+   calcNotaEdital é só matemática: recebe o cargo do edital e o acerto esperado em cada linha; não lê dados do app.
+   rows[i] = { p: acerto esperado 0–1, n: questões reais e de simulado, cov: parte dos assuntos já praticada 0–1 }, na ordem de c.dist.
+   'questao' = soma de questões × valor · 'media' = média das provas, cada uma com seu peso. Falta alguma regra? Diz o que falta e não inventa. */
+function calcNotaEdital(c, rows) {
+  const D = c.dist || [], falta = [], nm = l => l.map(r => r.nome).join(', '), semQ = D.filter(r => !(r.q > 0)), semP = D.filter(r => !(r.peso > 0));
+  if (!D.length) falta.push('quantas questões cada matéria tem');
+  if (semQ.length) falta.push('número de questões de ' + nm(semQ));
+  if (semP.length) falta.push('peso ou valor de ' + nm(semP));
+  if (D.length && !c.pesoModo) falta.push('se o peso é o valor de cada questão ou o peso na média');
+  const g = {}, gk = r => edKey(r.prova || r.nome); D.forEach((r, i) => { const k = gk(r); (g[k] = g[k] || []).push(i); });
+  if (c.pesoModo === 'media') Object.values(g).forEach(l => { if (new Set(l.map(i => D[i].peso)).size > 1) falta.push(`um peso só para a prova "${D[l[0]].prova}" (as matérias dela estão com pesos diferentes)`); });
+  const acertos = D.length && !semQ.length ? D.reduce((s, r, i) => s + r.q * rows[i].p, 0) : null, totalQ = acertos == null ? null : D.reduce((s, r) => s + r.q, 0);
+  if (falta.length) return { falta, acertos, totalQ };
+  // k[i] = quanto a linha i vale na nota inteira (soma 1)
+  const media = c.pesoModo === 'media', soma = D.reduce((s, r) => s + r.q * r.peso, 0), max = media ? c.totalPts || 100 : soma, W = Object.values(g).reduce((s, l) => s + D[l[0]].peso, 0);
+  const k = D.map(r => media ? r.peso / W * r.q / g[gk(r)].reduce((s, i) => s + D[i].q, 0) : r.q * r.peso / soma);
+  const pct = k.reduce((s, x, i) => s + x * rows[i].p, 0);
+  // Margem de 8 em 10 vezes: incerteza do acerto medido + a sorte normal de uma prova com poucas questões
+  const m = 1.28 * Math.sqrt(k.reduce((s, x, i) => { const p = Math.min(0.95, Math.max(0.05, rows[i].p)); return s + x * x * p * (1 - p) * (1 / (rows[i].n + NOTA_SHRINK_K) + 1 / D[i].q); }, 0));
+  const w = f => k.reduce((s, x, i) => s + (f(rows[i]) ? x : 0), 0), cov = k.reduce((s, x, i) => s + x * rows[i].cov, 0);
+  const conf = w(r => r.n >= NOTA_SOLID_N) >= 0.9 && cov >= 0.8 ? 'alta' : w(r => r.n >= 10) >= 0.7 && cov >= 0.5 ? 'media' : 'baixa';
+  const mins = [], st = (v, need, mg) => v < need ? 'abaixo' : v - mg < need ? 'risco' : 'ok';
+  const add = (nome, mn, p, q, pts, mg) => { if (!mn || !(mn.valor > 0)) return; const [v, tot] = mn.tipo === 'acertos' ? [p * q, q] : mn.tipo === 'pontos' ? [p * pts, pts] : [p * 100, 100]; mins.push({ nome, min: mn, v, st: st(v, mn.valor, mg * tot) }); };
+  add('Nota geral', c.min, c.min && c.min.tipo === 'acertos' ? acertos / totalQ : pct, totalQ, max, m);
+  D.forEach((r, i) => { // na média, o mínimo em pontos é da nota da prova inteira
+    const l = media && r.min && r.min.tipo !== 'acertos' ? g[gk(r)] : [i]; if (l[0] !== i && edKey(edMinTxt(r.min)) === edKey(edMinTxt(D[l[0]].min))) return;
+    const q = l.reduce((s, j) => s + D[j].q, 0), p = l.reduce((s, j) => s + D[j].q * rows[j].p, 0) / q, n = l.reduce((s, j) => s + rows[j].n, 0), pp = Math.min(0.95, Math.max(0.05, p));
+    add(l.length > 1 ? r.prova : r.nome, r.min, p, q, media ? max : r.q * r.peso, 1.28 * Math.sqrt(pp * (1 - pp) * (1 / (n + NOTA_SHRINK_K) + 1 / q)));
+  });
+  return { falta, acertos, totalQ, max, nota: pct * max, pct, lo: Math.max(0, pct - m) * max, hi: Math.min(1, pct + m) * max, conf, cov, k, mins };
+}
+/* Acerto esperado em cada linha do edital, com o que já foi feito em qualquer concurso sobre assuntos iguais.
+   Real e simulado mandam; o treino serve de apoio; questões da IA não entram. Cada registro conta 1 vez por linha.
+   Assunto em que você ainda não fez questão entra como chute. */
+function notaRowsEdital(exam, c) {
+  const d = getEdital(exam), X = topicLinks(), E = topicEvidence(), chute = c.alts >= 2 ? 1 / c.alts : 0.2, zero = () => ({ n: 0, a: 0 }), R = {}, IA = {};
+  const put = (o, k, n, a) => { const x = o[k] || (o[k] = zero()); x.n += Number(n) || 0; x.a += Number(a) || 0; }, isSim = e => /^simulado/.test(e.src || '');
+  (state.qLog || []).forEach(e => { if (!e.tid || !(e.n > 0)) return; const k = examOf(e) + '|' + e.tid; if (e.src === 'ia_revisao') put(IA, k, e.n, e.a); else if (e.real) put(R, k + (isSim(e) ? '|s' : '|r'), e.n, e.a); });
+  getTopicsWithNewStats(true).forEach(t => { if (t.qFia) put(IA, DEFAULT_EXAM + '|' + t.id, t.qFia, t.qAia); });
+  const EI = E.concat(Object.keys(IA).filter(k => !E.some(r => r.ex + '|' + r.tid === k)).map(k => ({ ex: k.split('|')[0], tid: k.slice(k.indexOf('|') + 1), min: 0, n: 0, a: 0 })));
+  const mats = r => (r.materias.length ? r.materias : [r.nome]).map(n => d.materias.find(m => edKey(m.nome) === edKey(n))).filter(Boolean), famS = r => [...new Set(mats(r).map(m => ED_FAM_SUBJ[edFam(m.nome)]))];
+  // Questões que têm só a matéria, sem o assunto (a extensão marca o assunto de quase toda errada, mas não de muitas certas: contar só as
+  // marcadas derrubaria a nota). Deste concurso, vão para a linha da matéria. De outros, só Português, Matemática e Informática, que são
+  // a mesma matéria. Se servir para mais de uma linha, fica de fora
+  const comum = r => { const M = mats(r).map(m => edKey(m.nome)); return M.length !== 1 ? '' : /portugues/.test(M[0]) ? 'Português' : /^(nocoes de )?matematica/.test(M[0]) ? 'Matemática' : /^(nocoes (basicas )?de )?informatica/.test(M[0]) ? 'Informática' : ''; };
+  let fora = 0; const dono = new Map();
+  (state.qLog || []).forEach(e => { if (e.tid || !e.real || !(e.n > 0)) return; const own = examOf(e) === exam, l = c.dist.filter(r => e.mat && own ? edKey(r.nome) === edKey(e.mat) : own ? famS(r).length === 1 && famS(r)[0] === e.subj : comum(r) === e.subj); if (l.length === 1) dono.set(e, l[0]); else if (own) fora += e.n; });
+  // Já contadas como reais ou de simulado: saem do treino, para a mesma questão não valer duas vezes
+  const qm = {}, simQ = new Set((state.customSims || []).flatMap(s => (s.items || []).map(i => i.qid))), ja = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
+  Object.entries(state.solvedQIds || {}).forEach(([id, v]) => { const q = qm[id]; if (q && q.tid && !isAiQuestion(q) && solvedExam(id, q) === DEFAULT_EXAM && (q.real || simQ.has(id))) put(ja, DEFAULT_EXAM + '|' + q.tid, 1, v === 'ok' ? 1 : 0); });
+  const rows = c.dist.map(r => {
+    const T = mats(r).flatMap(m => m.topics), real = zero(), sim = zero(), tot = zero(), ia = zero(), used = new Set(), her = new Set(); let done = 0;
+    T.forEach(t => { let ok = false; EI.forEach(x => {
+      if (evidenceFit(x, t.id, X) !== 2) return; if (x.n) ok = true; if (used.has(x)) return; used.add(x);
+      const k = x.ex + '|' + x.tid, a = (o, v) => { if (v) { o.n += v.n; o.a += v.a; } }; a(real, R[k + '|r']); a(sim, R[k + '|s']); a(tot, x); a(ia, IA[k]); const j = ja[k]; if (j) { tot.n -= j.n; tot.a -= j.a; } if (x.n && x.ex !== exam) her.add(x.ex);
+    }); if (ok) done++; });
+    const W = zero(), treino = { n: Math.max(0, tot.n - real.n - sim.n), a: Math.max(0, tot.a - real.a - sim.a) }; let semA = 0;
+    dono.forEach((l, e) => { // simulado deste concurso só com o total: a prova já cobriu a matéria toda (W). O resto soma no acerto da matéria
+      if (l !== r) return; const o = isSim(e) ? sim : real; o.n += e.n; o.a += e.a; semA += e.n; if (examOf(e) !== exam) her.add(examOf(e)); else if (isSim(e)) { W.n += e.n; W.a += e.a; }
+    });
+    const cov = T.length ? done / T.length : 0, rn = real.n + sim.n - W.n, ra = real.a + sim.a - W.a, bn = treino.n + rn, prior = bn >= 20 ? Math.min(1, (treino.a + ra) / bn) : chute;
+    const acc = rn ? (ra + NOTA_SHRINK_K * prior) / (rn + NOTA_SHRINK_K) : prior, pT = cov * acc + (1 - cov) * chute;
+    const p = W.n ? ((rn + NOTA_SHRINK_K) * pT + W.a) / (rn + NOTA_SHRINK_K + W.n) : pT;
+    return { r, p, n: rn + W.n, cov: W.n ? Math.max(cov, Math.min(1, W.n / (2 * (r.q || 10)))) : cov, // só com dois simulados a matéria conta como toda praticada
+      real, sim, treino, ia, semA, done, nT: T.length, conferir: T.filter(t => X[t.id] && !X[t.id].link.s && !X[t.id].twins.length).length, her: [...her], tem: treino.n + rn + W.n > 0 };
+  });
+  return { rows, chute, fora };
+}
+/* O edital fala em perder pontos por erro? ("não haverá desconto" e "questão anulada" não contam) */
+function edTemDesconto(txt) {
+  const s = edKey(txt).replace(/\bnao [^.;]{0,40}(descont|penaliz|subtra)\w*[^.;]{0,40}/g, ' ');
+  return /\b(descont|penaliz|subtra)\w*[^.;]{0,60}\b(errad|erro)/.test(s) || /\b(errad[ao]s?|erros?)\b[^.;]{0,50}\b(descont|penaliz|subtra|negativ|anula |anulara |anulam )/.test(s);
+}
+/* Uma previsão para cada cargo marcado como "vou prestar". null = sem edital */
+function computeNotaEdital(exam) {
+  const d = exam === DEFAULT_EXAM ? null : getEdital(exam); if (!d) return null;
+  const cs = d.cargos.filter(c => c.meu);
+  return { d, cargos: (cs.length || d.cargos.length !== 1 ? cs : d.cargos).map(c => { const e = notaRowsEdital(exam, c); return Object.assign({ c, tem: e.rows.some(r => r.tem), desconto: edTemDesconto([c.calculo, d.obs].join('. ')) }, e, calcNotaEdital(c, e.rows)); }) };
+}
+const NOTA_CONF = { alta: ['success', 'Confiança alta'], media: ['primary', 'Confiança média'], baixa: ['warn', 'Confiança baixa'] };
+function fmtNotaEd(v, x) { const dec = x.max <= 20 || x.conf !== 'baixa' ? 1 : 0; return v.toFixed(dec).replace('.', ','); }
+function notaEdStatus(x) {
+  if (!x.mins.length) return ['neutral', 'O edital salvo não tem nota mínima.'];
+  const b = x.mins.filter(m => m.st === 'abaixo'), r = x.mins.filter(m => m.st === 'risco'), nm = l => l.map(m => `${m.nome} (mínimo: ${edMinTxt(m.min)})`).join(', ');
+  return b.length ? ['danger', 'Hoje ficaria abaixo do mínimo em: ' + nm(b)] : r.length ? ['warn', 'Passa do mínimo com pouca folga em: ' + nm(r)] : ['success', 'Acima de todos os mínimos do edital'];
+}
+function notaEdNum(x, size) { return `<div class="font-display tabular" style="font-size:${size}px;font-weight:800;line-height:1.15;">${x.conf === 'baixa' ? '≈ ' : ''}${fmtNotaEd(x.nota, x)}<span style="font-size:14px;color:var(--text-muted);font-weight:600;"> / ${edFmt(+x.max.toFixed(2))}</span></div>`; }
+function notaEditalCard(exam) {
+  const v = computeNotaEdital(exam), id = escHtml(exam), nome = escHtml(examName(exam)), wrap = h => `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div class="card-title">Nota prevista · ${nome}</div></div>${h}</div>`;
+  const btn = (l, f) => `<button class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="${f}('${id}')">${l}</button>`, p13 = 'font-size:13px;line-height:1.55;';
+  if (!v) return wrap(`<div style="${p13}">Para calcular a nota, preciso das regras do edital: questões, pesos e mínimos.</div>${btn('Importar o edital', 'openEdital')}`);
+  if (!v.cargos.length) return wrap(`<div style="${p13}">Marque no edital o cargo que você vai prestar. A nota é calculada para ele.</div>${btn('Escolher o cargo', 'editEdital')}`);
+  const pc = o => o.n ? `${o.a}/${o.n}` : '—';
+  return wrap(v.cargos.map(x => {
+    const tb = `<div style="overflow-x:auto;margin-top:12px;"><table class="data-table"><thead><tr><th>Matéria</th><th>Questões na prova</th><th>${x.c.pesoModo === 'media' ? 'Peso da prova' : 'Valor'}</th><th>Acerto esperado</th><th>Reais</th><th>Simulados</th><th>Treino</th><th>IA (fora da conta)</th><th>Assuntos praticados</th></tr></thead><tbody>${x.rows.map(r => `<tr><td><strong>${escHtml(r.r.nome)}</strong>${r.her.length ? `<div style="font-size:11.5px;color:var(--text-muted);">aproveita ${escHtml(r.her.map(examName).join(', '))}</div>` : ''}</td><td class="tabular">${edFmt(r.r.q) || '—'}</td><td class="tabular">${edFmt(r.r.peso) || '—'}</td><td class="tabular">${Math.round(r.p * 100)}%${!r.tem ? ' <span class="badge warn">chute</span>' : r.n < NOTA_SOLID_N ? ' <span class="badge warn">estimativa</span>' : ''}</td><td class="tabular">${pc(r.real)}</td><td class="tabular">${pc(r.sim)}</td><td class="tabular">${pc(r.treino)}</td><td class="tabular">${pc(r.ia)}</td><td class="tabular">${r.done} de ${r.nT}</td></tr>`).join('')}</tbody></table></div>`;
+    const como = `<details style="margin-top:10px;font-size:13px;line-height:1.6;"><summary style="cursor:pointer;font-weight:700;">Como cheguei nesse número</summary>
+      <ul style="margin:6px 0 0;padding-left:18px;"><li>${x.c.pesoModo === 'media' ? 'Média das provas, cada uma com o peso do edital.' : 'Soma de questões × valor de cada questão, como está no edital.'}</li><li>Questões reais e simulados mandam no acerto. O treino só serve de apoio quando há poucas. Questões da IA não entram.</li><li>Questões de outros concursos contam quando o assunto é igual. Cada uma vale 1 vez.</li>${(s => s ? `<li>${s} questões reais ou de simulado têm só a matéria, sem o assunto. Elas contam no acerto da matéria.</li>` : '')(x.rows.reduce((s, r) => s + r.semA, 0))}<li>Assunto em que você ainda não fez questão entra como chute (${Math.round(x.chute * 100)}%${x.c.alts >= 2 ? '' : ', supondo 5 alternativas, porque o edital salvo não diz quantas são'}).</li>${x.fora ? `<li>${x.fora} questão(ões) ficaram de fora porque não dá para saber de qual matéria do edital são.</li>` : ''}</ul></details>`;
+    const avisos = [x.desconto ? 'O edital parece descontar pontos por erro. Esta conta ainda não faz esse desconto: a nota real pode ser menor.' : '', x.c.outras ? 'Só a prova objetiva. Fica de fora: ' + x.c.outras : '', x.c.calculo ? 'Regra do edital: ' + x.c.calculo : ''].filter(Boolean).map(t => `<div style="${p13}margin-top:6px;">${escHtml(t)}</div>`).join('');
+    const nConf = x.rows.reduce((s, r) => s + r.conferir, 0), conf = nConf ? `<div style="${p13}margin-top:8px;">${nConf} assunto(s) deste edital ainda não foram comparados com o que você já estudou e podem estar baixando a nota. <button class="btn btn-soft btn-sm" onclick="goView('materias')">Conferir assuntos</button></div>` : '';
+    const head = `<div style="font-size:14px;font-weight:700;">${escHtml(x.c.nome)}</div>`;
+    let top;
+    if (x.falta.length) top = `<div style="${p13}margin-top:4px;">Ainda não dá para calcular. Falta no edital salvo: <strong>${escHtml(x.falta.join('; '))}</strong>.${x.tem && x.acertos != null ? ` Por enquanto, o esperado são cerca de <strong>${Math.round(x.acertos)} acertos em ${edFmt(x.totalQ)}</strong>.` : ''}</div>${btn('Completar o edital', 'editEdital')}`;
+    else if (!x.tem) top = `<div style="${p13}margin-top:4px;">Ainda sem questões dos assuntos deste edital. Resolva algumas e a nota aparece aqui.</div>`;
+    else { const [cc, ct] = NOTA_CONF[x.conf], [sc, s] = notaEdStatus(x);
+      top = `<div style="display:flex;gap:8px 20px;align-items:center;flex-wrap:wrap;margin-top:4px;">${notaEdNum(x, 34)}<div style="${p13}flex:1;min-width:200px;"><span class="badge ${cc}">${ct}</span><div style="margin-top:4px;">Provável entre <strong>${fmtNotaEd(x.lo, x)}</strong> e <strong>${fmtNotaEd(x.hi, x)}</strong> · cerca de ${Math.round(x.acertos)} acertos em ${edFmt(x.totalQ)}</div></div></div>
+        <div style="${p13}margin-top:8px;padding:9px 12px;border-radius:10px;background:var(--surface-2);border-left:4px solid var(--${sc === 'neutral' ? 'border' : sc});">${escHtml(s)}</div>${x.conf === 'baixa' ? `<div style="${p13}margin-top:6px;">Ainda há poucas questões reais ou muitos assuntos sem praticar. Use como direção, não como nota certa.</div>` : ''}`; }
+    return `<div style="padding:12px 0;border-top:1px solid var(--border);">${head}${top}${avisos}${conf}${tb}${como}</div>`;
+  }).join(''));
+}
+/* Resumo para a tela inicial e para a tabela de Todos */
+function notaEditalMini(exam) {
+  const v = computeNotaEdital(exam); if (!v) return `<div>Importe o edital de <strong>${escHtml(examName(exam))}</strong> para ver a nota prevista.</div>`;
+  const x = v.cargos.find(c => !c.falta.length && c.tem);
+  if (!v.cargos.length) return '<div>Marque no edital o cargo que você vai prestar para ver a nota prevista.</div>';
+  if (!x) return `<div>${v.cargos[0].falta.length ? 'Faltam regras no edital salvo para calcular a nota. Toque para ver quais.' : 'Resolva questões dos assuntos do edital para a nota aparecer.'}</div>`;
+  return `<div>${v.cargos.filter(c => !c.falta.length && c.tem).map(c => `<div style="color:var(--text);margin-bottom:6px;"><div style="font-size:13px;font-weight:700;">${escHtml(c.c.nome)}</div>${notaEdNum(c, 28)}<div style="font-size:12.5px;">provável entre ${fmtNotaEd(c.lo, c)} e ${fmtNotaEd(c.hi, c)} · ${NOTA_CONF[c.conf][1].toLowerCase()}</div></div>`).join('')}</div>`;
+}
+function notaCell(exam) {
+  if (exam === DEFAULT_EXAM) { const n = computeNotas(getTodayISO()); return n ? NOTA_CARGOS.filter(([k]) => n[k]).map(([k, , s]) => `${s} ${fmtNota(n[k].nota)}`).join(' · ') : '—'; }
+  const v = computeNotaEdital(exam); if (!v) return 'sem edital';
+  return v.cargos.filter(x => !x.falta.length && x.tem).map(x => `${x.conf === 'baixa' ? '≈ ' : ''}${fmtNotaEd(x.nota, x)} de ${edFmt(+x.max.toFixed(2))}`).join(' · ') || '—';
+}
 function renderNotaCfg() {
   const box = document.getElementById('notaCfgCard'); if (!box) return;
   const c = getNotaCfg();
@@ -7532,7 +7656,7 @@ function renderNotaCfg() {
   const notaLog = getNotaQLog(), realN = notaLog.reduce((x, e) => x + e.n, 0), sharedN = notaLog.reduce((x, e) => x + (e.shared ? e.n : 0), 0);
   const total = NOTA_GROUPS.reduce((x, g) => x + (Number(c.w[g]) || 0), 0);
   const sinceTxt = new Date(c.sinceTs || NOTA_START_TS).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista (questões reais + simulados)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais desde ${sinceTxt}</span></div>
+  box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista da SETEC (questões reais + simulados)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais desde ${sinceTxt}</span></div>
     ${sharedN ? `<p style="font-size:12.5px;margin-bottom:8px;">Inclui <strong>${sharedN}</strong> questão(ões) de outros concursos sobre assuntos iguais aos da SETEC.</p>` : ''}
     <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Prova de ${total} questões valendo 100 pontos (${(100 / (total || 1)).toFixed(1).replace('.', ',')} pts cada). Uma nota para cada cargo. Nota = seu % de acerto em <strong>questões reais e simulados</strong> de cada grupo (últimos ${c.windowDays} dias), pesado pelo nº de questões do grupo. Português, Matemática e os específicos de <em>ambos</em> contam nas duas; específicos <em>só ADM</em> ou <em>só Suporte</em> contam só na nota daquele cargo. <strong>Informática conta dentro de Específicos.</strong> Grupo ainda sem questões reais entra como <strong>25% (chute)</strong>. Grupo com <strong>menos de ${NOTA_SOLID_N} questões reais</strong> aparece como <em>estimativa</em>: o acerto nas reais é combinado com o seu acerto geral naquela matéria, para 1 ou 2 questões não derrubarem (ou inflarem) a nota.</p>
     <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Grupo</th><th>Questões na prova</th>${NOTA_CARGOS.map(([k, , s]) => `<th>Acerto ${s}</th>`).join('')}</tr></thead>
@@ -7561,7 +7685,7 @@ function buildNotaChart(canvasId, chartKey, lastN) {
   if (!nh.length) {
     el.style.display = 'none';
     if (!empty) { empty = document.createElement('div'); empty.className = 'nota-empty'; empty.style.cssText = 'height:100%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12.5px;color:var(--text-muted);padding:10px;'; box.appendChild(empty); }
-    empty.innerHTML = noNota ? `<div>A nota prevista de <strong>${escHtml(examName(curExam()))}</strong> ainda não é calculada.<br>Ela chega em uma próxima etapa, com as regras do edital dele.</div>` : '<div>Ainda sem questões reais desde 09/12.<br>Resolva questões no banco ou registre uma sessão e responda <strong>“Sim, são reais”</strong> para a nota começar.</div>';
+    empty.innerHTML = noNota ? notaEditalMini(curExam()) : '<div>Ainda sem questões reais desde 09/12.<br>Resolva questões no banco ou registre uma sessão e responda <strong>“Sim, são reais”</strong> para a nota começar.</div>';
     return;
   }
   el.style.display = ''; if (empty) empty.remove();
@@ -8990,8 +9114,8 @@ function anaExamsTable() {
     return { e, tot: Object.values(dm).reduce((a, b) => a + b, 0), wk: Object.entries(dm).reduce((a, [d, v]) => a + (d >= from ? v : 0), 0), q, er, sims };
   });
   return `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div><div class="card-title">Concurso por concurso</div><div style="font-size:11px;color:var(--text-muted);">Clique em um concurso para ver só o desempenho dele</div></div></div>
-    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Concurso</th><th>Prova</th><th>Horas</th><th>Esta semana</th><th>Questões</th><th>Acerto</th><th>Erros pendentes</th><th>Simulados</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td><button class="btn btn-soft btn-sm" onclick="selectExam('${escHtml(r.e.id)}')">${escHtml(r.e.name)}</button></td><td class="tabular">${getExamDate(r.e.id) ? fmtDateBR(getExamDate(r.e.id)) : 'sem data'}</td><td class="tabular">${fmtHM(Math.round(r.tot))}</td><td class="tabular">${fmtHM(Math.round(r.wk))}</td><td class="tabular">${fmtInt(r.q.f)}</td><td class="tabular">${r.q.f ? Math.round(r.q.a / r.q.f * 100) + '%' : '—'}</td><td class="tabular">${r.er}</td><td class="tabular">${r.sims}</td></tr>`).join('')}
+    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Concurso</th><th>Prova</th><th>Horas</th><th>Esta semana</th><th>Questões</th><th>Acerto</th><th>Nota prevista</th><th>Erros pendentes</th><th>Simulados</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td><button class="btn btn-soft btn-sm" onclick="selectExam('${escHtml(r.e.id)}')">${escHtml(r.e.name)}</button></td><td class="tabular">${getExamDate(r.e.id) ? fmtDateBR(getExamDate(r.e.id)) : 'sem data'}</td><td class="tabular">${fmtHM(Math.round(r.tot))}</td><td class="tabular">${fmtHM(Math.round(r.wk))}</td><td class="tabular">${fmtInt(r.q.f)}</td><td class="tabular">${r.q.f ? Math.round(r.q.a / r.q.f * 100) + '%' : '—'}</td><td class="tabular">${notaCell(r.e.id)}</td><td class="tabular">${r.er}</td><td class="tabular">${r.sims}</td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
 /* Desempenho pelas matérias do edital, separando o que veio de outros concursos */
@@ -9057,7 +9181,7 @@ function renderAnalytics() {
         <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Sequência</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${getStudyStreak(vx)} dias</div></div>
       </div>
       ${viewAll() ? anaExamsTable() : ''}
-      ${!isS && !viewAll() ? `<div class="card" style="margin-bottom:14px;font-size:12.5px;color:var(--text-muted);">A <strong>nota prevista</strong> de ${escHtml(examName(vx))} chega em uma próxima etapa, com as regras do edital dele.</div>` : ''}
+      ${!isS && !viewAll() ? notaEditalCard(vx) : ''}
       <div class="grid-2" style="margin-bottom:14px;${isS ? '' : 'display:none;'}">
         <div class="card">
           <div class="card-header"><div><div class="card-title">Nota prevista · questões reais + simulados</div><div style="font-size:11px;color:var(--text-muted);">Prova de 100 pts · meta 90 · tracinho vermelho = corte 50</div></div></div>
@@ -10904,22 +11028,29 @@ function buildSimCharts(){
   const x2=document.getElementById('chartSimSubj'), ks=SUBJ3.map(([k])=>k);
   if(x2){ const sq=getCombinedSubjQ(viewEx()), g={}; Object.entries(sq).forEach(([k,[a,f]])=>{const s=k==='Informática'?'Específicos':k; const x=g[s]||(g[s]=[0,0]); x[0]+=a; x[1]+=f;}); const pv=ks.map(k=>{const[a,f]=g[k]||[0,0];return f?Math.round(a/f*100):0;}); charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:pv,backgroundColor:SUBJ3.map(([,c])=>c),borderRadius:8,barPercentage:0.55,labelFmt:x=>x+'%'},{type:'line',data:ks.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?'Meta 90%':ctx.raw+'% de acerto'}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
 }
+/* Linhas de "acertos por matéria": as do edital do cargo escolhido; sem edital, as três de sempre */
+function extSimGroups(exam) {
+  const base = [['Português', 10], ['Matemática', 10], ['Específicos', 20]].map(([g, n]) => ({ subj: g, lbl: g + (g === 'Específicos' ? ' (com Informática)' : ''), n: exam === DEFAULT_EXAM ? n : '' }));
+  const d = exam !== DEFAULT_EXAM && getEdital(exam), c = d && (d.cargos.find(x => x.meu && x.dist.length) || (d.cargos.length === 1 && d.cargos[0]));
+  return c && c.dist.length ? c.dist.map(r => ({ subj: ED_FAM_SUBJ[edFam(r.materias.length === 1 ? r.materias[0] : r.nome)], mat: r.nome, lbl: r.nome, n: r.q || '' })) : base;
+}
+function extSimRows(exam) { return extSimGroups(exam).map((g, i) => `<tr><td>${escHtml(g.lbl)}</td><td><input class="input tabular" type="number" min="0" id="nsN_${i}" aria-label="Questões de ${escHtml(g.lbl)}" value="${g.n}" style="width:70px;padding:4px 8px;" /></td><td><input class="input tabular" type="number" min="0" id="nsA_${i}" aria-label="Acertos de ${escHtml(g.lbl)}" placeholder="—" style="width:70px;padding:4px 8px;" /></td></tr>`).join(''); }
 function openAddSimModal(){ const S = scopeHasSetec(viewEx()), pick = viewAll() && openExams().length > 1; openModal(`<h3 style="font-size:17px;margin-bottom:12px;">Cadastrar simulado externo${pick ? '' : ' · ' + escHtml(examName(curExam()))}</h3>
-  ${pick ? `<label for="nsExam" style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">De qual concurso?</label><select class="select-box" id="nsExam" style="width:100%;margin-bottom:8px;" onchange="const s=this.value===DEFAULT_EXAM,b=document.getElementById('nsBanca');document.getElementById('nsCargo').style.display=s?'':'none';if(s&&!b.value)b.value='INDEPAC';else if(!s&&b.value==='INDEPAC')b.value='';">${openExams().map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('')}</select>` : ''}
+  ${pick ? `<label for="nsExam" style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">De qual concurso?</label><select class="select-box" id="nsExam" style="width:100%;margin-bottom:8px;" onchange="document.getElementById('nsRows').innerHTML=extSimRows(this.value);const s=this.value===DEFAULT_EXAM,b=document.getElementById('nsBanca');document.getElementById('nsCargo').style.display=s?'':'none';if(s&&!b.value)b.value='INDEPAC';else if(!s&&b.value==='INDEPAC')b.value='';">${openExams().map(e => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join('')}</select>` : ''}
   <input class="input" id="nsName" placeholder="Nome (ex.: Simulado INDEPAC #04)" style="margin-bottom:8px;" />
   <div class="grid-2" style="gap:8px;margin-bottom:8px;"><select class="select-box" id="nsType"><option value="Simulado">Simulado</option><option value="Prova real">Prova real</option></select><input class="input" id="nsBanca" placeholder="Banca (ex.: INDEPAC)" value="${S ? 'INDEPAC' : ''}" /></div>
   <div class="grid-2" style="gap:8px;margin-bottom:8px;"><input class="input" type="date" id="nsDate" value="${getTodayISO()}" /><select class="select-box" id="nsCargo" ${S ? '' : 'style="display:none;"'}><option value="ambos">Ambos os cargos</option><option value="adm">Agente Administrativo</option><option value="sup">Agente de Suporte Técnico</option></select></div>
-  <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin:4px 0;">Acertos por matéria ${S ? '(para entrar na nota prevista)' : '(opcional)'}</div>
-  <table class="data-table" style="margin-bottom:8px;"><thead><tr><th>Matéria</th><th>Questões</th><th>Acertos</th></tr></thead><tbody>
-    ${[['Português',10],['Matemática',10],['Específicos',20]].map(([g,n]) => `<tr><td>${g}${g==='Específicos'?' (com Informática)':''}</td><td><input class="input tabular" type="number" min="0" id="nsN_${g}" value="${S ? n : ''}" style="width:70px;padding:4px 8px;" /></td><td><input class="input tabular" type="number" min="0" id="nsA_${g}" placeholder="—" style="width:70px;padding:4px 8px;" /></td></tr>`).join('')}
+  <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin:4px 0;">Acertos por matéria (para entrar na nota prevista)</div>
+  <table class="data-table" style="margin-bottom:8px;"><thead><tr><th>Matéria</th><th>Questões</th><th>Acertos</th></tr></thead><tbody id="nsRows">
+    ${extSimRows(pick ? openExams()[0].id : curExam())}
   </tbody></table>
-  <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:12px;">${S ? 'Preencha os acertos das três matérias para o simulado contar na nota prevista. Sem isso, ele entra só na lista e nos gráficos (use então o total abaixo).' : 'Preencha por matéria ou só o total abaixo.'}</p>
+  <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:12px;">${S ? 'Preencha os acertos das três matérias para o simulado contar na nota prevista. Sem isso, ele entra só na lista e nos gráficos (use então o total abaixo).' : 'Preencha os acertos das matérias para o simulado contar na nota prevista. Só com o total abaixo, ele fica na lista e nos gráficos.'}</p>
   <div class="grid-2" style="gap:8px;margin-bottom:14px;"><input class="input" type="number" id="nsN" value="${S ? 40 : ''}" placeholder="Questões (total)" /><input class="input" type="number" id="nsA" placeholder="Acertos (total)" /></div>
   <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveExternalSim()">Salvar</button></div>`); }
 function saveExternalSim() {
   const v = id => document.getElementById(id)?.value;
-  const groups = ['Português', 'Matemática', 'Específicos'].map(g => ({ subj: g, n: Number(v('nsN_' + g)) || 0, a: v('nsA_' + g) === '' ? null : Number(v('nsA_' + g)) }));
   const pick = v('nsExam'), exam = pick && isExamActive(pick) ? pick : curExam(), isS = exam === DEFAULT_EXAM;
+  const groups = extSimGroups(exam).map((g, i) => ({ subj: g.subj, mat: g.mat, n: Number(v('nsN_' + i)) || 0, a: v('nsA_' + i) === '' ? null : Number(v('nsA_' + i)) }));
   if (!isS) { const used = groups.filter(g => g.a != null && g.n > 0); groups.length = 0; groups.push(...used); } // outros concursos: só as matérias preenchidas
   const full = groups.length > 0 && groups.every(g => g.a != null && g.n > 0);
   if (groups.some(g => g.a != null && g.a > g.n)) { showToast('Acertos não podem passar do número de questões.'); return; }
@@ -10927,10 +11058,10 @@ function saveExternalSim() {
   const ac = full ? groups.reduce((x, g) => x + g.a, 0) : (v('nsA') === '' ? null : Number(v('nsA')));
   if (ac == null) { showToast('Preencha os acertos (por matéria ou o total).'); return; }
   const date = v('nsDate') || getTodayISO(), cargo = (isS && v('nsCargo')) || 'ambos', id = 'cs' + Date.now();
-  state.customSims.unshift({ id, name: v('nsName') || 'Simulado', date, n, ac, banca: v('nsBanca') || 'Externo', type: v('nsType') || 'Simulado', cargo, exam, inNota: full && isS, bySubj: full ? Object.fromEntries(groups.map(g => [g.subj, { n: g.n, ac: g.a }])) : undefined });
-  if (full) { state.qLog = state.qLog || []; groups.forEach(g => state.qLog.push({ id: 'qx_' + id + '_' + g.subj.slice(0, 3), d: date, ts: new Date(date + 'T12:00:00').getTime(), subj: g.subj, tid: '', cargo: g.subj === 'Específicos' ? cargo : 'ambos', n: g.n, a: g.a, real: true, src: 'simulado_externo', exam, simId: id })); }
+  state.customSims.unshift({ id, name: v('nsName') || 'Simulado', date, n, ac, banca: v('nsBanca') || 'Externo', type: v('nsType') || 'Simulado', cargo, exam, inNota: full && isS, bySubj: full ? Object.fromEntries(groups.map(g => [g.mat || g.subj, { n: g.n, ac: g.a }])) : undefined });
+  if (full) { state.qLog = state.qLog || []; groups.forEach((g, i) => state.qLog.push({ id: 'qx_' + id + '_' + g.subj.slice(0, 3) + (g.mat ? i : ''), d: date, ts: new Date(date + 'T12:00:00').getTime(), subj: g.subj, ...(g.mat ? { mat: g.mat } : {}), tid: '', cargo: g.subj === 'Específicos' ? cargo : 'ambos', n: g.n, a: g.a, real: true, src: 'simulado_externo', exam, simId: id })); }
   saveState(); closeModal(); renderSimulados(); buildSimCharts(); if (typeof renderHome === 'function') renderHome();
-  showToast(!isS ? 'Simulado salvo em ' + examName(exam) + '!' : full ? 'Simulado salvo e contando na nota prevista!' : 'Simulado salvo (sem acertos por matéria, fica fora da nota prevista).');
+  showToast(!isS ? 'Simulado salvo em ' + examName(exam) + '!' + (full ? '' : ' Sem acertos por matéria, fica fora da nota prevista.') : full ? 'Simulado salvo e contando na nota prevista!' : 'Simulado salvo (sem acertos por matéria, fica fora da nota prevista).');
 }
 
 /* ==================== MONTAR SIMULADO DO BANCO & MODO PROVA ==================== */
