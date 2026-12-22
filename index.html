@@ -2696,6 +2696,11 @@ function curExam() { const a = state.activeExam; return a && a !== 'ALL' && isEx
 /* Concurso aberto neste aparelho: se foi arquivado ou não existe mais, volta para o padrão */
 function normActiveExam() { if (state.activeExam !== 'ALL') state.activeExam = curExam(); }
 function inExam(x, id) { return examOf(x) === (id || curExam()); }
+/* O que aparece na tela: só o concurso aberto; em "Todos", todos menos os arquivados */
+function viewAll() { return state.activeExam === 'ALL'; }
+function viewEx() { return viewAll() ? 'ALL' : curExam(); }
+function inView(x) { if (!viewAll()) return inExam(x); const id = examOf(x); return !examById(id) || isExamActive(id); }
+function examTag(x) { return viewAll() && openExams().length > 1 ? ` <span class="badge neutral" style="font-size:10px;padding:1px 6px;">${escHtml(examName(examOf(x)))}</span>` : ''; }
 function examName(id) { const e = examById(id || DEFAULT_EXAM); return e ? e.name : String(id || DEFAULT_EXAM); }
 function examKey(v) { return normTxt(String(v || '')).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 /* Id, nome ou nome completo → id do concurso cadastrado ('' se não existe) */
@@ -2925,8 +2930,10 @@ function planDateForDay(dayNum, active) {
   if (d && d.date) return d.date;
   return addDaysISO(getTodayISO(), Math.max(0, Number(dayNum) - (active || planActiveDayNum())));
 }
-function planDayForDate(date, active) {
-  const days = getPlanDays(), today = getTodayISO(), act = active || planActiveDayNum();
+function planDayForDate(date, active, ex) { // null = este concurso ainda não tem cronograma: vale só a data
+  const days = getPlanDays().filter(d => inExam(d, ex)), today = getTodayISO();
+  if (!days.length) return null;
+  const act = active || getTodayPlanItems(ex || curExam()).activeDayNum;
   if (date <= today) return act;
   const fixed = days.find(d => d.date === date); if (fixed) return fixed.dayNum;
   const diff = Math.round((new Date(date + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000);
@@ -2949,9 +2956,9 @@ const TODAY_WHY = { prio: 'você marcou como prioridade', custom: 'você colocou
 function planItemCheckAction(it) {
   return it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}'${it.part != null ? ',' + it.part : ''})` : `toggleTask(${it.customIdx})`;
 }
-function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão)
-  const todayISO = getTodayISO();
-  const days = getPlanDays().filter(d => inExam(d, ex || DEFAULT_EXAM));
+function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou 'ALL' (cronograma do padrão + atividades de todos)
+  const todayISO = getTodayISO(), all = ex === 'ALL', planEx = all ? DEFAULT_EXAM : (ex || DEFAULT_EXAM);
+  const days = getPlanDays().filter(d => inExam(d, planEx));
   const items = [];
   const usedDays = new Set();
 
@@ -3017,18 +3024,20 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão)
   // 3) Atividades manuais sincronizadas com o Plano de Estudos (migram automaticamente para o dia seguinte se não concluídas)
   const activeDayNum = nextPending ? nextPending.dayNum : (days.find(d => !d.done)?.dayNum || days.length);
   (state.todayTasks || []).forEach((t, idx) => {
-    if (!t) return;
+    if (!t || !(all ? inView(t) : inExam(t, planEx))) return;
     // Vale a DATA do calendário. O número do dia só decide nas tarefas antigas, gravadas sem data.
     // (Antes o número mandava: se o cronograma estava num dia menor, a atividade marcada para hoje não aparecia.)
     const tDay = t.date === todayISO ? activeDayNum : (Number(t.dayNum) || activeDayNum);
     // Se já foi concluída em um dia anterior, não polui mais o Plano de hoje
     if (t.done && t.doneAt && t.doneAt !== todayISO) return;
-    if (t.date ? t.date > todayISO : tDay > activeDayNum) return;
-    const isOverdueCustom = Boolean(!t.done && (t.date ? t.date < todayISO : tDay < activeDayNum));
+    if (t.date ? t.date > todayISO : (days.length && tDay > activeDayNum)) return;
+    const isOverdueCustom = Boolean(!t.done && (t.date ? t.date < todayISO : (days.length && tDay < activeDayNum)));
     items.push({
       id: t.id || ('custom_' + idx),
       kind: 'custom',
       customIdx: idx,
+      exam: examOf(t),
+      dayLbl: t.dayNum ? '' : fmtDateBR(t.date).slice(0, 5),
       dayNum: tDay,
       subj: t.subj || 'Geral',
       topic: t.topic || 'Estudo',
@@ -3229,9 +3238,11 @@ function getAllReviews() {
     return x;
   }).sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')));
 }
-function getReviewCounts() {
+/* Revisões do concurso aberto (ou de todos, em "Todos") */
+function getViewReviews() { return getAllReviews().filter(inView); }
+function getReviewCounts(ex) { // ex: um concurso; sem nada, o que está na tela
   const c = { overdue: 0, today: 0, upcoming: 0, done: 0 };
-  getAllReviews().forEach(r => { if (c[r.status] != null) c[r.status]++; });
+  (ex ? getAllReviews().filter(r => inExam(r, ex)) : getViewReviews()).forEach(r => { if (c[r.status] != null) c[r.status]++; });
   return c;
 }
 function updateReviewBadges() {
@@ -4205,7 +4216,7 @@ function saveEdital() {
   edDropDraft(); saveState(); renderExamSelectors(); goView(currentView); openEdital(id);
   showToast('Edital salvo.');
 }
-function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); goView(currentView); }
+function selectExam(id) { state.activeExam=id; saveState(); renderExamSelectors(); updateReviewBadges(); goView(currentView); }
 
 /* ==================== TIMERS (MAIN + QUESTION LAP + AUTO STUDY TIME) ==================== */
 let timer = { mode:'stopwatch', totalSec:25*60, leftSec:25*60, elapsedSec:0, running:false, interval:null, subj:'Português', subjSec:{}, segMark:0, activityTopic:'', activityPlanMin:0, activityId:'', activityTid:'', _saving:false };
@@ -4688,7 +4699,7 @@ function startActivityTimer(subj, topic, mins, activityId) {
   const fg = document.getElementById('focusGoalText');
   if (fg) fg.textContent = cleanTopic ? (planMin ? `${cleanTopic} (ref. ${planMin} min)` : cleanTopic) : cleanSubj;
   timer.running = true;
-  timer.exam = curExam();
+  { const tk = actId && (state.todayTasks || []).find(t => t && t.id === actId); timer.exam = tk && examById(examOf(tk)) ? examOf(tk) : curExam(); } // em "Todos", vale o concurso da atividade
   timer.dayISO = getTodayISO();
   startTimerIntervalOnly();
   persistTimerState();
@@ -5038,7 +5049,7 @@ function getFilteredSolverList() {
     list = list.filter(q => q.tid && stIds.has(q.tid));
   }
   if (solverFilter.onlyReview) {
-    const dueRevs = getAllReviews().filter(r=>r.status==='overdue'||r.status==='today');
+    const dueRevs = getViewReviews().filter(r=>r.status==='overdue'||r.status==='today');
     const revTids = new Set(dueRevs.map(r=>r.tid).filter(Boolean));
     const revTopics = new Set(dueRevs.map(r=>normTxt(r.topic)).filter(Boolean));
     const activeErrQids = getWrongPracticeIds(getAllQuestions());
@@ -7348,7 +7359,7 @@ function getEndOfDayRealQuestionSuggestions(todayItems) {
   };
 
   if (typeof getAllSessions === 'function') {
-    getAllSessions().filter(s => s && s.date === today).forEach(s => {
+    getAllSessions().filter(s => s && s.date === today && inView(s)).forEach(s => {
       addCand(s.subj, s.topic || s.subj, s.tid || '', 3);
     });
   }
@@ -7356,12 +7367,12 @@ function getEndOfDayRealQuestionSuggestions(todayItems) {
     addCand(it.subj, it.topic, it.tid || '', 3);
   });
   if (typeof getTopics === 'function') {
-    getTopics().filter(t => t && t.studied && t.lastStudy === today).forEach(t => {
+    getTopics().filter(t => t && t.studied && t.lastStudy === today && inView(t)).forEach(t => {
       addCand(t.subj, t.name, t.id, 2);
     });
   }
   if (typeof getAllReviews === 'function') {
-    getAllReviews().filter(r => r && (r.status === 'today' || r.status === 'overdue')).forEach(r => {
+    getViewReviews().filter(r => r && (r.status === 'today' || r.status === 'overdue')).forEach(r => {
       addCand(r.subj, r.topic, r.tid || '', r.status === 'overdue' ? 4 : 3);
     });
   }
@@ -7443,12 +7454,14 @@ function renderHome() {
   document.getElementById('hojeErrRev').textContent = allErr.filter(e => getErrorStage(e) === 'rev').length;
   document.getElementById('hojeErrPend').textContent = allErr.filter(e => getErrorStage(e) === 'pend').length;
 
-  const todayPlan = getTodayPlanItems(ex);
+  const todayPlan = getTodayPlanItems(viewEx());
   const todayItems = todayPlan.items;
   const prios = Array.isArray(state.todayPriorityIds) ? state.todayPriorityIds : [];
   const dayBadge = document.getElementById('hojePlanDayBadge');
   if (dayBadge) {
-    dayBadge.textContent = todayPlan.overdueCount > 0
+    dayBadge.textContent = !planDays.length
+      ? (todayPlan.overdueCount > 0 ? `${todayPlan.overdueCount} atrasada(s)` : 'Hoje')
+      : todayPlan.overdueCount > 0
       ? `Dia ${todayPlan.activeDayNum} · ${todayPlan.overdueCount} atrasado(s)`
       : `Dia ${todayPlan.activeDayNum} do plano`;
     dayBadge.className = 'badge ' + (todayPlan.overdueCount > 0 ? 'danger' : 'primary');
@@ -7473,9 +7486,9 @@ function renderHome() {
       const isPrioNext = prios.includes(nextItem.id);
       const safeNextTopic = String(nextItem.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
       const safeNextId = String(nextItem.id || '').replace(/'/g, '');
-      const nextBadges = [`<span class="badge primary">${escHtml(nextItem.subj)}</span>`];
+      const nextBadges = [`<span class="badge primary">${escHtml(nextItem.subj)}</span>${examTag(nextItem)}`];
       if (isPrioNext) nextBadges.push('<span class="badge warn">★ Prioridade</span>');
-      if (nextItem.overdue) nextBadges.push(`<span class="badge danger">Atrasado · Dia ${nextItem.dayNum}</span>`);
+      if (nextItem.overdue) nextBadges.push(`<span class="badge danger">Atrasado · ${nextItem.dayLbl || 'Dia ' + nextItem.dayNum}</span>`);
       else if (nextItem.kind === 'plan') nextBadges.push(`<span class="badge neutral">Dia ${nextItem.dayNum} do plano</span>`);
       else if (nextItem.isReview) nextBadges.push('<span class="badge primary">Revisão</span>');
       nextBadges.push(`<span class="badge neutral tabular">Ref. ${nextItem.min} min</span>`);
@@ -7500,8 +7513,8 @@ function renderHome() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div>
             <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--success);margin-bottom:4px;">Próxima atividade recomendada</div>
-            <div style="font-size:15.5px;font-weight:700;">Todas as atividades de hoje foram concluídas!</div>
-            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">Adicione um novo estudo ou revise o plano dos próximos dias.</div>
+            <div style="font-size:15.5px;font-weight:700;">${todayItems.length ? 'Todas as atividades de hoje foram concluídas!' : 'Nenhuma atividade marcada para hoje'}</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">${planDays.length ? 'Adicione um novo estudo ou revise o plano dos próximos dias.' : `${escHtml(examName(ex))} ainda não tem cronograma. Adicione as atividades nos dias que quiser.`}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button>
@@ -7528,7 +7541,7 @@ function renderHome() {
     const editTitle = item.kind === 'plan' ? 'Mover este bloco para outro dia' : 'Editar ou mover atividade';
     const badges = [];
     if (isPrio && !item.done) badges.push('<span class="badge warn" style="font-size:10px;padding:1px 6px;">★ Prioridade</span>');
-    if (item.overdue && !item.done) badges.push(`<span class="badge danger" style="font-size:10px;padding:1px 6px;">Atrasado · Dia ${item.dayNum}</span>`);
+    if (item.overdue && !item.done) badges.push(`<span class="badge danger" style="font-size:10px;padding:1px 6px;">Atrasado · ${item.dayLbl || 'Dia ' + item.dayNum}</span>`);
     else if (item.kind === 'plan') badges.push(`<span class="badge neutral" style="font-size:10px;padding:1px 6px;">Dia ${item.dayNum}</span>`);
     else if (item.isReview) badges.push('<span class="badge primary" style="font-size:10px;padding:1px 6px;">Revisão</span>');
     const safeTopic = String(item.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
@@ -7537,7 +7550,7 @@ function renderHome() {
       <div style="flex:1;min-width:0;">
         <div class="task-title ${item.done ? 'done' : ''}">${escHtml(item.subj)} · ${escHtml(item.topic)}</div>
         <div class="task-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
-          <span>${item.min} min</span>${badges.join('')}
+          <span>${item.min} min</span>${examTag(item)}${badges.join('')}
         </div>
       </div>
       ${(() => { const ai = aiTargetForPlanItem(item); const sTop = String(ai.topic || '').replace(/['"\\]/g, ''); return `<button class="icon-btn" style="width:28px;height:28px;" title="${ai.mode === 'study' ? 'IA: estudar assunto novo (do zero)' : 'IA: gerar revisão completa do assunto (com erros)'}" onclick="openAiForTopic({subj:'${escHtml(item.subj)}',topic:'${escHtml(sTop)}',tid:'${String(ai.tid||'').replace(/'/g,'')}',stage:'Plano de hoje'},'${ai.mode}')"><i data-lucide="sparkles" style="width:13px;height:13px;"></i></button>`; })()}
@@ -7551,7 +7564,7 @@ function renderHome() {
   document.getElementById('hojeCheckTxt').textContent = `${dn} de ${todayItems.length} atividades`;
 
   // Card Pendências (Revisões pendentes + Caderno de erros com números destacados por matéria, sem barras)
-  const pendRevs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today');
+  const pendRevs = getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today');
   const pendRevsOverdue = pendRevs.filter(r => r.status === 'overdue').length;
   const pendRevsToday = pendRevs.filter(r => r.status === 'today').length;
   const pendErrs = allErr.filter(e => getErrorStage(e) === 'pend');
@@ -9246,8 +9259,8 @@ function executeMovePlanBlock(fromDayNum) {
 function openEditTodayTaskModal(idx) {
   const t = state.todayTasks[idx];
   if (!t) return;
-  const days = getPlanDays();
-  const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
+  const days = getPlanDays().filter(d => inExam(d, examOf(t)));
+  const activeDayNum = getTodayPlanItems(examOf(t)).activeDayNum;
   const defaultTargetDay = Math.min(days.length || activeDayNum + 1, activeDayNum + 1);
   const esc = s => String(s||'').replace(/"/g, '&quot;');
   openModal(`
@@ -9270,9 +9283,10 @@ function openEditTodayTaskModal(idx) {
       <input class="input" id="etTopic" value="${esc(t.topic)}" style="margin-top:4px;" />
     </div>
     <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:14px;">
-      <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Não vai fazer hoje? Mova para outro dia do plano:</div>
+      <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Não vai fazer hoje? Mova para outro dia${days.length ? ' do plano' : ''}:</div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <select class="select-box" id="etMoveDay" style="flex:1;">
+        ${days.length ? '' : `<input class="input" type="date" id="etMoveDate" aria-label="Novo dia" min="${getTodayISO()}" value="${addDaysISO(getTodayISO(), 1)}" style="flex:1;min-width:0;" />`}
+        <select class="select-box" id="etMoveDay" style="flex:1;${days.length ? '' : 'display:none;'}">
           ${days.map(d=>`<option value="${d.dayNum}" ${d.dayNum===defaultTargetDay?'selected':''}>Dia ${d.dayNum} (${d.done?'Concluído':'Pendente'}) — ${d.b1.slice(0,22)}</option>`).join('')}
         </select>
         <button class="btn btn-soft btn-sm" onclick="moveTodayTaskToPlanDay(${idx})">⇄ Mover para este dia</button>
@@ -9291,11 +9305,19 @@ function openEditTodayTaskModal(idx) {
 function moveTodayTaskToPlanDay(idx) {
   const t = state.todayTasks[idx];
   if (!t) return;
+  const byDate = document.getElementById('etMoveDate');
+  if (byDate) { // concurso sem cronograma: só a data
+    if (!byDate.value || byDate.value < getTodayISO()) { showToast('Escolha um dia de hoje em diante.'); return; }
+    t.date = byDate.value; t.dayNum = null;
+    saveState(); closeModal(); renderHome(); if (currentView === 'plano') renderPlan();
+    showToast(`Atividade movida para ${fmtDateBR(t.date)}!`);
+    return;
+  }
   const targetDayNum = Number(document.getElementById('etMoveDay').value);
-  const days = getPlanDays();
+  const days = getPlanDays().filter(d => inExam(d, examOf(t)));
   const dst = days.find(d => d.dayNum === targetDayNum);
   if (!dst) return;
-  const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
+  const activeDayNum = getTodayPlanItems(examOf(t)).activeDayNum;
   t.dayNum = targetDayNum;
   t.date = targetDayNum === activeDayNum ? getTodayISO() : planDateForDay(targetDayNum, activeDayNum);
   saveState();
@@ -9309,8 +9331,8 @@ function moveTodayTaskToPlanDay(idx) {
 function getTasksForPlanDay(dayNum, activeDayNum) {
   const list = [];
   (state.todayTasks || []).forEach((t, idx) => {
-    if (!t) return;
-    const assigned = t.date === getTodayISO() ? activeDayNum : (Number(t.dayNum) || activeDayNum);
+    if (!t || !inView(t)) return;
+    const assigned = t.date === getTodayISO() ? activeDayNum : (Number(t.dayNum) || (t.date > getTodayISO() ? planDayForDate(t.date, activeDayNum, DEFAULT_EXAM) : activeDayNum));
     // Tarefa sem dia fixo já concluída num dia anterior não fica pendurada no dia atual do plano
     if (!t.dayNum && t.done && t.doneAt && t.doneAt !== getTodayISO()) return;
     if (assigned === dayNum) list.push({ t, idx });
@@ -9351,15 +9373,38 @@ function getConfiguredBlockMin() {
 function addPrioSuggestionToday(subj, topic, dayNum) {
   state.todayTasks = state.todayTasks || [];
   const today = getTodayISO();
-  if (state.todayTasks.some(t => t && !t.done && normTxt(t.topic) === normTxt(topic) && (t.date === today || !t.date))) { showToast('Esse assunto já está no Plano de hoje.'); return; }
+  if (state.todayTasks.some(t => t && !t.done && inExam(t) && normTxt(t.topic) === normTxt(topic) && (t.date === today || !t.date))) { showToast('Esse assunto já está no Plano de hoje.'); return; }
   state.todayTasks.push({ id: 'prio_' + Date.now(), exam: curExam(), subj, topic, min: Math.min(PLAN_PART_MAX_MIN, getConfiguredBlockMin()), done: false, dayNum, date: today });
   saveState(); renderHome(); renderPlan();
   showToast('Adicionada ao Plano de hoje!');
 }
+/* Concurso sem cronograma: as atividades aparecem por data */
+function renderPlanAgenda(box) {
+  const today = getTodayISO(), all = (state.todayTasks || []).map((t, idx) => ({ t, idx })).filter(x => x.t && inView(x.t));
+  const dt = t => t.date || today, by = (a, b) => dt(a.t).localeCompare(dt(b.t));
+  const pend = all.filter(x => !x.t.done).sort(by), done = all.filter(x => x.t.done).sort((a, b) => String(b.t.doneAt || '').localeCompare(String(a.t.doneAt || '')));
+  const row = ({ t, idx }) => {
+    const late = !t.done && t.date && t.date < today;
+    return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${late ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
+      <button class="task-check ${t.done ? 'done' : ''}" aria-label="${t.done ? 'Reabrir' : 'Concluir'}" onclick="toggleTask(${idx})">${t.done ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
+      <div style="flex:1;min-width:200px;"><div class="task-title ${t.done ? 'done' : ''}">${escHtml(t.subj)} · ${escHtml(t.topic)}</div><div class="task-meta">${Number(t.min) || 60} min${t.isReview ? ' · Revisão' : ''}${t.done ? ' · Feita em ' + fmtDateBR(t.doneAt || t.date) : late ? ' · <strong style="color:var(--danger);">Atrasada, era para ' + fmtDateBR(t.date) + '</strong>' : ''}</div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${idx})">✎ Editar / Mover</button>${t.done ? '' : `<button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(t.subj)}','${escHtml(String(t.topic || '').replace(/['\\]/g, ''))}',${Number(t.min) || 60},'${escHtml(t.id || '')}')">▶ Iniciar</button>`}</div></div>`;
+  };
+  const head = t => `<div style="font-size:12.5px;font-weight:700;margin:14px 0 6px;">${t}</div>`;
+  let last = '';
+  const list = pend.map(x => { const d = dt(x.t), h = d < today ? 'Atrasadas' : d === today ? 'Hoje' : d === addDaysISO(today, 1) ? 'Amanhã' : `${fmtDateBR(d)} (${getWeekdayShortBR(d)})`; const o = (h === last ? '' : head(h)) + row(x); last = h; return o; }).join('');
+  box.innerHTML = `<div class="card">
+    <div style="font-size:12.5px;color:var(--text-muted);line-height:1.5;">${escHtml(examName(curExam()))} ainda não tem cronograma. As atividades que você adicionar aparecem aqui e entram no Plano de hoje no dia marcado.</div>
+    ${list || '<div style="padding:20px 0;text-align:center;color:var(--text-muted);font-size:13px;">Nenhuma atividade marcada.<div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button></div></div>'}
+    ${done.length ? `<details style="margin-top:12px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Concluídas (${done.length})</summary><div style="margin-top:8px;">${done.slice(0, 40).map(row).join('')}</div></details>` : ''}</div>`;
+  if (window.lucide) lucide.createIcons();
+}
 function renderPlan(){
   const box=document.getElementById('planContent');
-  const days = getPlanDays();
-  const todayPlan = getTodayPlanItems(curExam());
+  const days = getPlanDays().filter(d => inExam(d));
+  const bar = document.querySelector('#view-plano .tab-bar'); if (bar) bar.style.display = days.length ? '' : 'none';
+  if (!days.length) { renderPlanAgenda(box); return; }
+  const todayPlan = getTodayPlanItems(viewEx());
   const activeDayNum = todayPlan.activeDayNum;
   if(planMode==='diaria'){
     const c = days.find(d=>d.dayNum===selectedPlanDay) || days.find(d=>d.dayNum===activeDayNum) || days[0];
@@ -9394,7 +9439,7 @@ function renderPlan(){
               const statusTxt = it.done ? 'Concluído hoje' : '<strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>';
               return `<div class="task-item" style="background:var(--surface);margin-bottom:6px;flex-wrap:wrap;${!it.done && it.overdue ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
                 <button class="task-check ${it.done?'done':''}" onclick="${checkAct}">${it.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
-                <div style="flex:1;min-width:200px;"><div class="task-title ${it.done?'done':''}">${escHtml(it.subj)} · ${escHtml(it.topic)}</div><div class="task-meta">${it.min || 90} min · Dia ${it.dayNum}${it.isReview ? ' · Revisão' : ''} · ${statusTxt}</div></div>
+                <div style="flex:1;min-width:200px;"><div class="task-title ${it.done?'done':''}">${escHtml(it.subj)} · ${escHtml(it.topic)}${examTag(it)}</div><div class="task-meta">${it.min || 90} min · Dia ${it.dayNum}${it.isReview ? ' · Revisão' : ''} · ${statusTxt}</div></div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   ${editBtn}
                   <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(it.subj)}','${safeTop}',${it.min||90},'${String(it.id||'').replace(/'/g,'')}')">▶ Iniciar</button>
@@ -9410,12 +9455,12 @@ function renderPlan(){
           return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${isOv ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
             <button class="task-check ${t.done?'done':''}" onclick="toggleTask(${idx})">${t.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
             <div style="flex:1;min-width:200px;">
-              <div class="task-title ${t.done?'done':''}">${escHtml(t.subj)} · ${escHtml(t.topic)}</div>
+              <div class="task-title ${t.done?'done':''}">${escHtml(t.subj)} · ${escHtml(t.topic)}${examTag(t)}</div>
               <div class="task-meta">${t.min || 60} min · Adicionada ao plano${t.isReview ? ' · Revisão' : ''}${isOv ? ' · <strong style="color:var(--danger);">Atrasada (no Plano de hoje)</strong>' : ''}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${idx})">✎ Editar / Mover</button>
-              <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(t.subj)}','${safeTop}',${t.min||60})">▶ Iniciar</button>
+              <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(t.subj)}','${safeTop}',${t.min||60},'${escHtml(t.id||'')}')">▶ Iniciar</button>
             </div>
           </div>`;
         }).join('')}
@@ -9470,14 +9515,14 @@ function renderPlan(){
 }
 
 function openAddActivityModal(targetDayNum) {
-  const days = getPlanDays();
   const activeDayNum = getTodayPlanItems(curExam()).activeDayNum;
-  const today = getTodayISO(), tomorrow = addDaysISO(today, 1);
+  const today = getTodayISO(), tomorrow = addDaysISO(today, 1), pickEx = viewAll() && openExams().length > 1;
   const defDate = targetDayNum ? planDateForDay(Number(targetDayNum), activeDayNum) : today;
   const setDate = d => `document.getElementById('naDate').value='${d}';updateNaDateInfo();`;
-  const pendRevs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
+  const pendRevs = getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
   openModal(`
     <h3 style="font-size:17px;margin-bottom:10px;">Adicionar atividade ao plano</h3>
+    ${pickEx ? `<label for="naExam" style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Para qual concurso?</label><select class="select-box" id="naExam" onchange="updateNaDateInfo()" style="width:100%;margin-bottom:10px;">${openExams().map(e => `<option value="${escHtml(e.id)}" ${e.id === curExam() ? 'selected' : ''}>${escHtml(e.name)}</option>`).join('')}</select>` : ''}
     <div class="grid-2" style="gap:8px;margin-bottom:10px;">
       <select class="select-box" id="naSubj"><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
       <input class="input" type="number" id="naMin" value="60" placeholder="Minutos" />
@@ -9485,7 +9530,7 @@ function openAddActivityModal(targetDayNum) {
     <input class="input" id="naTopic" placeholder="Assunto (ex: Crase, Excel, Licitações...)" style="margin-bottom:8px;" />
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
       <span style="font-size:11px;color:var(--text-muted);align-self:center;">Atalhos:</span>
-      ${[['Simulado minhas dificuldades · ambos os cargos (40 q, 3h)', 180], ['Simulado Agente Administrativo (40 q, 3h)', 180], ['Simulado Suporte Técnico (40 q + dissertativa, 3h30)', 210], ['Correção de simulado + erros para o caderno', 120], ['Prova dissertativa: treino cronometrado + correção', 60]].map(([t, m]) => `<button type="button" class="btn btn-soft btn-sm" style="font-size:11px;padding:4px 8px;" onclick="document.getElementById('naSubj').value='Específicos';document.getElementById('naTopic').value=${JSON.stringify(t).replace(/"/g, '&quot;')};document.getElementById('naMin').value=${m};">${escHtml(t.split(' (')[0])}</button>`).join('')}
+      ${(curExam() !== DEFAULT_EXAM ? [['Simulado', 180], ['Correção de simulado + erros para o caderno', 120], ['Questões da banca', 60]] : [['Simulado minhas dificuldades · ambos os cargos (40 q, 3h)', 180], ['Simulado Agente Administrativo (40 q, 3h)', 180], ['Simulado Suporte Técnico (40 q + dissertativa, 3h30)', 210], ['Correção de simulado + erros para o caderno', 120], ['Prova dissertativa: treino cronometrado + correção', 60]]).map(([t, m]) => `<button type="button" class="btn btn-soft btn-sm" style="font-size:11px;padding:4px 8px;" onclick="document.getElementById('naSubj').value='Específicos';document.getElementById('naTopic').value=${JSON.stringify(t).replace(/"/g, '&quot;')};document.getElementById('naMin').value=${m};">${escHtml(t.split(' (')[0])}</button>`).join('')}
     </div>
     <div style="margin-bottom:12px;">
       <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Para quando?</label>
@@ -9518,19 +9563,20 @@ function openAddActivityModal(targetDayNum) {
 function readNaDate() {
   const today = getTodayISO(), v = document.getElementById('naDate')?.value || today;
   const date = v < today ? today : v;
-  return { date, dayNum: planDayForDate(date), isToday: date === today };
+  const pick = document.getElementById('naExam')?.value, exam = pick && isExamActive(pick) ? pick : curExam();
+  return { date, exam, dayNum: planDayForDate(date, 0, exam), isToday: date === today };
 }
 function updateNaDateInfo() {
   const el = document.getElementById('naDateInfo'); if (!el) return;
   const { date, dayNum, isToday } = readNaDate();
-  el.textContent = isToday ? 'Entra agora no Plano de hoje.' : `Aparece sozinha no Plano de hoje em ${fmtDateBR(date)} (${getWeekdayShortBR(date)}) · Dia ${dayNum} do plano.`;
+  el.textContent = isToday ? 'Entra agora no Plano de hoje.' : `Aparece sozinha no Plano de hoje em ${fmtDateBR(date)} (${getWeekdayShortBR(date)})${dayNum ? ` · Dia ${dayNum} do plano` : ''}.`;
 }
 
 function saveNewPlanActivity() {
-  const { date, dayNum, isToday } = readNaDate();
+  const { date, dayNum, isToday, exam } = readNaDate();
   state.todayTasks.push({
     id: 't' + Date.now(),
-    exam: curExam(),
+    exam,
     subj: document.getElementById('naSubj').value,
     topic: document.getElementById('naTopic').value.trim() || 'Estudo',
     min: Number(document.getElementById('naMin').value) || 60,
@@ -9549,10 +9595,10 @@ function saveNewPlanActivity() {
 function addPickedReviewToToday() {
   const sel = document.getElementById('naRevPick');
   if (!sel || sel.value === '') { showToast('Escolha uma revisão primeiro.'); return; }
-  const pendRevs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
+  const pendRevs = getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today').slice(0, 12);
   const r = pendRevs[Number(sel.value)];
   if (!r) return;
-  const { date, dayNum, isToday } = readNaDate();
+  const { date, isToday } = readNaDate(), dayNum = planDayForDate(date, 0, examOf(r)); // a revisão fica no concurso dela
   state.todayTasks.push({
     id: 'revt_' + Date.now(),
     exam: examOf(r),
@@ -9969,8 +10015,8 @@ function renderMapaEdital() {
   `;
 }
 
-let revTab='overdue';
-function setRevTab(t,btn){ revTab=t; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderReviews(); }
+let revTab='overdue', revShowAll=false;
+function setRevTab(t,btn){ revTab=t; revShowAll=false; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderReviews(); }
 function completeReviewItem(id) {
   state.reviewDoneOverrides[id] = { status: 'done', doneDate: getTodayISO() };
   saveState();
@@ -10002,7 +10048,7 @@ function openRevRedistribute(perDay) {
   const byDay = {}; p.plan.forEach(x => { (byDay[x.date] = byDay[x.date] || []).push(x.r); });
   const rows = Object.keys(byDay).map(d => `<div style="display:flex;gap:8px;padding:5px 0;border-top:1px solid var(--border);font-size:12.5px;"><strong style="min-width:84px;">${d === getTodayISO() ? 'Hoje' : fmtDateBR(d).slice(0, 5)}</strong><span style="color:var(--text-muted);">${byDay[d].length} · ${byDay[d].slice(0, 3).map(r => escHtml(r.topic)).join(' · ')}${byDay[d].length > 3 ? '…' : ''}</span></div>`).join('');
   openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Redistribuir ${p.list.length} revisões atrasadas</h3>
-    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">As mais importantes primeiro (domínio fraco, etapa mais cedo, mais antigas), até a véspera da prova.</div>
+    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">As mais importantes primeiro (domínio fraco, etapa mais cedo, mais antigas), ${getExamDate(curExam()) > getTodayISO() ? 'até a véspera da prova' : 'nos próximos 30 dias'}.</div>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12.5px;">Atrasadas por dia (além das que já vencem no dia): ${[4, 6, 8, 10].map(n => `<button class="btn btn-sm ${n === perDay ? 'btn-primary' : 'btn-soft'}" onclick="openRevRedistribute(${n})">${n}</button>`).join('')}${p.per > perDay ? `<span style="color:var(--warning);">(precisa de ${p.per}/dia para caber até a prova)</span>` : ''}</div>
     <div style="max-height:300px;overflow:auto;">${rows}</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="applyRevRedistribute(${perDay})">Redistribuir</button></div>`);
@@ -10015,7 +10061,7 @@ function applyRevRedistribute(perDay) {
     prev[r.id] = cur ? JSON.parse(JSON.stringify(cur)) : null;
     state.reviewDoneOverrides[r.id] = Object.assign({}, cur || {}, { due: date, movedFrom: r.due });
   });
-  state.lastRevRedistrib = { ts: Date.now(), prev };
+  state.lastRevRedistrib = { ts: Date.now(), exam: curExam(), prev };
   saveState(); closeModal();
   if (currentView === 'hoje') renderHome(); else renderReviews();
   showToast(`${p.plan.length} revisões redistribuídas (${p.per} por dia).`);
@@ -10031,17 +10077,17 @@ function undoRevRedistribute() {
   saveState(); renderReviews(); showToast('Redistribuição desfeita.');
 }
 function revRedistributeBar() {
-  const n = getAllReviews().filter(r => r.status === 'overdue').length;
-  const u = state.lastRevRedistrib;
+  const n = getAllReviews().filter(r => r.status === 'overdue' && inExam(r)).length;
+  const u = state.lastRevRedistrib && inExam(state.lastRevRedistrib) ? state.lastRevRedistrib : null;
   if (!n && !u) return '';
   return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;margin-bottom:10px;border-radius:12px;background:var(--tint-2);font-size:12.5px;">
-    <span>${n ? `<strong>${n} revisões atrasadas.</strong> Espalhe pelos próximos dias para ter uma pilha diária realista.` : 'Revisões redistribuídas.'}</span>
+    <span>${n ? `<strong>${n} ${n === 1 ? 'revisão atrasada' : 'revisões atrasadas'}${viewAll() ? ' de ' + escHtml(examName(curExam())) : ''}.</strong> Espalhe pelos próximos dias para ter uma pilha diária realista.` : 'Revisões redistribuídas.'}</span>
     <span style="display:flex;gap:6px;">${n ? `<button class="btn btn-primary btn-sm" onclick="openRevRedistribute(6)">Redistribuir</button>` : ''}${u ? `<button class="btn btn-soft btn-sm" onclick="undoRevRedistribute()">Desfazer redistribuição</button>` : ''}</span></div>`;
 }
 function renderReviews(){
   updateReviewBadges();
-  const sf=document.getElementById('revSubjFilter').value, list=getAllReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
-  document.getElementById('reviewsList').innerHTML = (revTab === 'overdue' ? revRedistributeBar() : '') + (list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>IA</th><th>Concluir</th></tr></thead><tbody>${list.slice(0,40).map(r=>`<tr><td><strong>${r.topic}</strong></td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button><button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" title="Importar retorno da IA (revisão, domínio ou questões)" onclick="openAiAssistantModal(true)">📥 Importar retorno da IA</button></div></td><td style="white-space:nowrap;">${r.status!=='done'?`<button class="btn btn-sm" style="padding:4px 10px;font-size:11px;font-weight:700;background:var(--success-bg);color:var(--success);border:1px solid var(--success);" onclick="completeReviewItem('${r.id}')">✓ Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>');
+  const sf=document.getElementById('revSubjFilter').value, list=getViewReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
+  document.getElementById('reviewsList').innerHTML = (revTab === 'overdue' ? revRedistributeBar() : '') + (list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>IA</th><th>Concluir</th></tr></thead><tbody>${list.slice(0,revShowAll?list.length:40).map(r=>`<tr><td><strong>${escHtml(r.topic)}</strong>${examTag(r)}</td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button><button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" title="Importar retorno da IA (revisão, domínio ou questões)" onclick="openAiAssistantModal(true)">📥 Importar retorno da IA</button></div></td><td style="white-space:nowrap;">${r.status!=='done'?`<button class="btn btn-sm" style="padding:4px 10px;font-size:11px;font-weight:700;background:var(--success-bg);color:var(--success);border:1px solid var(--success);" onclick="completeReviewItem('${r.id}')">✓ Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>${!revShowAll&&list.length>40?`<div style="padding:10px 0 2px;text-align:center;"><button class="btn btn-soft btn-sm" onclick="revShowAll=true;renderReviews()">Mostrar todas (${list.length})</button></div>`:''}` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>');
 }
 /* Botão de IA do Plano de hoje: assunto ainda não estudado → "Estudar assunto novo (do zero)";
    assunto já estudado ou atividade de revisão → "Gerar revisão completa do assunto (com erros)" */
@@ -10261,7 +10307,7 @@ function getSimBuilderPool(opts) {
 
   const solved = (state && state.solvedQIds) || {};
   const errQids = getWrongPracticeIds(getAllQuestions());
-  const revTids = new Set(typeof getAllReviews === 'function' ? getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today').map(r => r.tid).filter(Boolean) : []);
+  const revTids = new Set(typeof getAllReviews === 'function' ? getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today').map(r => r.tid).filter(Boolean) : []);
   const lowPerfTids = new Set(typeof computeTopicPriorityIndex === 'function' ? computeTopicPriorityIndex().slice(0, 12).map(p => p.tid).filter(Boolean) : []);
 
   const allQ = (typeof getAllQuestions === 'function') ? getAllQuestions() : [];
@@ -12062,7 +12108,7 @@ function computeTopicPriorityIndex(examKey) {
   const topics = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
     .filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey);
   const errs = typeof getAllErrors === 'function' ? getAllErrors().filter(isErrPend) : [];
-  const revs = typeof getAllReviews === 'function' ? getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today') : [];
+  const revs = getAllReviews().filter(r => (r.status === 'overdue' || r.status === 'today') && (!examKey || examKey === 'ALL' || inExam(r, examKey)));
   const today = getTodayISO();
 
   const examDate = typeof getExamDate === 'function' ? getExamDate(examKey === 'ALL' ? DEFAULT_EXAM : examKey) : '';
@@ -12415,19 +12461,19 @@ function buildAiContextXml(opts) {
   }
 
   if (d.reviews && typeof getReviewCounts === 'function') {
-    const rc = getReviewCounts();
+    const rc = getReviewCounts(aiState.examId || curExam());
     const pendErr = typeof getAllErrors === 'function' ? getAllErrors().filter(isErrPend).length : 0;
     let revList = '';
     if (/^plan_/.test(aiState.goalId || '')) {
       const lim = addDaysISO(getTodayISO(), aiPromptIsShort() ? 14 : 40);
-      const rs = getAllReviews().filter(r => r.status !== 'done' && r.due && r.due <= lim).slice(0, aiPromptIsShort() ? 40 : 150);
+      const rs = getAllReviews().filter(r => r.status !== 'done' && r.due && r.due <= lim && inExam(r, aiState.examId)).slice(0, aiPromptIsShort() ? 40 : 150);
       revList = rs.length ? `\n  <lista_revisoes_marcadas total="${rs.length}">\n${rs.slice(0, 150).map(r => `    <revisao data="${_xmlEsc(r.due)}" situacao="${r.status === 'overdue' ? 'atrasada' : (r.status === 'today' ? 'hoje' : 'futura')}" materia="${_xmlEsc(r.subj || '')}" etapa="${_xmlEsc(r.stage || '')}">${_xmlEsc(r.topic || '')}</revisao>`).join('\n')}\n  </lista_revisoes_marcadas>` : '';
     }
     blocks.push(`<revisoes_pendencias>\n  <revisoes atrasadas="${rc.overdue}" hoje="${rc.today}" futuras="${rc.upcoming}" concluidas="${rc.done}" />\n  <erros_pendentes_total>${pendErr}</erros_pendentes_total>${revList}\n</revisoes_pendencias>`);
   }
 
   if (d.schedule && typeof getPlanDays === 'function') {
-    const days = getPlanDays();
+    const days = getPlanDays().filter(x => inExam(x, aiState.examId));
     // Planejamento: a IA vê TODOS os dias que faltam até a prova (com data prevista); outros objetivos: só os próximos 10
     const isPlanning = /^plan_/.test(aiState.goalId || '');
     const pendAll = days.filter(x => !x.done);
@@ -12445,7 +12491,7 @@ function buildAiContextXml(opts) {
     if (isPlanning && (todayP.items || []).length) {
       blocks.push(`<plano_de_hoje data="${getTodayISO()}" dia_da_semana="${wd(getTodayISO())}" dia_ativo="${todayP.activeDayNum}">\n${todayP.items.map(i => `  <item tipo="${i.kind === 'plan' ? 'bloco do cronograma' : 'tarefa'}"${i.overdue ? ' atrasado="sim"' : ''} feito="${i.done ? 'sim' : 'nao'}" materia="${_xmlEsc(i.subj || '')}" minutos="${Number(i.min) || 0}">${_xmlEsc(i.topic || '')}</item>`).join('\n')}\n</plano_de_hoje>`);
     }
-    blocks.push(`<cronograma_e_prova dia_ativo="${todayP.activeDayNum}" blocos_atrasados="${todayP.overdueCount}" dias_concluidos="${days.filter(x => x.done).length}/${days.length}">\n${pend.map(x => `  <dia numero="${x.dayNum}" data="${_xmlEsc(x.date || '')}" dia_da_semana="${wd(x.date)}" atrasado="${x.isOverdue ? 'sim' : 'nao'}">${_xmlEsc(x.b1)} | ${_xmlEsc(x.b2)}</dia>`).join('\n')}\n</cronograma_e_prova>`);
+    if (days.length) blocks.push(`<cronograma_e_prova dia_ativo="${todayP.activeDayNum}" blocos_atrasados="${todayP.overdueCount}" dias_concluidos="${days.filter(x => x.done).length}/${days.length}">\n${pend.map(x => `  <dia numero="${x.dayNum}" data="${_xmlEsc(x.date || '')}" dia_da_semana="${wd(x.date)}" atrasado="${x.isOverdue ? 'sim' : 'nao'}">${_xmlEsc(x.b1)} | ${_xmlEsc(x.b2)}</dia>`).join('\n')}\n</cronograma_e_prova>`);
   }
 
   return blocks.join('\n');
@@ -13143,7 +13189,7 @@ function markAiPlanDuplicates(planoDias, tarefasHoje, revisoes, pontosAtencao) {
     else keys.forEach(k => seen.push({ k, where: 'em outra tarefa desta resposta' }));
   });
   let reviews = [];
-  try { reviews = getAllReviews().filter(r => r.status !== 'done'); } catch (e) {}
+  try { reviews = getAllReviews().filter(r => r.status !== 'done' && inExam(r)); } catch (e) {}
   const dayDiff = (a, b) => Math.abs((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
   revisoes.filter(r => r.acao === 'agendar').forEach(r => {
     const nt = normTxt(r.topic);
@@ -13285,9 +13331,14 @@ splitMidnightSessions();
     if (r.acao === 'concluir' || r.acao === 'reabrir') {
       const doneVal = r.acao === 'concluir';
       if (typeof getAllReviews === 'function') {
-        getAllReviews().filter(x => (r.tid && x.tid === r.tid) || (nt && normTxt(x.topic) === nt)).forEach(x => {
-          state.reviewDoneOverrides[x.id] = doneVal;
-        });
+        const same = getAllReviews().filter(x => inExam(x) && ((r.tid && x.tid === r.tid) || (nt && normTxt(x.topic) === nt)));
+        if (doneVal) { // conclui as que já venceram; se nenhuma venceu, só a próxima (as futuras continuam marcadas)
+          const pend = same.filter(x => x.status !== 'done'), due = pend.filter(x => x.status !== 'upcoming');
+          (due.length ? due : pend.slice(0, 1)).forEach(x => { state.reviewDoneOverrides[x.id] = { status: 'done', doneDate: today }; });
+        } else { // reabre só a última concluída
+          const last = same.filter(x => x.status === 'done').sort((a, b) => String(b.doneDate || '').localeCompare(String(a.doneDate || '')))[0];
+          if (last) state.reviewDoneOverrides[last.id] = { status: 'upcoming' };
+        }
       }
       applied++;
     } else if (r.acao === 'priorizar') {
