@@ -639,6 +639,23 @@ textarea { resize: vertical; }
 .data-table tr:last-child td { border-bottom: none; }
 .data-table tbody tr:hover { background: var(--surface-2); }
 
+.xm-topic { border-top: 1px solid var(--border); }
+.xm-head { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 12px 2px; background: none; border: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.xm-arrow { color: var(--primary); font-size: 14px; line-height: 1.5; }
+.xm-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.xm-sub { display: block; font-size: 13px; margin-top: 2px; }
+.xm-body { padding: 0 2px 16px 24px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.55; }
+.xm-row { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.xm-row .btn-sm { font-size: 13px; padding: 7px 12px; }
+.xm-lab { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; cursor: pointer; }
+.xm-lab input, .xm-parte input { width: 18px; height: 18px; flex: none; accent-color: var(--primary); }
+.xm-base { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); overflow-wrap: anywhere; }
+.xm-cap { font-weight: 700; }
+.xm-parte { display: flex; gap: 10px; align-items: flex-start; padding: 5px 0; cursor: pointer; overflow-wrap: anywhere; }
+.xm-parte input { margin-top: 2px; }
+.xm-parte.done span { text-decoration: line-through; opacity: .7; }
+.xm-note { font-size: 13px; color: var(--text-muted); }
+@media (max-width: 640px) { .xm-body { padding-left: 4px; } }
 .acc-group { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); margin-bottom: 12px; overflow: hidden; }
 .acc-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; cursor: pointer; }
 .acc-body { border-top: 1px solid var(--border); padding: 8px 14px 14px; }
@@ -3165,7 +3182,8 @@ function saveActText(id) {
 function saveTodayTaskEdit(idx) {
   const t = state.todayTasks[idx], v = id => document.getElementById(id).value; if (!t) return;
   const [instr, crit] = readActText('et');
-  Object.assign(t, { subj: v('etSubj'), min: Number(v('etMin')) || 60, topic: v('etTopic').trim() || 'Estudo', instr, crit });
+  setSubj(t, v('etSubj'), examOf(t));
+  Object.assign(t, { min: Number(v('etMin')) || 60, topic: v('etTopic').trim() || 'Estudo', instr, crit });
   saveState(); closeModal(); renderHome(); if (currentView === 'plano') renderPlan(); showToast('Atividade atualizada!');
 }
 const ACT_ST_CLS = { 'Concluído': 'success', 'Em andamento': 'primary', 'Atrasado': 'danger', 'Reagendado': 'warn', 'Pendente': 'neutral', 'Cancelado': 'neutral' };
@@ -3423,7 +3441,15 @@ function getTopics() {
   return (REAL.topics || []).map(t => Object.assign({}, t, state.topicOverrides[t.id] || {}));
 }
 function getTopicById(tid) {
-  return getTopics().find(t => t.id === tid) || null;
+  return getTopics().find(t => t.id === tid) || (/^a_/.test(tid || '') ? edTopicById(tid) : null);
+}
+/* Assunto de um edital importado, no mesmo formato dos assuntos da SETEC. "mat" é a matéria como está no edital */
+function edTopicById(tid) {
+  for (const d of state.editais || []) {
+    const ex = String((d && d.id) || '').slice(3); if (!ex || ex === DEFAULT_EXAM || !examById(ex)) continue;
+    for (const m of d.materias || []) { const t = (m.topics || []).find(x => x.id === tid); if (t) return Object.assign({ id: tid, subj: ED_FAM_SUBJ[edFam(m.nome)], mat: m.nome, name: t.nome, cargo: 'Ambos', exam: ex, nivel: null, studied: false }, state.topicOverrides[tid] || {}); }
+  }
+  return null;
 }
 function getErrorStage(e) {
   if (!e) return 'pend';
@@ -3498,7 +3524,7 @@ function getAllErrors() {
     else if (stage === 'rev' && !e.rev) patch.rev = true;
     if (ovMot !== undefined) patch.mot = ovMot;
     const cl = state.errorMetaOverrides && state.errorMetaOverrides[e.id]; // matéria/assunto que você escolheu à mão
-    if (cl) { patch.subj = cl.subj; patch.topic = cl.topic; patch.tid = cl.tid || ''; }
+    if (cl) { patch.subj = cl.subj; patch.topic = cl.topic; patch.tid = cl.tid || ''; if (cl.mat || e.mat) patch.mat = cl.mat || ''; }
     return Object.assign({}, e, patch);
   });
 }
@@ -3529,7 +3555,8 @@ function getClassRule(rawSubj, rawTopic) {
   return isGenericTopic(rawTopic) ? '' : (R[classKey('', rawTopic)] || '');
 }
 function classFromValue(v) {
-  if (/^t:/.test(v)) { const t = getTopicById(v.slice(2)); return t ? { subj: t.subj, tid: t.id, topic: t.name } : null; }
+  if (/^t:/.test(v)) { const t = getTopicById(v.slice(2)); return t ? Object.assign({ subj: t.subj, tid: t.id, topic: topicShort(t) }, t.mat ? { mat: t.mat } : {}) : null; }
+  if (/^m:/.test(v)) return Object.assign(subjMat(v.slice(2)), { tid: '', topic: '' }); // matéria de edital
   if (/^s:/.test(v)) return { subj: v.slice(2), tid: '', topic: '' };
   return null;
 }
@@ -4183,6 +4210,7 @@ function renderExamSelectors() {
   document.getElementById('sidebarExams').innerHTML = opts.map(e=>`<button class="exam-item ${state.activeExam===e.id?'active':''}" onclick="selectExam('${escHtml(e.id)}')"><span class="exam-dot" style="background:${e.color};"></span><span class="exam-label">${escHtml(e.name)}</span>${e.date && e.date >= getTodayISO() ? `<span class="exam-badge">${daysUntil(e.date)}d</span>` : ''}</button>`).join('');
   const sel = document.getElementById('headerExamSelect');
   sel.innerHTML = opts.map(e=>`<option value="${escHtml(e.id)}" ${state.activeExam===e.id?'selected':''}>${escHtml(e.name)}</option>`).join('') + '<option value="__novo">+ Novo</option><option value="__ger">Gerenciar</option>';
+  try { syncSubjSelects(); } catch (e) { console.warn('matérias', e); }
   sel.onchange = () => { const v = sel.value; if (v === '__novo' || v === '__ger') { sel.value = state.activeExam; if (v === '__novo') openNewExamModal(); else openExamManager(); return; } selectExam(v); };
 }
 /* ---------- Meus concursos: editar, arquivar, reativar. Arquivar só esconde: nada é apagado ---------- */
@@ -4309,7 +4337,7 @@ function edMinTxt(m) { return m ? edFmt(m.valor) + (m.tipo === 'pct' ? '%' : ' '
 function edTopics(list, old) {
   const prev = new Map((old || []).map(t => [edKey(t.nome), t])), seen = new Set(), out = [];
   (list || []).forEach(x => {
-    const nome = edTxt(x && typeof x === 'object' ? (x.nome || x.assunto || '') : x, 600), k = edKey(nome);
+    const nome = edTxt(x && typeof x === 'object' ? (x.nome || x.assunto || '') : x, 1500), k = edKey(nome);
     if (!k || seen.has(k)) return; seen.add(k);
     out.push({ id: prev.has(k) ? prev.get(k).id : '', nome });
   });
@@ -4379,8 +4407,9 @@ function edCheck(d) {
     else if (c.dist.length && !sem.length) { const s = qs.reduce((a, b) => a + b, 0); if (!eq(s, c.totalQ)) w.push(`${c.nome}: as matérias somam ${edFmt(s)} questões, mas o total informado é ${edFmt(c.totalQ)}.`); }
     if (semP.length) w.push(`${c.nome}: falta o peso ou valor em ${semP.map(r => r.nome || 'uma linha sem nome').join(', ')}.`);
     else if (c.dist.length && !c.pesoModo) w.push(`${c.nome}: escolha se o peso é o valor de cada questão ou o peso na média.`);
-    else if (c.pesoModo === 'questao' && c.totalPts != null && c.dist.length && !sem.length) { const s = c.dist.reduce((a, r) => a + r.q * r.peso, 0); if (!eq(s, c.totalPts)) w.push(`${c.nome}: questões × valor dá ${edFmt(s)} pontos, mas o total informado é ${edFmt(c.totalPts)}.`); }
+    else if (c.pesoModo === 'questao' && c.totalPts != null && c.dist.length && !sem.length) { const s = c.dist.reduce((a, r) => a + r.q * r.peso, 0); if (!edSoArredondou(s, c.totalPts, qs.reduce((a, b) => a + b, 0))) w.push(`${c.nome}: questões × valor dá ${edFmt(s)} pontos, mas o total informado é ${edFmt(c.totalPts)}.`); }
     if (!c.min && !c.dist.some(r => r.min)) w.push(`${c.nome}: nota mínima não encontrada.`);
+    if (c.dist.some(r => !r.min) && edNaoZerar(c.calculo + '. ' + d.obs)) w.push(`${c.nome}: o edital elimina quem zera uma matéria. Já considero 1 acerto como mínimo onde está vazio.`);
     if (c.min && ((c.min.tipo === 'pct' && c.min.valor > 100) || (c.min.tipo === 'pontos' && c.totalPts != null && c.min.valor > c.totalPts) || (c.min.tipo === 'acertos' && c.totalQ != null && c.min.valor > c.totalQ))) w.push(`${c.nome}: o mínimo geral (${edMinTxt(c.min)}) é maior que o possível.`);
     const seen = new Set();
     c.dist.forEach(r => {
@@ -4392,6 +4421,13 @@ function edCheck(d) {
   d.materias.forEach(m => { if (!m.topics.length) w.push(`${m.nome || 'Matéria sem nome'}: nenhum assunto.`); if (d.cargos.some(c => c.dist.length) && !used.has(edKey(m.nome))) w.push(`${m.nome || 'Matéria sem nome'}: nenhum cargo usa esta matéria.`); });
   return [...new Set(w)];
 }
+/* 100 ÷ 70 dá 1,428571…: valor arredondado (1,43) faz a soma passar um pouco de 100. Isso não é erro do edital */
+function edSoArredondou(soma, total, q) { return Math.abs(soma - total) <= Math.max(0.011, q * 0.0051); }
+/* O edital elimina quem tira zero em alguma matéria? */
+function edNaoZerar(txt) {
+  const s = edKey(txt);
+  return /\b(nao|sem) [^.;]{0,40}\bzer(ar|e|o|ado|em)\b/.test(s) || /\bzer(ar|e|ou|ado|em)\b[^.;]{0,60}\b(eliminad|desclassificad|reprovad)/.test(s) || /\b(eliminad|desclassificad|reprovad|exclu)\w*[^.;]{0,80}\b(zer(ar|e|em)|nota (igual a )?(0|zero))\b/.test(s) || /\bno minimo (1|um|uma)( \(\w+\))? (acerto|questao)[^.;]{0,40}\b(cada|todas)/.test(s);
+}
 function edPrompt(cargos) {
   return `Leia o PDF do edital de concurso que anexei e responda SÓ com um JSON válido, dentro de um bloco de código, sem nenhum texto antes ou depois.
 
@@ -4399,12 +4435,13 @@ REGRAS
 1. Use apenas o que está escrito no edital. NUNCA invente, estime ou complete com o que você sabe de outros concursos.
 2. O que não estiver no edital fica null (ou lista vazia).
 3. ${cargos ? `Traga somente estes cargos: ${cargos}. Em "materias", só as matérias desses cargos.` : 'Traga todos os cargos do edital.'}
-4. Copie os assuntos do conteúdo programático com as palavras do edital, um item por assunto, sem resumir, sem juntar e sem pular. Se um item tiver vários assuntos separados por ponto ou ponto e vírgula, separe em itens. Quando forem subitens de um tema, repita o tema na frente (ex.: "MS-Excel 2016: impressão"), para cada item fazer sentido sozinho.
+4. Copie os assuntos do conteúdo programático com as palavras do edital, um item por assunto, sem resumir e sem pular nada. Assuntos separados por ponto viram itens separados. Quando for um tema com subitens, deixe tudo em UM item só, no formato "Tema: subitem; subitem; subitem", com os subitens separados por ponto e vírgula (ex.: "Banco de dados: características de um SGBD; modelo relacional; SQL"). Os subitens viram a lista do que o aluno marca ao estudar.
 5. O nome da matéria deve ser IGUAL em "distribuicao" e em "materias". Se os conhecimentos específicos mudam de cargo para cargo, use "Conhecimentos Específicos - Nome do Cargo".
 6. Se o edital só dá o total de um bloco com várias matérias (ex.: "Conhecimentos Gerais: 30 questões"), use o nome do bloco em "materia" e liste as matérias dele em "materiasDoBloco". Não divida as questões por conta própria.
 7. Números sem texto (40, 2.5). Datas no formato AAAA-MM-DD. "tipo" do mínimo: "acertos", "pontos" ou "porcentagem".
 8. "pagina" é a página do PDF onde está a informação.
 9. Se houver retificação junto, vale a retificação, e diga isso em "observacoes".
+10. Se o edital elimina quem zera alguma matéria ("não zerar em nenhum componente"), o "minimo" de cada matéria é {"valor": 1, "tipo": "acertos"}.
 
 FORMATO
 {
@@ -4614,6 +4651,7 @@ function saveEdital() {
   const dup = l => { const s = new Set(); return l.find(x => { const k = edKey(x.nome); if (s.has(k)) return true; s.add(k); }); }, rep = dup(d.materias) || dup(d.cargos);
   if (rep) { err(`"${rep.nome}" aparece duas vezes. Junte em um só.`); return; }
   const picks = edExamDiffs().filter(x => document.getElementById('edx_' + x.k)?.checked).map(x => x.k), old = getEdital(id), now = Date.now();
+  { const det = {}; ((old && old.materias) || []).forEach(m => m.topics.forEach(t => { if (t.det) det[t.id] = t.det; })); d.materias.forEach(m => m.topics.forEach(t => { if (det[t.id]) t.det = det[t.id]; })); } // o detalhamento dos assuntos continua
   if (id === DEFAULT_EXAM && picks.includes('date') && !confirm('Mudar a data da prova da SETEC muda também o seu cronograma. Continuar?')) return;
   const item = Object.assign({}, old || {}, d, { id: 'ed_' + id, exam: id, v: 1, src: _ed.src || 'manual', createdAt: (old && old.createdAt) || now, updatedAt: now });
   state.editais = [...(state.editais || []).filter(x => x && x.id !== item.id), item];
@@ -4654,6 +4692,25 @@ function splitTimerAtMidnight(wasRunning) {
   return true;
 }
 /* Troca a matéria sem parar o cronômetro: o tempo até aqui fica na matéria anterior */
+/* Põe um valor numa lista de matérias; se o nome não existe nela, usa a matéria do edital que corresponde */
+function pickSubjOption(el, s) {
+  if (el.value === s || el.dataset.for === s && el.value) return;
+  const has = v => [...el.options].some(o => o.value === v);
+  let v = has(s) ? s : matPick(curExam(), { subj: s }); if (!has(v)) el.add(new Option(v, v));
+  el.value = v; el.dataset.for = s;
+}
+/* As listas de matéria das telas seguem o concurso aberto */
+function syncSubjSelects() {
+  const M = viewAll() ? null : examMats(curExam()), base = (M ? M.map(x => x.nome) : SUBJS), key = base.join('|');
+  [['homeTimerSubj', 0], ['sessSubjSelect', 0], ['revSubjFilter', 1], ['errSubjFilter', 2]].forEach(([id, k]) => {
+    const el = document.getElementById(id); if (!el || (el.dataset.key || SUBJS.join('|')) === key) return;
+    const cur = el.value; el.dataset.key = key; delete el.dataset.for;
+    el.innerHTML = (k ? '<option value="">Todas matérias</option>' : '') + base.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('') + (k === 2 ? '<option value="__other__">A classificar / Outros</option>' : '');
+    if (k) el.value = base.includes(cur) || cur === '__other__' && k === 2 ? cur : ''; else pickSubjOption(el, timer.subj);
+  });
+}
+/* Grava a matéria escolhida numa lista: a geral em subj e, se for de edital, também em mat */
+function setSubj(o, v, ex) { const r = subjMat(v, ex); o.subj = r.subj; if (r.mat) o.mat = r.mat; else delete o.mat; return o; }
 function setTimerSubj(s) {
   if (!s || s === timer.subj) return;
   const cur = timerElapsedSec(); timer.subjSec = timer.subjSec || {};
@@ -4670,7 +4727,7 @@ function syncTimerUI() {
   const txt = timer.mode==='stopwatch' ? fmtClockHMS(timer.elapsedSec) : ((timer.mode==='exam' || timer.leftSec >= 3600) ? fmtClockHMS(timer.leftSec) : fmtClock(timer.leftSec));
   ['homeTimerClock','sessTimerClock','focusClock','floatClock','expTimerClock','headerLiveClock'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=txt; });
   ['floatSubj','headerLiveSubj'].forEach(id=>{ const el=document.getElementById(id); if(el) el.textContent=timer.subj; });
-  ['homeTimerSubj','sessSubjSelect'].forEach(id=>{ const el=document.getElementById(id); if(el && el.value!==timer.subj) el.value=timer.subj; });
+  ['homeTimerSubj','sessSubjSelect'].forEach(id=>{ const el=document.getElementById(id); if(el) pickSubjOption(el, timer.subj); });
   const refEl = document.getElementById('homeTimerActivityRef');
   if (refEl) {
     if (timer.activityTopic) {
@@ -4928,16 +4985,18 @@ function finishQuestionLap(ok) {
   qTimer.sec=0; saveState(); syncTimerUI();
   showToast(`Questão: ${elapsed}s (${ok?'Acerto':'Erro'}) · somado ao tempo de estudo!`);
 }
-function creditAutoStudyTime(subj, sec, label, ex) {
+/* Matéria do edital de uma questão do banco ('' quando não dá para saber) */
+function qMat(q, ex) { const M = examMats(ex); if (!M) return ''; const n = matFinder(ex, M)({ subj: q.subj, mat: q.mat, tid: q.exam === ex && q.tid || questionTid(q, ex) || q.tid }); return M.some(x => x.nome === n) ? n : ''; }
+function creditAutoStudyTime(subj, sec, label, ex, mat) {
   if (!sec || sec < 1) return;
   if (typeof timer !== 'undefined' && timer.running) return;
   const todayISO = getTodayISO();
   state.autoSubjSec[subj] = (state.autoSubjSec[subj]||0) + sec;
   const addMin = sec / 60;
   // Group into a rolling auto-session for today + subject
-  const exam = ex || curExam(), existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && s.autoQ && inExam(s, exam));
+  const exam = ex || curExam(), existing = state.customSessions.find(s => s.date===todayISO && s.subj===subj && (s.mat||'')===(mat||'') && s.autoQ && inExam(s, exam));
   if (existing) existing.min = +(existing.min + addMin).toFixed(1);
-  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj+(exam === DEFAULT_EXAM ? '' : '_'+exam), ts: Date.now(), date:todayISO, subj, topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam, autoQ:true });
+  else state.customSessions.unshift({ id:'auto_'+todayISO+'_'+subj+(exam === DEFAULT_EXAM ? '' : '_'+exam)+(mat ? '_'+hashStr(edKey(mat)) : ''), ts: Date.now(), date:todayISO, subj, ...(mat ? { mat } : {}), topic: label || 'Resolução de questões (automático)', min: +addMin.toFixed(1), exam, autoQ:true });
   saveState();
 }
 function renderQuestionLaps() {
@@ -4975,7 +5034,7 @@ function openExpandedTimerModal() {
       <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
         <span style="font-size:12px;color:var(--text-muted);font-weight:600;">Matéria:</span>
         <select class="select-box" style="width:auto;padding:4px 10px;font-size:12px;font-weight:700;" onchange="setTimerSubj(this.value)">
-          ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${timer.subj===s?'selected':''}>${s}</option>`).join('')}
+          ${subjOptions(curExam(), timer.subj)}
         </select>
         <span class="badge ${isFree?'success':(timer.mode==='exam'?'danger':'primary')}">${isFree?'Livre · Progressivo ↑':(timer.mode==='exam'?'Prova real · Regressivo ↓':'Regressivo ↓')}</span>
       </div>
@@ -5085,8 +5144,9 @@ function startExamTimer(totalMin, label, autoStart) {
 function setTimerMode(mode, btn) { if (mode===timer.mode) return; if (timerElapsedSec() >= 60 && !confirm('Trocar o tipo de cronômetro zera o tempo atual. Finalize a sessão antes se quiser salvar. Trocar mesmo assim?')) return; clearInterval(timer.interval); timer.running=false; clearTimerSegments(); timer.mode=mode; timer.elapsedSec=0; timer.leftSec=mode==='countdown'?50*60:25*60; timer.totalSec=timer.leftSec; persistTimerState(); syncTimerUI(); }
 function resetTimer() { clearInterval(timer.interval); timer.running=false; timer.elapsedSec=0; timer.leftSec=timer.totalSec; timer.activityTopic=''; timer.activityPlanMin=0; timer.activityId=''; timer.activityTid=''; clearTimerSegments(); persistTimerState(); syncTimerUI(); }
 function startActivityTimer(subj, topic, mins, activityId) {
-  const cleanSubj = SUBJS.includes(subj) ? subj : 'Português';
-  const cleanTopic = String(topic || '').trim();
+  const tk0 = activityId && (state.todayTasks || []).find(t => t && t.id === activityId), ex0 = tk0 && examById(examOf(tk0)) ? examOf(tk0) : curExam(), EM = examMats(ex0);
+  const cleanTopic = String(topic || '').trim(), edT = EM ? EM.flatMap(x => x.m.topics.map(t => ({ t, nome: x.nome }))).find(x => (tk0 && tk0.tid === x.t.id) || edKey(x.t.nome) === edKey(cleanTopic)) : null;
+  const cleanSubj = EM ? (tk0 && tk0.mat) || (edT && edT.nome) || matPick(ex0, { subj }) || EM[0].nome : SUBJS.includes(subj) ? subj : 'Português';
   const planMin = Math.max(0, Number(mins) || 0);
   const actId = String(activityId || '');
   if (timer.running && timer.mode === 'stopwatch' && timer.subj === cleanSubj && timer.activityTopic === cleanTopic && (!actId || timer.activityId === actId)) {
@@ -5102,7 +5162,7 @@ function startActivityTimer(subj, topic, mins, activityId) {
   timer.activityTopic = cleanTopic;
   timer.activityPlanMin = planMin;
   timer.activityId = actId;
-  const matchedTopic = (typeof resolveTopicByName === 'function' && cleanTopic) ? resolveTopicByName(cleanTopic, cleanSubj) : null;
+  const matchedTopic = edT ? { topic: edT.t } : EM ? null : (typeof resolveTopicByName === 'function' && cleanTopic) ? resolveTopicByName(cleanTopic, cleanSubj) : null;
   timer.activityTid = matchedTopic && matchedTopic.topic ? matchedTopic.topic.id : '';
   const fg = document.getElementById('focusGoalText');
   if (fg) fg.textContent = cleanTopic ? (planMin ? `${cleanTopic} (ref. ${planMin} min)` : cleanTopic) : cleanSubj;
@@ -5145,7 +5205,7 @@ function stopTimerAndSave() {
       const mins = Math.max(1, Math.round(secVal / 60));
       const useAct = Boolean(actTopic && (isExamMode || subjName === actSubj));
       state.customSessions.unshift({
-        id: base + '_' + idxSuffix, ts: endMs + idxSuffix, date: dateStr, subj: finalSubj,
+        id: base + '_' + idxSuffix, ts: endMs + idxSuffix, date: dateStr, ...subjMat(finalSubj, exam),
         topic: useAct ? actTopic : finalSubj,
         tid: useAct ? actTid : '',
         activityId: useAct ? actId : '',
@@ -5185,12 +5245,12 @@ function stopTimerAndSave() {
 }
 /* Adicionar tempo de estudo à mão (esqueci de ligar o cronômetro) */
 function openAddTimeModal(defaultSubj) {
-  const subj = defaultSubj || (SUBJS.includes(timer.subj) ? timer.subj : 'Português');
+  const subj = defaultSubj || (subjNames(curExam()).includes(timer.subj) || SUBJS.includes(timer.subj) ? timer.subj : 'Português');
   openModal(`
     <h3 style="font-size:18px;margin-bottom:4px;">Adicionar tempo de estudo</h3>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Para quando você esqueceu de ligar o cronômetro.</p>
     <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="atSubj" style="margin-top:3px;">${SUBJS.map(s => `<option ${s === subj ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="atSubj" style="margin-top:3px;">${subjOptions(curExam(), !examMats(curExam()) || subjNames(curExam()).includes(matPick(curExam(), { subj })) ? subj : '')}</select></div>
       <div><label style="font-size:12px;font-weight:600;">Data</label><input class="input" type="date" id="atDate" value="${getTodayISO()}" style="margin-top:3px;" /></div>
     </div>
     <label style="font-size:12px;font-weight:600;">Quanto tempo</label>
@@ -5207,8 +5267,8 @@ function saveAddTime() {
   if (!min) { showToast('Informe o tempo.'); return; }
   const subj = document.getElementById('atSubj').value, date = document.getElementById('atDate').value || getTodayISO();
   const tIn = (document.getElementById('atTopic').value || '').trim();
-  const tp = tIn ? getTopics().find(t => t.subj === subj && topicNameIs(t, tIn)) : null;
-  state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, subj, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: curExam(), n: 0, a: 0, src: 'manual' });
+  const sm = subjMat(subj, curExam()), tp = !tIn ? null : examMats(curExam()) ? examTopicList(curExam()).find(t => edKey(t.name) === edKey(tIn)) : getTopics().find(t => t.subj === subj && topicNameIs(t, tIn));
+  state.customSessions.unshift({ id: 'mt' + Date.now(), ts: Date.now(), date, ...sm, topic: tp ? tp.name : (tIn || subj), tid: tp ? tp.id : '', min, exam: curExam(), n: 0, a: 0, src: 'manual' });
   saveState(); closeModal();
   renderHome(); if (currentView === 'hoje') buildHomeCharts(); else goView(currentView);
   showToast('Tempo adicionado: ' + subj + ' ' + fmtHM(min));
@@ -5330,7 +5390,7 @@ function openEditQuestionMetaModal(qid) {
   openModal(`
     <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Editar matéria / assunto</h3>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Agora: <strong>${escHtml(q.subj || 'sem matéria')}</strong> · ${escHtml(q.topic || 'sem assunto')}<br>A alteração também vale no <strong>Caderno de erros</strong>.</p>
-    ${classSelectHtml('eqmClass', q.tid ? 't:' + q.tid : (MAIN_SUBJS.includes(q.subj) ? 's:' + q.subj : ''), 'style="width:100%;margin-bottom:12px;"')}
+    ${classSelectHtml('eqmClass', classCur(q, examOf(q)), 'style="width:100%;margin-bottom:12px;"', examOf(q))}
     <label style="font-size:12px;font-weight:700;">Nome do assunto (opcional, se quiser escrever o seu)</label>
     <input class="input" id="eqmTopic" value="" placeholder="Ex.: Crimes contra a Administração Pública" style="margin:4px 0 14px;" />
     <div style="display:flex;justify-content:flex-end;gap:8px;">
@@ -5345,13 +5405,13 @@ function saveEditQuestionMeta(qid) {
   const own = (document.getElementById('eqmTopic')?.value || '').trim();
   const cq = (state.customQuestions || []).find(x => x.id === qid);
   const nameFor = old => own || c.topic || (isGenericTopic(old) ? c.subj : old);
-  if (cq) Object.assign(cq, { subj: c.subj, topic: nameFor(cq.topic), tid: c.tid, metaManual: true });
+  if (cq) { delete cq.mat; Object.assign(cq, { subj: c.subj, topic: nameFor(cq.topic), tid: c.tid, metaManual: true }, classMatPatch(c)); }
   state.errorMetaOverrides = state.errorMetaOverrides || {};
   getErrorsForQid(qid).forEach(e => {
     const topic = nameFor(e.topic);
-    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid };
+    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid, ...classMatPatch(c) };
     const ce = (state.customErrors || []).find(x => x.id === e.id);
-    if (ce) Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true });
+    if (ce) { delete ce.mat; Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true }, classMatPatch(c)); }
   });
   afterClassify('Matéria e assunto atualizados no banco e no Caderno de erros!');
 }
@@ -5439,8 +5499,17 @@ function getWrongPracticeIds(practice) {
   ]);
   return new Set([...ids].filter(id => idSet.has(id)));
 }
+/* Praticar num concurso com edital: a escolha é pelas matérias e assuntos dele. Questões iguais de outros concursos entram junto */
+function solverEdMat() { return (examMats(curExam()) || []).find(m => m.nome === solverFilter.subj) || null; }
+function solverEdFix() { // escolha que sobrou de outro concurso não esconde as questões deste
+  const M = !viewAll() && examMats(curExam()), t = /^a_/.test(solverFilter.tid || '') ? edTopicById(solverFilter.tid) : null;
+  if (/^a_/.test(solverFilter.tid || '') && (!M || !t || t.exam !== curExam())) { solverFilter.tid = ''; solverFilter.topicLabel = ''; }
+  if (solverFilter.subj && !SUBJS.includes(solverFilter.subj) && !(M && solverEdMat())) solverFilter.subj = '';
+  return M || null;
+}
 function getFilteredSolverList() {
   let list = getPracticeQuestions();
+  const edM = solverEdFix();
   if (solverFilter.workoutIds) {
     const byId = new Map(list.map(q => [q.id, q]));
     return solverFilter.workoutIds.map(id => byId.get(id)).filter(Boolean);
@@ -5449,8 +5518,11 @@ function getFilteredSolverList() {
     const nb = state.notebooks.find(n=>n.id===solverFilter.notebookId);
     if (nb) list = list.filter(q=>nb.qIds.includes(q.id));
   }
+  const edX = edM && solverEdMat();
+  if (/^a_/.test(solverFilter.tid || '')) { const s = new Set(edTopicQids(solverFilter.tid)); return list.filter(q => s.has(q.id) && (!solverFilter.lv || (q.lv || 'M') === solverFilter.lv)); }
   if (solverFilter.tid) list = list.filter(q => q.tid === solverFilter.tid);
-  if (solverFilter.subj) list = list.filter(q=>q.subj===solverFilter.subj);
+  if (edX) { const s = new Set(edX.m.topics.flatMap(t => edTopicQids(t.id))); list = list.filter(q => s.has(q.id) || inExam(q, curExam()) && q.mat === edX.nome); }
+  else if (solverFilter.subj) list = list.filter(q=>q.subj===solverFilter.subj);
   if (solverFilter.lv) {
     list = list.filter(q => (q.lv || 'M') === solverFilter.lv);
   }
@@ -5592,7 +5664,7 @@ function submitSolverAnswer(oi) {
   markSolved(q, isOk, exam);
   if (q.savedOnly) q.savedOnly = false;
   // AUTO-LOG time to subject & today's study time!
-  creditAutoStudyTime(q.subj, Math.max(5, solverSec), `Questões · ${q.subj} (tempo automático)`, exam);
+  { const mt = qMat(q, exam); creditAutoStudyTime(q.subj, Math.max(5, solverSec), `Questões · ${mt || q.subj} (tempo automático)`, exam, mt); }
   const linked = getErrorsForQid(q.id).filter(e => inExam(e, exam));
   let promotedConcept = 0;
   if (!isOk) {
@@ -5667,7 +5739,7 @@ function nextSolverQ(skipped) {
   const prevList = getFilteredSolverList();
   if (skipped && solverSec >= 3 && prevList.length) {
     const q = prevList[solverIdx % prevList.length];
-    creditAutoStudyTime(q.subj, solverSec, `Questões · ${q.subj} (tempo automático)`);
+    const mt = qMat(q, curExam()); creditAutoStudyTime(q.subj, solverSec, `Questões · ${mt || q.subj} (tempo automático)`, curExam(), mt);
   }
   const prevPin = solverPinId;
   solverPinId = null;
@@ -6192,9 +6264,11 @@ function renderQSubtab() {
     const solvedCnt = allQs.filter(q => !!solvedMap[q.id]).length;
     const realCnt = allQs.filter(q => q.real === true && (solverFilter.showSolved || !solvedMap[q.id])).length;
     const wrongCnt = getWrongPracticeIds(allQs).size;
-    const topicsPool = getTopics().filter(t => !solverFilter.subj || t.subj === solverFilter.subj);
+    const edMs = solverEdFix(), edSel = edMs && solverEdMat();
+    const topicsPool = edMs ? examTopicList(curExam()).filter(t => !solverFilter.subj || (edSel ? t.mat === edSel.nome : t.subj === solverFilter.subj)).map(t => Object.assign({}, t, { subj: (edMs.find(m => m.nome === t.mat) || {}).curto || t.subj, name: topicShort(t) })) : getTopics().filter(t => !solverFilter.subj || t.subj === solverFilter.subj);
     const topicQCounts = {};
-    allQs.forEach(q => { if (q.tid) topicQCounts[q.tid] = (topicQCounts[q.tid] || 0) + 1; });
+    if (edMs) topicsPool.forEach(t => { topicQCounts[t.id] = edTopicQids(t.id).length; });
+    else allQs.forEach(q => { if (q.tid) topicQCounts[q.tid] = (topicQCounts[q.tid] || 0) + 1; });
     const topicsWithQ = topicsPool.filter(t => topicQCounts[t.id] > 0);
     const currentList = getFilteredSolverList();
     const extraActiveCnt = (solverFilter.lv ? 1 : 0) + (solverFilter.onlyStudied ? 1 : 0) + (solverFilter.onlyReview ? 1 : 0) + (solverFilter.showSolved ? 1 : 0);
@@ -6211,10 +6285,10 @@ function renderQSubtab() {
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <select class="select-box" id="solverSubjSelect" aria-label="Matéria" style="width:auto;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.subj=this.value;solverFilter.tid='';solverFilter.topicLabel='';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
               <option value="" ${!solverFilter.subj?'selected':''}>Todas as matérias</option>
-              <option ${solverFilter.subj==='Português'?'selected':''}>Português</option>
+              ${edMs ? edMs.map(m => `<option value="${escHtml(m.nome)}" ${solverFilter.subj===m.nome?'selected':''}>${escHtml(m.curto)}</option>`).join('') : `<option ${solverFilter.subj==='Português'?'selected':''}>Português</option>
               <option ${solverFilter.subj==='Matemática'?'selected':''}>Matemática</option>
               <option ${solverFilter.subj==='Específicos'?'selected':''}>Específicos</option>
-              <option ${solverFilter.subj==='Informática'?'selected':''}>Informática</option>
+              <option ${solverFilter.subj==='Informática'?'selected':''}>Informática</option>`}
             </select>
             <select class="select-box" id="solverTopicSelect" aria-label="Assunto" style="width:auto;max-width:240px;padding:6px 10px;" onchange="solverPinId=null;solverFilter.workoutIds=null;solverFilter.tid=this.value;const opt=this.options[this.selectedIndex];solverFilter.topicLabel=this.value?(opt.dataset.tname||opt.textContent):'';solverIdx=0;solverCut={};solverAnswered=null;renderQSubtab();">
               <option value="" ${!solverFilter.tid?'selected':''}>Todos os assuntos</option>
@@ -7453,8 +7527,9 @@ function logBankAnswer(q, ok, ex) {
   const d = getTodayISO(), real = isBankReal(q), since = getNotaCfg().sinceTs || 0, cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid);
   if (q.savedOnly && real) q.countedInNota = true;
   const exam = ex || curExam(), tid = exam === DEFAULT_EXAM ? '' : questionTid(q, exam); // SETEC: o assunto já vem de solvedQIds
-  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.tid || '') === tid && inExam(x, exam) && entryTs(x) >= since);
-  if (!e) { e = { id: 'qb_' + Date.now() + (tid ? '_' + tid : ''), d, ts: Date.now(), subj: q.subj, tid, cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
+  const mt = tid ? '' : qMat(q, exam); // sem assunto, guarda pelo menos a matéria do edital
+  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.tid || '') === tid && (x.mat || '') === mt && inExam(x, exam) && entryTs(x) >= since);
+  if (!e) { e = { id: 'qb_' + Date.now() + (tid ? '_' + tid : mt ? '_' + hashStr(edKey(mt)) : ''), d, ts: Date.now(), subj: q.subj, ...(mt ? { mat: mt } : {}), tid, cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
 }
 /* Recupera as questões do banco respondidas em 09/12/2026 num aparelho com versão antiga (que não registrava o dia). Fora da nota. */
@@ -7541,7 +7616,7 @@ function calcNotaEdital(c, rows) {
   const acertos = D.length && !semQ.length ? D.reduce((s, r, i) => s + r.q * rows[i].p, 0) : null, totalQ = acertos == null ? null : D.reduce((s, r) => s + r.q, 0);
   if (falta.length) return { falta, acertos, totalQ };
   // k[i] = quanto a linha i vale na nota inteira (soma 1)
-  const media = c.pesoModo === 'media', soma = D.reduce((s, r) => s + r.q * r.peso, 0), max = media ? c.totalPts || 100 : soma, W = Object.values(g).reduce((s, l) => s + D[l[0]].peso, 0);
+  const media = c.pesoModo === 'media', soma = D.reduce((s, r) => s + r.q * r.peso, 0), max = media ? c.totalPts || 100 : c.totalPts && edSoArredondou(soma, c.totalPts, totalQ) ? c.totalPts : soma, W = Object.values(g).reduce((s, l) => s + D[l[0]].peso, 0);
   const k = D.map(r => media ? r.peso / W * r.q / g[gk(r)].reduce((s, i) => s + D[i].q, 0) : r.q * r.peso / soma);
   const pct = k.reduce((s, x, i) => s + x * rows[i].p, 0);
   // Margem de 8 em 10 vezes: incerteza do acerto medido + a sorte normal de uma prova com poucas questões
@@ -7604,7 +7679,8 @@ function edTemDesconto(txt) {
 function computeNotaEdital(exam) {
   const d = exam === DEFAULT_EXAM ? null : getEdital(exam); if (!d) return null;
   const cs = d.cargos.filter(c => c.meu);
-  return { d, cargos: (cs.length || d.cargos.length !== 1 ? cs : d.cargos).map(c => { const e = notaRowsEdital(exam, c); return Object.assign({ c, tem: e.rows.some(r => r.tem), desconto: edTemDesconto([c.calculo, d.obs].join('. ')) }, e, calcNotaEdital(c, e.rows)); }) };
+  const zera = c => edNaoZerar(c.calculo + '. ' + d.obs) ? Object.assign({}, c, { dist: c.dist.map(r => r.min ? r : Object.assign({}, r, { min: { valor: 1, tipo: 'acertos' } })) }) : c;
+  return { d, cargos: (cs.length || d.cargos.length !== 1 ? cs : d.cargos).map(zera).map(c => { const e = notaRowsEdital(exam, c); return Object.assign({ c, tem: e.rows.some(r => r.tem), desconto: edTemDesconto([c.calculo, d.obs].join('. ')) }, e, calcNotaEdital(c, e.rows)); }) };
 }
 const NOTA_CONF = { alta: ['success', 'Confiança alta'], media: ['primary', 'Confiança média'], baixa: ['warn', 'Confiança baixa'] };
 function fmtNotaEd(v, x) { const dec = x.max <= 20 || x.conf !== 'baixa' ? 1 : 0; return v.toFixed(dec).replace('.', ','); }
@@ -7795,7 +7871,13 @@ const TL_RULES = {
 /* Família da matéria do edital. Raciocínio Lógico sozinho não é Matemática inteira: só liga com o assunto Raciocínio lógico */
 function edFam(nome) { const k = edKey(nome); return /portugues/.test(k) ? 'port' : /matematica|raciocinio logico/.test(k) ? 'mat' : /informatica/.test(k) ? 'info' : 'esp'; }
 const ED_FAM_SUBJ = { port: 'Português', mat: 'Matemática', info: 'Informática', esp: 'Específicos' };
+const _atlMemo = new Map();
 function autoTopicLink(nome, fam) {
+  const k = fam + '|' + nome; let r = _atlMemo.get(k);
+  if (!r) { r = autoTopicLinkCalc(nome, fam); _atlMemo.set(k, r); }
+  return { s: r.s, to: r.to.slice() };
+}
+function autoTopicLinkCalc(nome, fam) {
   let s = ' ' + edKey(nome).replace(/[–—]/g, '-').replace(/[():;,.]+(?=\s|$)|[()]/g, ' ').replace(/\s+/g, ' ') + ' ', narrow = false; const to = [];
   (TL_RULES[fam] || []).forEach(([re, ids, part]) => {
     const r = new RegExp('(^|[^a-z0-9])(' + re.source + ')(?=[^a-z0-9]|$)', 'g');
@@ -7849,24 +7931,119 @@ function evidenceFit(r, id, X) {
   return x.link.s === 'parcial' && (x.link.to.includes(r.tid) || (hub && x.link.to.includes(hub))) ? 1 : 0;
 }
 function sumEv(l) { return l.reduce((o, r) => ({ min: o.min + r.min, n: o.n + r.n, a: o.a + r.a }), { min: 0, n: 0, a: 0 }); }
+/* ==================== MATÉRIAS DO EDITAL EM TODO O SITE ====================
+   - A SETEC e a tela "Todos" usam as matérias de sempre. Nos outros concursos, gráficos, listas e escolhas usam as matérias do edital
+     que o cargo marcado como "vou prestar" cobra.
+   - Cada registro continua guardando a matéria geral (subj: Português, Matemática, Específicos, Informática), que é o que permite
+     aproveitar entre concursos. A matéria do edital vai em "mat" ou sai do assunto (tid). */
+const MAT_COLS = { port: '#7C3AED', mat: '#2563EB', info: '#0284C7', esp: '#C026D3' }, MAT_MAIS = ['#0D9488', '#B45309', '#DB2777', '#64748B', '#4D7C0F', '#4338CA'];
+function examMats(ex) {
+  const d = !ex || ex === 'ALL' || ex === DEFAULT_EXAM ? null : getEdital(ex); if (!d || !(d.materias || []).length) return null;
+  const uses = cs => new Set(cs.flatMap(c => c.dist.flatMap(r => (r.materias.length ? r.materias : [r.nome]).map(edKey)))), A = uses(d.cargos.filter(c => c.meu)), T = uses(d.cargos);
+  const l = d.materias.filter(m => !A.size || A.has(edKey(m.nome)) || !T.has(edKey(m.nome))); // só sai a matéria que é de outro cargo
+  const isE = m => /^conhecimentos especificos/.test(edKey(m.nome)), um = l.filter(isE).length === 1, used = new Set(); let i = 0;
+  return l.map(m => {
+    const fam = edFam(m.nome), main = fam === 'mat' ? !/^raciocinio/.test(edKey(m.nome)) : fam !== 'esp' || isE(m);
+    return { m, id: m.id, nome: m.nome, fam, subj: ED_FAM_SUBJ[fam], curto: um && isE(m) ? 'Conhecimentos Específicos' : m.nome, col: main && !used.has(fam) ? (used.add(fam), MAT_COLS[fam]) : MAT_MAIS[i++ % MAT_MAIS.length] };
+  });
+}
+/* Devolve a função que diz a qual matéria do edital um registro pertence */
+function matFinder(ex, M) {
+  const byK = {}, byT = {}, rowOf = {}, X = topicLinks(); // rowOf: linha da prova que é uma matéria só, com outro nome
+  getEdital(ex).cargos.forEach(c => c.dist.forEach(r => { if (r.materias.length === 1) { const m = M.find(x => edKey(x.nome) === edKey(r.materias[0])); if (m) rowOf[edKey(r.nome)] = m.nome; } }));
+  M.forEach(x => { byK[edKey(x.nome)] = x.nome; x.m.topics.forEach(t => { byT[t.id] = x.nome; }); });
+  ['total', 'parcial'].forEach(s => M.forEach(x => x.m.topics.forEach(t => { const l = X[t.id] && X[t.id].link; if (l && l.s === s) l.to.forEach(i => { if (!byT[i]) byT[i] = x.nome; }); })));
+  return e => {
+    if (e.mat) { const k = edKey(e.mat); if (byK[k]) return byK[k]; if (rowOf[k]) return rowOf[k]; const l = M.filter(x => x.fam === edFam(e.mat)); return l.length === 1 ? l[0].nome : e.mat; }
+    if (e.tid && byT[e.tid]) return byT[e.tid];
+    const s = e.subj || '', f = Object.keys(ED_FAM_SUBJ).find(k => ED_FAM_SUBJ[k] === s);
+    if (byK[edKey(s)]) return byK[edKey(s)];
+    if (!f) return !s || s === 'Geral' ? 'Sem matéria' : s;
+    let l = M.filter(x => x.fam === f); if (f === 'mat' && l.length > 1) l = l.filter(x => !/^raciocinio/.test(edKey(x.nome)));
+    return l.length === 1 ? l[0].nome : l.length ? s + ' (sem matéria marcada)' : s + ' (fora deste edital)';
+  };
+}
+/* Horas, questões e erros por matéria do edital. null = usar as matérias de sempre */
+function matTotals(ex, from) {
+  const M = examMats(ex); if (!M) return null;
+  const of = matFinder(ex, M), g = {}, at = n => g[n] || (g[n] = { min: 0, n: 0, a: 0, rn: 0, ra: 0, et: 0, ep: 0 }), ok = (x, d) => inScope(x, ex) && (!from || String(d || '') >= from);
+  (state.customSessions || []).forEach(s => { if (Number(s.min) && ok(s, s.date)) at(of(s)).min += Number(s.min); });
+  (state.qLog || []).forEach(e => { if (!(e.n > 0) || !ok(e, e.d)) return; const x = at(of(e)); x.n += e.n; x.a += e.a; if (e.real) { x.rn += e.n; x.ra += e.a; } });
+  getAllErrors().forEach(e => { if (!ok(e, e.date)) return; const x = at(of(e)); x.et++; if (isErrPend(e)) x.ep++; });
+  return M.map(x => Object.assign({ s: x.nome, lbl: x.curto, col: x.col }, at(x.nome))).concat(Object.keys(g).filter(n => !M.some(x => x.nome === n)).map(n => Object.assign({ s: n, lbl: n, col: '#94A3B8', extra: true }, g[n])));
+}
+/* Texto escolhido numa lista de matérias → { subj, mat } para gravar */
+function subjMat(v, ex) {
+  const x = (examMats(ex) || []).find(m => edKey(m.nome) === edKey(v));
+  if (x) return { subj: x.subj, mat: x.nome };
+  if (!v || v === 'Geral' || SUBJS.includes(v)) return { subj: v || 'Geral' };
+  for (const d of state.editais || []) { const m = (d.materias || []).find(y => edKey(y.nome) === edKey(v)); if (m) return { subj: ED_FAM_SUBJ[edFam(m.nome)], mat: m.nome }; }
+  return { subj: ED_FAM_SUBJ[edFam(v)] };
+}
+/* A opção da lista que corresponde a um registro (ou a "Português", que no edital pode ser "Língua Portuguesa") */
+function matPick(ex, e) { const M = examMats(ex); if (!M) return e.subj || ''; const n = matFinder(ex, M)(e); return M.some(x => x.nome === n) ? n : e.subj || ''; }
+function subjNames(ex) { const M = examMats(ex); return M ? M.map(x => x.nome) : SUBJS; }
+function subjOptions(ex, cur) {
+  const l = subjNames(ex), c = l.includes(cur) || !cur ? cur : matPick(ex, { subj: cur });
+  return (c && !l.includes(c) ? [c, ...l] : l).map(s => `<option value="${escHtml(s)}" ${s === c ? 'selected' : ''}>${escHtml(s)}</option>`).join('');
+}
+function jsq(s) { return escHtml(String(s || '').replace(/\\/g, '').replace(/'/g, "\\'")); }
+/* ---- Partes de um assunto (o que pode cair) ---- */
+function edCut(s, sep) {
+  const o = []; let d = 0, c = '';
+  for (const ch of s) { if (ch === '(') d++; else if (ch === ')') d = Math.max(0, d - 1); if (!d && ch === sep) { o.push(c); c = ''; } else c += ch; }
+  return o.concat(c).map(x => x.trim().replace(/[.;,\s]+$/, '')).filter(x => x.length > 1);
+}
+/* "Tema: a; b; c" → título "Tema" e as partes a, b, c. Sem lista no texto, volta sem partes */
+function edParts(nome) {
+  const s = edTxt(nome, 3000), c = s.indexOf(': '), tr = s.search(/ [-–] /), dois = c > 2 && c <= 110, i = dois ? c : tr > 2 && tr <= 80 ? tr : -1; // "Tema: a, b" ou "Tema - a, b"
+  const head = i > 0 ? s.slice(0, i) : '', body = head ? s.slice(i + (dois ? 2 : 3)) : s;
+  let p = edCut(body, ';');
+  if (p.length < 2) p = body.split(/\.\s+(?=[A-ZÀ-Ú])/).map(x => x.trim().replace(/\.$/, '')).filter(x => x.length > 1);
+  if (p.length < 2 && head) p = edCut(body, ',');
+  return p.length > 1 ? { t: (head || s).replace(/,\s*(abordando|envolvendo|incluindo)$/i, ''), cai: p } : { t: s, cai: [] };
+}
+/* Base e partes: detalhado com a IA > lista que está no texto do edital > mapa da SETEC, quando o assunto é igual.
+   Do mapa da SETEC não vêm "como a banca cobra" nem "pare aqui", que são da banca e do edital dela */
+function topicDetail(x) {
+  const det = x.t.det || {}, p = edParts(x.t.nome), ck = state.edParteChecks || {}, cards = [];
+  if (x.link.s === 'total') x.link.to.forEach(i => { const t = getTopics().find(k => k.id === i), c = t && findMapaScopeForTopic(t.subj, t.name); if (c && !cards.includes(c)) cards.push(c); });
+  const limpo = s => !/indepac|setec/i.test(s), ia = (det.cai || []).length > 0;
+  let src = ia ? 'ia' : p.cai.length ? 'edital' : '', cai = (ia ? det.cai : p.cai).map(t => ({ t, mk: '' }));
+  if (!cai.length && cards.length) { src = 'setec'; cai = cards.flatMap(c => c.cai.map((t, i) => ({ t, mk: c.code + '_' + i })).filter(y => limpo(y.t))); }
+  cai.forEach(y => { y.k = x.t.id + '_' + hashStr(edKey(y.t)); y.on = y.k in ck ? !!ck[y.k] : !!(y.mk && (state.mapaChecks || {})[y.mk]); });
+  return { title: p.t, base: det.base || cards.map(c => c.base || '').filter(b => b && limpo(b)).join(' '), cobra: det.cobra || '', pare: det.pare || '', cai, src, done: cai.filter(y => y.on).length };
+}
+/* Assuntos do edital de um concurso no formato dos da SETEC, já com acerto, tempo e nível */
+function examTopicList(ex) {
+  const c = examCoverage(ex), d = getEdital(ex); if (!c) return [];
+  const cargo = d.cargos.filter(k => k.meu).map(k => k.nome).join(' / ') || 'Ambos', q = {};
+  d.cargos.filter(k => k.meu).forEach(k => k.dist.forEach(r => { if (r.q) (r.materias.length ? r.materias : [r.nome]).forEach((n, i, l) => { q[edKey(n)] = r.q / l.length; }); }));
+  return c.mats.flatMap(m => m.topics.map(t => ({ id: t.t.id, subj: ED_FAM_SUBJ[edFam(m.m.nome)], mat: m.m.nome, matQ: q[edKey(m.m.nome)] || 0, name: t.t.nome, cargo, exam: ex, nivel: t.nivel, studied: t.studied, min: t.min, qF: t.n, qA: t.a, lastStudy: (state.topicOverrides[t.t.id] || {}).lastStudy })));
+}
 /* Situação de cada assunto do edital de um concurso. null = sem edital. Em cada soma, um registro entra 1 vez só */
 function examCoverage(exam) {
-  const d = getEdital(exam); if (!d || exam === DEFAULT_EXAM) return null;
-  const X = topicLinks(), E = topicEvidence(), all = new Set();
-  const mats = d.materias.map(m => {
+  const M = examMats(exam); if (!M) return null;
+  const X = topicLinks(), E = topicEvidence(), all = new Set(), TT = {}, ORD = ['Fraco', 'Difícil', 'Médio', 'Bom', 'Domino']; getTopics().forEach(t => { TT[t.id] = t; });
+  const mats = M.map(x => x.m).map(m => {
     const used = new Set();
     const topics = m.topics.map(t => {
       const own = [], her = [], sim = [];
       E.forEach(r => { const f = evidenceFit(r, t.id, X); if (f === 2) { (r.ex === exam ? own : her).push(r); used.add(r); all.add(r); } else if (f === 1) sim.push(r); });
       const o = sumEv(own), h = sumEv(her), n = o.n + h.n, a = o.a + h.a, p = n ? Math.round(a / n * 100) : null;
-      return { t, x: X[t.id], own: o, her: h, from: [...new Set(her.map(r => r.ex))], sim: sumEv(sim), min: o.min + h.min, n, a, p, seen: n > 0 || o.min + h.min > 0,
-        st: n >= 10 ? (p >= 80 ? 'Domínio' : p >= 60 ? 'Médio' : 'Reforçar') : n ? 'Poucas questões' : (o.min + h.min > 0 ? 'Só teoria' : 'Falta estudar') };
+      // Nível e "estudado": o que a pessoa marcou aqui; sem isso, o do assunto igual da SETEC (juntando vários, vale o mais fraco)
+      const ov = state.topicOverrides[t.id] || {}, lk = X[t.id].link, L = lk.s === 'total' ? lk.to.map(i => TT[i]) : [], inh = L.length > 0 && L.every(Boolean);
+      const hn = inh && L.every(k => k.nivel) ? L.map(k => k.nivel).sort((u, v) => ORD.indexOf(u) - ORD.indexOf(v))[0] : null, studied = 'studied' in ov ? !!ov.studied : inh && L.every(k => k.studied);
+      const seen = n > 0 || o.min + h.min > 0 || studied;
+      return { t, x: X[t.id], own: o, her: h, from: [...new Set(her.map(r => r.ex))], sim: sumEv(sim), min: o.min + h.min, n, a, p, seen, mine: o.n > 0 || o.min > 0 || !!ov.studied,
+        nivel: 'nivel' in ov ? ov.nivel : hn, nivelH: !('nivel' in ov) && !!hn, studied,
+        st: n >= 10 ? (p >= 80 ? 'Domínio' : p >= 60 ? 'Médio' : 'Reforçar') : n ? 'Poucas questões' : (seen ? 'Só teoria' : 'Falta estudar') };
     });
     const u = [...used];
     return { m, topics, own: sumEv(u.filter(r => r.ex === exam)), her: sumEv(u.filter(r => r.ex !== exam)), seen: topics.filter(t => t.seen).length };
   });
   const T = mats.flatMap(m => m.topics), u = [...all];
-  return { mats, total: T.length, seen: T.filter(t => t.seen).length, her: T.filter(t => t.seen && !t.own.n && !t.own.min).length, pend: T.filter(t => !t.x.link.s && !t.x.twins.length).length, own: sumEv(u.filter(r => r.ex === exam)), herSum: sumEv(u.filter(r => r.ex !== exam)) };
+  return { mats, total: T.length, seen: T.filter(t => t.seen).length, her: T.filter(t => t.seen && !t.mine).length, pend: T.filter(t => !t.x.link.s && !t.x.twins.length).length, own: sumEv(u.filter(r => r.ex === exam)), herSum: sumEv(u.filter(r => r.ex !== exam)) };
 }
 /* Domínio dos 61 assuntos da SETEC. ownOnly = só o que foi feito na SETEC; sem isso, soma também o de outros concursos em assuntos iguais */
 function getTopicsWithNewStats(ownOnly) {
@@ -8245,12 +8422,12 @@ function renderHome() {
     pendBadge.className = 'badge tabular ' + (totalPend === 0 ? 'success' : (lateItems.length || pendRevsOverdue > 0 || pendErrs.length > 0 ? 'danger' : 'warn'));
   }
 
-  const errSubjs = ['Português', 'Matemática', 'Específicos', 'Informática'];
+  const errMats = examMats(viewEx()), errSubjs = errMats ? errMats.map(x => x.nome) : ['Português', 'Matemática', 'Específicos', 'Informática'], errOf = errMats ? matFinder(viewEx(), errMats) : e => e.subj;
   const errBySubj = {};
   errSubjs.forEach(s => { errBySubj[s] = 0; });
   let errOtherCount = 0;
   pendErrs.forEach(e => {
-    if (errBySubj[e.subj] !== undefined) errBySubj[e.subj]++;
+    if (errBySubj[errOf(e)] !== undefined) errBySubj[errOf(e)]++;
     else errOtherCount++;
   });
 
@@ -8293,9 +8470,9 @@ function renderHome() {
         </div>
         <div class="pend-err-subjs">
           ${errSubjs.map(s => `
-            <div class="pend-mini-stat" onclick="event.stopPropagation();openErrorsForSubj('${s}');" title="Ver erros pendentes de ${s}">
+            <div class="pend-mini-stat" onclick="event.stopPropagation();openErrorsForSubj('${jsq(s)}');" title="Ver erros pendentes de ${escHtml(s)}">
               <div class="pend-mini-num tabular" style="color:${errBySubj[s] > 0 ? 'var(--text)' : 'var(--text-soft)'};">${errBySubj[s]}</div>
-              <div class="pend-mini-lbl">${s}</div>
+              <div class="pend-mini-lbl">${escHtml(s)}</div>
             </div>`).join('')}
           ${errOtherCount ? `<div class="pend-mini-stat" onclick="event.stopPropagation();openErrorsForSubj('__other__');" title="Ver erros pendentes sem matéria definida">
             <div class="pend-mini-num tabular" style="color:var(--warn, #D97706);">${errOtherCount}</div>
@@ -8947,7 +9124,18 @@ function getSubjMinFor(period, ex) {
   Object.entries(map).forEach(([k, v]) => { const g = k === 'Informática' ? 'Específicos' : k; if (g in out && g !== 'outros') out[g] += v; else out.outros += v; });
   return out;
 }
+function matBar(x, right, pct, col, under) {
+  return `<div style="margin:10px 0 14px;"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px;gap:8px;"><span style="font-weight:700;font-size:13.5px;line-height:1.35;"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.col};margin-right:6px;"></span>${escHtml(x.lbl)}</span><span class="tabular" style="white-space:nowrap;">${right}</span></div>
+    <div style="height:12px;border-radius:99px;background:var(--bar-track);overflow:hidden;"><div style="height:100%;width:${pct}%;background:${col};border-radius:99px;"></div></div>${under || ''}</div>`;
+}
 function renderSubjHoursRows() {
+  const ET = matTotals(viewEx(), subjHoursPeriod === 'tudo' ? '' : subjHoursPeriod === 'hoje' ? getTodayISO() : getWeekStartISO());
+  if (ET) {
+    const tot = ET.reduce((a, x) => a + x.min, 0), mx = Math.max(1, ...ET.map(x => x.min));
+    if (!tot) return '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:12.5px;">Nenhum tempo registrado neste período.</div>';
+    return ET.filter(x => !x.extra || x.min).map(x => matBar(x, `<strong style="font-size:17px;">${fmtHM(Math.round(x.min))}</strong> <span style="color:var(--text-muted);font-size:12px;">· ${Math.round(x.min / tot * 100)}%</span>`, (x.min / mx * 100).toFixed(1), x.col)).join('')
+      + `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;"><span>Total · matérias do edital</span><strong class="tabular" style="color:var(--text);">${fmtHM(Math.round(tot))}</strong></div>`;
+  }
   const m = getSubjMinFor(subjHoursPeriod, viewEx()), total = SUBJ3.reduce((x, [s]) => x + m[s], 0) + m.outros, max = Math.max(1, ...SUBJ3.map(([s]) => m[s]));
   if (!total) return '<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:12.5px;">Nenhum tempo registrado neste período.</div>';
   return SUBJ3.map(([s, col]) => `<div style="margin:10px 0 14px;">
@@ -8960,6 +9148,13 @@ function renderSubjHoursRows() {
     + `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;"><span>Total${m.outros ? ` (inclui ${fmtHM(Math.round(m.outros))} sem matéria)` : ''} · Informática conta em Específicos</span><strong class="tabular" style="color:var(--text);white-space:nowrap;">${fmtHM(Math.round(total))}</strong></div>`;
 }
 function renderSubjAccRows() {
+  const ET = matTotals(viewEx());
+  if (ET) {
+    const R7 = {}; matTotals(viewEx(), getLastNDaysISO(7)[0]).forEach(x => { R7[x.s] = x; });
+    return ET.filter(x => !x.extra || x.n).map(x => { const p = x.n ? Math.round(x.a / x.n * 100) : 0, r = R7[x.s], rp = r && r.n ? Math.round(r.a / r.n * 100) : null;
+      return matBar(x, `<strong style="font-size:17px;color:${x.n ? accColor(p) : 'var(--text-muted)'};">${x.n ? p + '%' : '—'}</strong>`, p, accColor(p), `<div class="tabular" style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-muted);margin-top:4px;"><span>${x.n ? `${fmtInt(x.n)} questões · ${fmtInt(x.a)} certas · ${fmtInt(x.n - x.a)} erradas` : 'Nenhuma questão ainda'}</span><span>${rp == null ? '' : `últimos 7 dias: <strong style="color:${accColor(rp)};">${rp}%</strong> (${r.n} q)`}</span></div>`); }).join('')
+      + '<div style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:8px;line-height:1.5;">Matérias do edital deste concurso. Aqui entram só as questões feitas nele. O que ele aproveita de outros concursos aparece na nota prevista e em Matérias e domínio.</div>';
+  }
   const vx = viewEx(), sq = getCombinedSubjQ(vx), g = { 'Português': [0, 0], 'Matemática': [0, 0], 'Específicos': [0, 0] };
   Object.entries(sq).forEach(([k, v]) => { const s = k === 'Informática' ? 'Específicos' : k; if (g[s]) { g[s][0] += v[0]; g[s][1] += v[1]; } });
   const from = getLastNDaysISO(7)[0], rec = { 'Português': [0, 0], 'Matemática': [0, 0], 'Específicos': [0, 0] };
@@ -9008,12 +9203,12 @@ function findSessionAny(id) {
 }
 function openEditSessionModal(id) {
   const f = findSessionAny(id); if (!f) { showToast('Sessão não encontrada.'); return; }
-  const s = f.s, min = Math.round(Number(s.min) || 0), subjOpts = SUBJS.includes(s.subj) ? SUBJS : [s.subj, ...SUBJS];
+  const s = f.s, min = Math.round(Number(s.min) || 0);
   openModal(`
     <h3 style="font-size:18px;margin-bottom:4px;">Editar sessão</h3>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Ajuste o tempo líquido que você realmente estudou.</p>
     <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="esSubj" style="margin-top:3px;">${subjOpts.map(x => `<option ${x === s.subj ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div><label style="font-size:12px;font-weight:600;">Matéria</label><select class="select-box" id="esSubj" style="margin-top:3px;">${subjOptions(examOf(s), matPick(examOf(s), s))}</select></div>
       <div><label style="font-size:12px;font-weight:600;">Data</label><input class="input" type="date" id="esDate" value="${s.date || getTodayISO()}" style="margin-top:3px;" /></div>
     </div>
     <label style="font-size:12px;font-weight:600;">Tempo estudado</label>
@@ -9043,7 +9238,8 @@ function saveEditSession(id) {
   const f = findSessionAny(id); if (!f) return;
   const min = Math.max(0, (Number(document.getElementById('esH').value) || 0) * 60 + (Number(document.getElementById('esM').value) || 0));
   if (min > 24 * 60) { showToast('Tempo maior que 24h — confira.'); return; }
-  const upd = { min, date: document.getElementById('esDate').value || f.s.date, subj: document.getElementById('esSubj').value, topic: (document.getElementById('esTopic').value || '').trim() || document.getElementById('esSubj').value };
+  const sm = subjMat(document.getElementById('esSubj').value, examOf(f.s)); if (!sm.mat) delete f.s.mat;
+  const upd = { min, date: document.getElementById('esDate').value || f.s.date, ...sm, topic: (document.getElementById('esTopic').value || '').trim() || document.getElementById('esSubj').value };
   if (f.real) { state.sessionOverrides = state.sessionOverrides || {}; state.sessionOverrides[id] = upd; }
   else {
     Object.assign(f.s, upd);
@@ -9135,7 +9331,7 @@ function renderAnaBySubj(box, vx) {
   Object.entries(getCombinedSubjQ(vx)).forEach(([s, [a, n]]) => { const x = at(g3(s)); x.a += a; x.n += n; });
   getRealQLog(vx).forEach(e => { const x = at(g3(e.subj)); x.ra += e.a; x.rn += e.n; });
   getViewErrors().filter(isErrPend).forEach(e => { at(g3(e.subj)).er++; });
-  const rows = Object.entries(g).sort((a, b) => b[1].n - a[1].n), pc = (a, n) => n ? `<strong style="color:${accColor(Math.round(a / n * 100))};">${Math.round(a / n * 100)}%</strong>` : '—';
+  const ET = matTotals(vx), rows = ET ? ET.filter(x => !x.extra || x.min || x.n || x.ep).map(x => [x.lbl, { min: x.min, n: x.n, a: x.a, rn: x.rn, ra: x.ra, er: x.ep }]) : Object.entries(g).sort((a, b) => b[1].n - a[1].n), pc = (a, n) => n ? `<strong style="color:${accColor(Math.round(a / n * 100))};">${Math.round(a / n * 100)}%</strong>` : '—';
   box.innerHTML = `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div class="card-title">Por matéria · ${escHtml(viewAll() ? 'todos os concursos' : examName(vx))}</div></div>
     ${rows.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Matéria</th><th>Horas</th><th>Questões</th><th>Acerto</th><th>Só reais</th><th>Erros pendentes</th></tr></thead><tbody>${rows.map(([s, x]) => `<tr><td><strong>${escHtml(s)}</strong></td><td class="tabular">${fmtHM(Math.round(x.min))}</td><td class="tabular">${fmtInt(x.n)}</td><td class="tabular">${pc(x.a, x.n)}</td><td class="tabular">${pc(x.ra, x.rn)}${x.rn ? ` <span style="color:var(--text-muted);">(${x.rn})</span>` : ''}</td><td class="tabular">${x.er}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:22px;text-align:center;color:var(--text-muted);font-size:13px;">Nada registrado neste concurso ainda.</div>'}
     <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">${viewAll() ? 'Para ver por assunto do edital, escolha um concurso no alto da página.' : 'Aqui entra só o que você fez neste concurso.'}</p></div>${viewAll() || anaTab === 'questoes' ? '' : anaEditalCard(vx)}
@@ -9172,7 +9368,7 @@ function renderAnalytics() {
         <div class="font-display tabular" style="font-size:34px;font-weight:800;line-height:1.15;color:${col};">${fmtNota(n)}<span style="font-size:14px;color:var(--text-muted);font-weight:600;"> / 100</span></div>
         <div style="position:relative;height:10px;border-radius:99px;background:var(--bar-track);overflow:hidden;margin:4px 0 3px;"><div style="height:100%;width:${n || 0}%;background:${col};border-radius:99px;"></div><div style="position:absolute;top:0;bottom:0;left:90%;width:2px;background:var(--text);opacity:.4;"></div><div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:#DC2626;opacity:.5;"></div></div>
         <div style="font-size:11px;color:var(--text-muted);">${n == null ? 'sem questões reais ainda' : (n >= 90 ? 'meta 90 batida 🎉' : `faltam ${fmtNota(Math.round((90 - n) * 10) / 10)} pts para a meta 90`)}</div></div>`; };
-    const radarGeral = isS ? (getRealTopicCoverage().radarList || []) : [];
+    const radarGeral = isS ? (getRealTopicCoverage().radarList || []) : (matTotals(vx) || []).filter(x => x.rn).map(x => ({ label: x.lbl.length > 26 ? x.lbl.slice(0, 25) + '…' : x.lbl, p: Math.round(x.ra / x.rn * 100), a: x.ra, n: x.rn }));
     box.innerHTML = `
       <div class="card" style="padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;gap:22px;flex-wrap:wrap;">
         <div>${lbl('Tempo de estudo acumulado')}<div class="font-display tabular" style="font-size:38px;font-weight:800;line-height:1.1;">${fmtHM(Math.round(totG))}</div></div>
@@ -9182,6 +9378,7 @@ function renderAnalytics() {
       </div>
       ${viewAll() ? anaExamsTable() : ''}
       ${!isS && !viewAll() ? notaEditalCard(vx) : ''}
+      ${!isS && radarGeral.length >= 3 ? '<div class="card" style="margin-bottom:14px;"><div class="card-header" style="margin-bottom:4px;"><div><div class="card-title">Radar · questões reais por matéria do edital</div><div style="font-size:12px;color:var(--text-muted);">Quanto mais distante do centro, maior o acerto</div></div></div><div class="chart-box" style="height:310px;"><canvas id="chartAna1"></canvas></div></div>' : ''}
       <div class="grid-2" style="margin-bottom:14px;${isS ? '' : 'display:none;'}">
         <div class="card">
           <div class="card-header"><div><div class="card-title">Nota prevista · questões reais + simulados</div><div style="font-size:11px;color:var(--text-muted);">Prova de 100 pts · meta 90 · tracinho vermelho = corte 50</div></div></div>
@@ -9190,7 +9387,7 @@ function renderAnalytics() {
         </div>
         <div class="card" style="display:flex;flex-direction:column;">
           <div class="card-header" style="margin-bottom:4px;"><div><div class="card-title">Gráfico de Radar · Questões Reais</div><div style="font-size:11px;color:var(--text-muted);">Quanto mais distante do centro, maior o % de acerto real</div></div></div>
-          ${radarGeral.length >= 3
+          ${isS && radarGeral.length >= 3
             ? `<div class="chart-box" style="height:310px;flex:1;"><canvas id="chartAna1"></canvas></div>`
             : `<div style="padding:32px 14px;text-align:center;color:var(--text-muted);font-size:12.5px;">Faça questões reais em pelo menos 3 matérias para formar o Radar.</div>`}
         </div>
@@ -9732,7 +9929,7 @@ function renderAnalytics() {
     const curePct = ae.length ? Math.round(cured / ae.length * 100) : 0;
     const from7 = getLastNDaysISO(7)[0], new7 = ae.filter(e => (e.date || '') >= from7).length;
     // As mesmas 4 matérias (e os mesmos números) da tela Hoje e do Caderno de erros
-    const bySubj = [...SUBJ3, ['Informática', '#0891B2'], ...(ae.some(e => !MAIN_SUBJS.includes(e.subj)) ? [['A classificar', '#D97706']] : [])].map(([s, col]) => { const l = ae.filter(e => s === 'A classificar' ? !MAIN_SUBJS.includes(e.subj) : e.subj === s); const p = l.filter(isErrPend).length; return { s, col, n: l.length, p, pct: l.length ? Math.round((l.length - p) / l.length * 100) : 0 }; });
+    const ET = matTotals(vx), bySubj = ET ? ET.filter(x => !x.extra || x.et).map(x => ({ s: escHtml(x.lbl), col: x.col, n: x.et, p: x.ep, pct: x.et ? Math.round((x.et - x.ep) / x.et * 100) : 0 })) : [...SUBJ3, ['Informática', '#0891B2'], ...(ae.some(e => !MAIN_SUBJS.includes(e.subj)) ? [['A classificar', '#D97706']] : [])].map(([s, col]) => { const l = ae.filter(e => s === 'A classificar' ? !MAIN_SUBJS.includes(e.subj) : e.subj === s); const p = l.filter(isErrPend).length; return { s, col, n: l.length, p, pct: l.length ? Math.round((l.length - p) / l.length * 100) : 0 }; });
     const mc = {}; pend.forEach(e => { const k = e.mot || 'Não classificado'; mc[k] = (mc[k] || 0) + 1; });
     const mots = Object.entries(mc).sort((a, b) => b[1] - a[1]), motMax = Math.max(1, ...mots.map(m => m[1]));
     const MOT_COL = { 'Falta de conhecimento': '#DC2626', 'Esquecimento': '#F59E0B', 'Erro de interpretação': '#8B5CF6', 'Desatenção': '#EC4899' };
@@ -9992,7 +10189,7 @@ function openEditTodayTaskModal(idx) {
       <div>
         <label style="font-size:12px;font-weight:600;">Matéria</label>
         <select class="select-box" id="etSubj" style="margin-top:4px;">
-          ${['Português','Matemática','Específicos','Informática'].map(s=>`<option ${t.subj===s?'selected':''}>${s}</option>`).join('')}
+          ${subjOptions(examOf(t), matPick(examOf(t), t))}
         </select>
       </div>
       <div>
@@ -10251,7 +10448,7 @@ function openAddActivityModal(targetDayNum) {
     <h3 style="font-size:17px;margin-bottom:10px;">Adicionar atividade ao plano</h3>
     ${pickEx ? `<label for="naExam" style="font-size:11.5px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">Para qual concurso?</label><select class="select-box" id="naExam" onchange="updateNaDateInfo()" style="width:100%;margin-bottom:10px;">${openExams().map(e => `<option value="${escHtml(e.id)}" ${e.id === curExam() ? 'selected' : ''}>${escHtml(e.name)}</option>`).join('')}</select>` : ''}
     <div class="grid-2" style="gap:8px;margin-bottom:10px;">
-      <select class="select-box" id="naSubj"><option>Português</option><option>Matemática</option><option>Específicos</option><option>Informática</option></select>
+      <select class="select-box" id="naSubj" data-ex="${escHtml(curExam())}">${subjOptions(curExam(), '')}</select>
       <input class="input" type="number" id="naMin" value="60" placeholder="Minutos" />
     </div>
     <input class="input" id="naTopic" placeholder="Assunto (ex: Crase, Excel, Licitações...)" style="margin-bottom:8px;" />
@@ -10299,13 +10496,14 @@ function readNaDate() {
 function updateNaDateInfo() {
   const el = document.getElementById('naDateInfo'); if (!el) return;
   const { date, dayNum, isToday } = readNaDate();
+  { const s = document.getElementById('naSubj'), ex = readNaDate().exam; if (s && s.dataset.ex !== ex) { s.dataset.ex = ex; s.innerHTML = subjOptions(ex, s.value); } }
   el.textContent = isToday ? 'Entra agora no Plano de hoje.' : `Aparece sozinha no Plano de hoje em ${fmtDateBR(date)} (${getWeekdayShortBR(date)})${dayNum ? ` · Dia ${dayNum} do plano` : ''}.`;
 }
 
 function saveNewPlanActivity() {
   const { date, dayNum, isToday, exam } = readNaDate(), tipo = document.getElementById('naTipo').value, subj = document.getElementById('naSubj').value, now = Date.now(), [instr, crit] = readActText('na');
   splitTaskTopics(document.getElementById('naTopic').value.trim() || 'Estudo', Number(document.getElementById('naMin').value) || 60).forEach((p, i) => {
-    state.todayTasks.push({ id: 't' + now + (i ? '_' + i : ''), exam, subj, topic: p.topic, min: p.min, tipo, instr, crit, done: false, dayNum, date });
+    state.todayTasks.push({ id: 't' + now + (i ? '_' + i : ''), exam, ...subjMat(subj, exam), topic: p.topic, min: p.min, tipo, instr, crit, done: false, dayNum, date });
   });
   saveState();
   closeModal();
@@ -10359,11 +10557,46 @@ function setReviewNivel(rid, v) {
 }
 function nivelBadge(nv){ if(nv==='Domino') return '<span class="badge success">Dominado</span>'; if(nv==='Bom') return '<span class="badge primary">Bom</span>'; if(nv==='Médio') return '<span class="badge warn">Médio</span>'; if(nv==='Fraco') return '<span class="badge danger">Fraco</span>'; return '<span class="badge neutral">Sem nível</span>'; }
 
+/* ---- Assunto de um edital: estudado, partes que podem cair e questões do banco ---- */
+function edTopicCov(id) { const t = edTopicById(id), c = t && examCoverage(t.exam); return c ? c.mats.flatMap(m => m.topics).find(x => x.t.id === id) || null : null; }
+function refreshTopicViews() {
+  if (currentView === 'materias' && curExam() !== DEFAULT_EXAM) { const y = window.scrollY; renderExamMap(); window.scrollTo(0, y); } else renderMastery();
+}
+function setEdStudied(id, on) {
+  const t = edTopicById(id); if (!t) return;
+  const o = Object.assign({}, state.topicOverrides[id] || {}, { studied: !!on }); if (on) o.lastStudy = getTodayISO();
+  state.topicOverrides[id] = o; saveState(); refreshTopicViews(); renderHome(); showToast(on ? 'Marcado como estudado.' : 'Desmarcado.');
+}
+function toggleEdParte(k, on) {
+  (state.edParteChecks || (state.edParteChecks = {}))[k] = !!on; saveState();
+  const b = document.querySelector(`input[data-pk="${k}"]`), w = b && b.closest('.xm-topic'); if (!w) return;
+  b.closest('label').classList.toggle('done', !!on);
+  const all = w.querySelectorAll('input[data-pk]'), n = [...all].filter(i => i.checked).length;
+  w.querySelectorAll('.xm-pc').forEach(e => { e.textContent = `${n} de ${all.length} partes`; });
+}
+let _pqIdx = null;
+/* Questões do banco por assunto deste concurso, incluindo as dos assuntos iguais de outros concursos */
+function edTopicQids(id) {
+  const t = edTopicById(id); if (!t) return [];
+  const L = getPracticeQuestions(), key = t.exam + '|' + L.length + '|' + ((getEdital(t.exam) || {}).updatedAt || 0) + '|' + ((L[0] || {}).id || '');
+  if (!_pqIdx || _pqIdx.key !== key) { const by = {}; L.forEach(q => { const k = questionTid(q, t.exam); if (k) (by[k] = by[k] || []).push(q.id); }); _pqIdx = { key, by }; }
+  const x = topicLinks()[id], ids = new Set([id, ...(x && x.link.s === 'total' ? x.link.to : []), ...(x ? x.twins : [])]);
+  return [...new Set([...ids].flatMap(i => _pqIdx.by[i] || []))];
+}
+function goToEdTopicQuestions(id) {
+  const t = edTopicById(id); if (!t) return;
+  const all = edTopicQids(id), left = all.filter(q => !(state.solvedQIds || {})[q]), nome = edParts(t.name).t;
+  if (!all.length) { showToast('Ainda não há questões deste assunto no banco. Use ✨ Questões para criar.'); return; }
+  closeModal();
+  Object.assign(solverFilter, { subj: '', tid: '', topicLabel: '', lv: '', notebookId: null, onlyWrong: false, onlyStudied: false, onlyReview: false, workoutIds: left.length ? left : all, workoutLabel: nome.slice(0, 80) });
+  solverIdx = 0; solverCut = {}; solverAnswered = null; solverPinId = null; qSubtab = 'resolver'; goView('questoes');
+  if (!left.length) showToast('Você já fez todas as deste assunto. Vamos refazer.');
+}
 function setTopicMastery(tid, nivelVal) {
   const nv = nivelVal === '' ? null : nivelVal;
   state.topicOverrides[tid] = Object.assign({}, state.topicOverrides[tid] || {}, { nivel: nv });
   saveState();
-  renderMastery();
+  refreshTopicViews();
   renderHome();
   showToast(`Domínio atualizado para: ${nv || 'Sem nível'}`);
 }
@@ -10385,6 +10618,7 @@ function toggleTopicStudied(tid) {
 function goToTopicQuestions(tid) {
   const t = getTopicById(tid);
   if (!t) return;
+  if (t.mat) { goToEdTopicQuestions(tid); return; }
   closeModal();
   const bank = getAllQuestions();
   const exact = bank.filter(q => q.tid === t.id);
@@ -10413,6 +10647,7 @@ function goToTopicQuestions(tid) {
 function openTopicActionModal(tid) {
   const t = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats().find(x => x.id === tid) : null) || getTopicById(tid);
   if (!t) return;
+  if (t.mat) { closeModal(); if (curExam() !== t.exam || viewAll()) selectExam(t.exam); _xmFilter = 'todos'; _xmTop.add(tid); const m = getEdital(t.exam).materias.find(x => x.nome === t.mat); if (m) _xmOpen.add(m.id); goView('materias'); setTimeout(() => { const e = document.getElementById('xm_' + tid); if (e) e.scrollIntoView({ block: 'center' }); }, 60); return; }
   const qCount = getAllQuestions().filter(q => q.tid === t.id).length;
   const subjQCount = getAllQuestions().filter(q => q.subj === t.subj).length;
   const niveis = [
@@ -10536,9 +10771,95 @@ function renderMaterias() {
   ['matDomWrap', 'matMapaWrap'].forEach(i => { document.getElementById(i).style.display = 'none'; });
   renderExamMap();
 }
-let _xmFilter = 'todos'; const _xmOpen = new Set();
+let _xmFilter = 'todos'; const _xmOpen = new Set(), _xmTop = new Set();
+function xmToggle(id) { if (_xmTop.has(id)) _xmTop.delete(id); else _xmTop.add(id); const w = document.getElementById('xm_' + id), t = edTopicCov(id); if (w && t) w.outerHTML = xmTopic(t, topicLinks()); }
+/* Um assunto do edital. Fechado: nome e situação. Aberto: tudo o que dá para fazer com ele */
+function xmTopic(t, X) {
+  const id = escHtml(t.t.id), D = topicDetail(t.x), open = _xmTop.has(t.t.id), stCls = { 'Domínio': 'success', 'Médio': 'warn', 'Reforçar': 'danger', 'Falta estudar': 'neutral' };
+  const nv = { Domino: 'Dominado' }[t.nivel] || t.nivel, resumo = [t.n ? 'Acerto ' + covAcc(t.n, t.a) : '', nv ? 'Nível: ' + escHtml(nv) : '', D.cai.length ? `<span class="xm-pc">${D.done} de ${D.cai.length} partes</span>` : ''].filter(Boolean).join(' · ');
+  const head = `<button type="button" class="xm-head" aria-expanded="${open}" onclick="xmToggle('${id}')"><span class="xm-arrow">${open ? '▾' : '▸'}</span><span style="flex:1;min-width:0;"><span class="xm-name">${escHtml(D.title)}</span>${resumo ? `<span class="xm-sub">${resumo}</span>` : ''}</span><span class="badge ${stCls[t.st] || 'primary'}">${t.st}</span></button>`;
+  if (!open) return `<div class="xm-topic" id="xm_${id}">${head}</div>`;
+  const [lb, cls] = TL_LBL[t.x.twins.length && !t.x.link.s ? 'total' : t.x.link.s], names = tlNames([...t.x.link.to, ...t.x.twins], X), nq = edTopicQids(t.t.id).length;
+  const ai = (m, l, c) => `<button class="btn ${c} btn-sm" onclick="openAiForTopic({tid:'${id}'},'${m}')">${l}</button>`;
+  const SRC = { ia: 'Detalhado com a ajuda da IA. Confira com o edital.', edital: 'Separado do texto do edital.', setec: 'Do assunto igual da SETEC. Confira com o texto deste edital.' };
+  return `<div class="xm-topic open" id="xm_${id}">${head}<div class="xm-body">
+    <div class="xm-row"><label class="xm-lab"><input type="checkbox" ${t.studied ? 'checked' : ''} onchange="setEdStudied('${id}',this.checked)" /> Já estudei</label>
+      <label class="xm-lab">Domínio <select class="select-box" style="width:auto;padding:6px 10px;font-size:13px;" onchange="setTopicMastery('${id}',this.value)">${[['', 'Sem nível'], ['Fraco', 'Fraco'], ['Médio', 'Médio'], ['Bom', 'Bom'], ['Domino', 'Dominado']].map(([v, l]) => `<option value="${v}" ${(t.nivel || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>${t.nivelH ? '<span class="xm-note">nível que você deu na SETEC</span>' : ''}</div>
+    <div class="xm-row">${ai('study', '📖 Estudar do zero', 'btn-soft')}${ai('review', '✨ Revisar', 'btn-soft')}${ai('questions', '✨ Questões', 'btn-primary')}<button class="btn btn-outline btn-sm" onclick="goToEdTopicQuestions('${id}')">🎯 Praticar (${nq})</button></div>
+    ${D.base ? `<div class="xm-base"><strong>Base antes de começar</strong><br>${escHtml(D.base)}</div>` : ''}
+    <div class="xm-cap">O que pode cair${D.cai.length ? ` · <span class="xm-pc">${D.done} de ${D.cai.length} partes</span>` : ''}</div>
+    ${D.cai.length ? `${D.cai.map(y => `<label class="xm-parte ${y.on ? 'done' : ''}"><input type="checkbox" data-pk="${escHtml(y.k)}" ${y.on ? 'checked' : ''} onchange="toggleEdParte('${escHtml(y.k)}',this.checked)" /><span>${escHtml(y.t)}</span></label>`).join('')}<div class="xm-note">${SRC[D.src]}</div>` : '<div class="xm-note">O edital só dá o nome deste assunto.</div>'}
+    ${D.cobra ? `<div class="xm-base"><strong>Como costuma ser cobrado</strong><br>${escHtml(D.cobra)}</div>` : ''}${D.pare ? `<div class="xm-base"><strong>Pare aqui</strong><br>${escHtml(D.pare)}</div>` : ''}
+    ${t.min || t.from.length || t.sim.n || t.sim.min ? `<div class="xm-note">${[t.min ? `Tempo: ${fmtHM(Math.round(t.min))}` : '', t.from.length ? `Aproveitado de ${escHtml(t.from.map(examName).join(', '))}: ${[t.her.n ? fmtInt(t.her.n) + ' questão(ões)' : '', t.her.min ? fmtHM(Math.round(t.her.min)) : ''].filter(Boolean).join(' e ')}` : '', t.sim.n || t.sim.min ? `Parecido, fora da conta: ${[t.sim.n ? fmtInt(t.sim.n) + ' questão(ões), ' + Math.round(t.sim.a / t.sim.n * 100) + '%' : '', t.sim.min ? fmtHM(Math.round(t.sim.min)) : ''].filter(Boolean).join(' e ')}` : ''].filter(Boolean).join('<br>')}</div>` : ''}
+    <div class="xm-row"><button class="btn btn-outline btn-sm" onclick="openEdDetail('','${id}')">${D.src === 'ia' ? 'Refazer base e partes' : 'Detalhar com a IA'}</button><button class="btn btn-outline btn-sm" onclick="openTopicLog('${id}')">Registrar estudo</button><button class="btn btn-outline btn-sm" onclick="openTopicLink('${id}')" title="${escHtml(names.join(' · '))}">Ligação: <span class="badge ${cls}" style="margin-left:4px;">${lb}</span></button></div></div></div>`;
+}
+/* ---- Detalhar com a IA: base e partes de vários assuntos de uma vez ---- */
+const ED_DET_LOTE = 12;
+function edDetTargets(mid, tid) {
+  const c = examCoverage(curExam()); if (!c) return null;
+  const m = c.mats.find(x => tid ? x.topics.some(t => t.t.id === tid) : x.m.id === mid); if (!m) return null;
+  const falta = m.topics.filter(t => !(t.t.det && (t.t.det.cai || []).length));
+  return { m, falta: falta.length, l: tid ? m.topics.filter(t => t.t.id === tid) : falta.slice(0, ED_DET_LOTE) };
+}
+function edDetPrompt(T) {
+  const ex = curExam(), d = getEdital(ex), p = getAiExamProfile(ex), cg = d.cargos.filter(c => c.meu).map(c => c.nome).join(' e ');
+  return `Você é professor de concursos públicos e conhece as provas da banca ${p.banca}.
+
+Concurso: ${p.inst}${cg ? ' · Cargo: ' + cg : ''} · Nível: ${p.nivel}
+Matéria: ${T.m.m.nome}
+
+Para CADA assunto abaixo, monte a lista do que preciso estudar para a prova. O texto é do edital e é o limite: não acrescente conteúdo que ele não cobre.
+
+ASSUNTOS (id: texto do edital)
+${T.l.map(t => `${t.t.id}: ${t.t.nome}`).join('\n')}
+
+Regras:
+1. "base": 1 ou 2 frases com o que eu preciso saber antes de começar. Escreva para quem vai ver o assunto pela primeira vez.
+2. "cai": de 4 a 12 partes que podem ser cobradas, cada uma curta, clara e estudável sozinha. Todo item citado no texto do edital tem que aparecer.
+3. "cobra": 1 ou 2 frases sobre como a banca costuma cobrar. Se não souber, deixe "".
+4. "pare": até onde estudar, sem ir além do edital. Se não souber, deixe "".
+5. Não invente leis, artigos nem estatísticas.
+6. Mantenha o "id" exatamente igual.
+
+Responda só com este JSON, dentro de um bloco de código, com todos os ${T.l.length} assunto(s):
+\`\`\`json
+{ "studyera_detalhe": true, "itens": [ { "id": "${T.l[0].t.id}", "base": "", "cai": ["", ""], "cobra": "", "pare": "" } ] }
+\`\`\``;
+}
+function openEdDetail(mid, tid) {
+  const T = edDetTargets(mid, tid); if (!T) return;
+  if (!T.l.length) { showToast('Todos os assuntos desta matéria já estão detalhados.'); return; }
+  const resto = tid ? 0 : T.falta - T.l.length;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Detalhar com a IA</h3>
+    <p style="font-size:13px;line-height:1.5;margin:0 0 12px;"><strong>${escHtml(tid ? edParts(T.l[0].t.nome).t : T.m.m.nome)}</strong><br>${tid ? 'A IA escreve a base e separa as partes que podem cair.' : `A IA escreve a base e separa as partes de ${T.l.length} assunto(s) por vez.${resto > 0 ? ` Depois faltarão ${resto}.` : ''}`}</p>
+    <ol style="font-size:13px;line-height:1.6;margin:0 0 10px 18px;"><li>Copie o pedido e cole no ChatGPT, Gemini ou Claude.</li><li>Copie a resposta e cole aqui embaixo.</li></ol>
+    <button class="btn btn-primary" onclick="_copyText(edDetPrompt(edDetTargets('${escHtml(mid)}','${escHtml(tid || '')}')),'Pedido copiado!')">Copiar pedido</button>
+    <textarea class="input" id="edDetIn" rows="6" aria-label="Resposta da IA" placeholder="Cole aqui a resposta da IA" style="margin-top:12px;font-size:13px;"></textarea>
+    <div id="edDetErr" role="alert" style="font-size:13px;color:var(--danger);min-height:18px;margin:6px 0;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal()">Fechar</button><button class="btn btn-primary" onclick="saveEdDetail('${escHtml(mid)}','${escHtml(tid || '')}')">Salvar</button></div>`);
+}
+function parseEdDetail(txt, ids) {
+  const raw = String(txt || ''), f = [...raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1]), out = {}; let any = false, fora = 0;
+  (f.length ? f : [raw]).forEach(b => {
+    const p = _aiJsonRepairParse(b), l = Array.isArray(p) ? p : p && Array.isArray(p.itens) ? p.itens : p && p.id ? [p] : [];
+    l.forEach(x => { if (!x || typeof x !== 'object') return; any = true; const id = String(x.id || '').trim(); if (!ids.includes(id)) { fora++; return; }
+      const seen = new Set(), cai = (Array.isArray(x.cai) ? x.cai : []).map(y => edTxt(y, 240)).filter(y => { const k = edKey(y); return k && !seen.has(k) && seen.add(k); }).slice(0, 20);
+      if (cai.length) out[id] = { base: edTxt(x.base, 700), cai, cobra: edTxt(x.cobra, 600), pare: edTxt(x.pare, 500) }; });
+  });
+  return { out, n: Object.keys(out).length, any, fora };
+}
+function saveEdDetail(mid, tid) {
+  const err = t => { document.getElementById('edDetErr').textContent = t; }, T = edDetTargets(mid, tid), d = getEdital(curExam()); if (!T || !d) return;
+  if (!cloudReadyForAuto()) { err('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const r = parseEdDetail(document.getElementById('edDetIn').value, T.m.topics.map(t => t.t.id));
+  if (!r.n) { err(!r.any ? 'Não achei o JSON na resposta. Copie a resposta inteira da IA.' : r.fora ? 'A resposta é de outra matéria ou a IA mudou os códigos dos assuntos.' : 'A resposta veio sem as partes de cada assunto.'); return; }
+  const n = JSON.parse(JSON.stringify(d)); n.materias.forEach(m => m.topics.forEach(t => { if (r.out[t.id]) t.det = Object.assign({ at: Date.now() }, r.out[t.id]); })); n.updatedAt = Date.now();
+  state.editais = state.editais.map(x => x && x.id === n.id ? n : x); saveState(); refreshTopicViews();
+  const left = tid ? 0 : (edDetTargets(mid) || { falta: 0 }).falta;
+  showToast(`${r.n} assunto(s) detalhado(s).`); if (left) openEdDetail(mid, ''); else closeModal();
+}
 const TL_LBL = { total: ['igual', 'success'], parcial: ['em parte', 'warn'], nenhuma: ['só deste concurso', 'neutral'], '': ['a conferir', 'neutral'] };
-function tlNames(ids, X) { return ids.map(i => { const t = getTopicById(i); if (t) return 'SETEC: ' + t.name; const x = X && X[i]; return x ? examName(x.ex) + ': ' + x.t.nome : ''; }).filter(Boolean); }
+function tlNames(ids, X) { return ids.map(i => { const t = getTopics().find(k => k.id === i); if (t) return 'SETEC: ' + t.name; const x = X && X[i]; return x ? examName(x.ex) + ': ' + x.t.nome : ''; }).filter(Boolean); }
 function covAcc(n, a) { return n ? `<strong style="color:${accColor(Math.round(a / n * 100))};">${Math.round(a / n * 100)}%</strong> <span style="color:var(--text-muted);">(${a}/${n})</span>` : '—'; }
 function xmNoEdital(ex) {
   return `<div class="card" style="text-align:center;padding:28px 18px;"><div class="card-title" style="justify-content:center;margin-bottom:6px;">${escHtml(examName(ex))} ainda não tem edital</div>
@@ -10549,21 +10870,16 @@ function renderExamMap() {
   const box = document.getElementById('matExamWrap'), ex = curExam(), c = examCoverage(ex), badge = document.getElementById('matTopBadge');
   if (!c) { box.innerHTML = xmNoEdital(ex); if (badge) badge.textContent = examName(ex); return; }
   if (badge) badge.textContent = `${c.seen} de ${c.total} assuntos já vistos`;
-  const X = topicLinks(), F = { todos: () => true, falta: t => !t.seen, herdado: t => t.seen && !t.own.n && !t.own.min, reforcar: t => t.st === 'Reforçar', conferir: t => !t.x.link.s && !t.x.twins.length }, ok = F[_xmFilter] || F.todos;
-  const stCls = { 'Domínio': 'success', 'Médio': 'warn', 'Reforçar': 'danger', 'Falta estudar': 'neutral' };
-  const row = t => { const id = escHtml(t.t.id), [lb, cls] = TL_LBL[t.x.twins.length && !t.x.link.s ? 'total' : t.x.link.s], names = tlNames([...t.x.link.to, ...t.x.twins], X);
-    return `<div style="padding:10px 0;border-top:1px solid var(--border);">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1;min-width:180px;font-size:13px;font-weight:600;line-height:1.4;">${escHtml(t.t.nome)}</div><span class="badge ${stCls[t.st] || 'primary'}">${t.st}</span></div>
-      <div style="font-size:12.5px;margin-top:4px;line-height:1.6;">Acerto: <span class="tabular">${covAcc(t.n, t.a)}</span>${t.min ? ` · Tempo: ${fmtHM(Math.round(t.min))}` : ''}${t.from.length ? `<br><span style="color:var(--text-muted);">Aproveitado de ${escHtml(t.from.map(examName).join(', '))}: ${[t.her.n ? fmtInt(t.her.n) + ' questão(ões)' : '', t.her.min ? fmtHM(Math.round(t.her.min)) : ''].filter(Boolean).join(' e ')}</span>` : ''}${t.sim.n || t.sim.min ? `<br><span style="color:var(--text-muted);">Parecido, fora da conta: ${[t.sim.n ? fmtInt(t.sim.n) + ' questão(ões), ' + Math.round(t.sim.a / t.sim.n * 100) + '%' : '', t.sim.min ? fmtHM(Math.round(t.sim.min)) : ''].filter(Boolean).join(' e ')}</span>` : ''}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;"><button class="btn btn-outline btn-sm" onclick="openTopicLink('${id}')" title="${escHtml(names.join(' · '))}">Ligação: <span class="badge ${cls}" style="margin-left:4px;">${lb}</span></button><button class="btn btn-soft btn-sm" onclick="openTopicLog('${id}')">Registrar estudo</button></div></div>`; };
+  const X = topicLinks(), F = { todos: () => true, falta: t => !t.seen, herdado: t => t.seen && !t.mine, reforcar: t => t.st === 'Reforçar' || t.nivel === 'Fraco', conferir: t => !t.x.link.s && !t.x.twins.length }, ok = F[_xmFilter] || F.todos;
   const mats = c.mats.map(m => { const l = m.topics.filter(ok); if (!l.length && _xmFilter !== 'todos') return '';
+    const fd = m.topics.filter(t => !(t.t.det && (t.t.det.cai || []).length)).length;
     const n = m.own.n + m.her.n, a = m.own.a + m.her.a, mid = escHtml(m.m.id);
-    return `<details class="card" style="margin-bottom:10px;" ${_xmOpen.has(m.m.id) || _xmFilter !== 'todos' ? 'open' : ''} ontoggle="this.open?_xmOpen.add('${mid}'):_xmOpen.delete('${mid}')"><summary style="cursor:pointer;font-size:14px;line-height:1.5;"><strong>${escHtml(m.m.nome)}</strong> <span style="font-size:12.5px;color:var(--text-muted);">${m.seen} de ${m.topics.length} vistos · acerto <span class="tabular">${covAcc(n, a)}</span></span></summary>${l.map(row).join('') || '<div style="font-size:12.5px;color:var(--text-muted);padding-top:8px;">Sem assuntos nesta matéria.</div>'}</details>`; }).join('');
+    return `<details class="card" style="margin-bottom:10px;" ${_xmOpen.has(m.m.id) || _xmFilter !== 'todos' ? 'open' : ''} ontoggle="this.open?_xmOpen.add('${mid}'):_xmOpen.delete('${mid}')"><summary style="cursor:pointer;font-size:14px;line-height:1.5;"><strong>${escHtml(m.m.nome)}</strong> <span style="font-size:12.5px;color:var(--text-muted);">${m.seen} de ${m.topics.length} vistos · acerto <span class="tabular">${covAcc(n, a)}</span></span></summary>${l.length ? `<div style="margin:10px 0 4px;"><button class="btn btn-outline btn-sm" ${fd ? '' : 'disabled'} onclick="openEdDetail('${mid}')">${fd ? `Detalhar com a IA (${fd} sem detalhe)` : 'Tudo detalhado'}</button></div>` : ''}${l.map(t => xmTopic(t, X)).join('') || '<div style="font-size:12.5px;color:var(--text-muted);padding-top:8px;">Sem assuntos nesta matéria.</div>'}</details>`; }).join('');
   const tile = (v, l, s) => `<div><div class="tabular" style="font-size:24px;font-weight:800;">${v}</div><div style="font-size:12.5px;font-weight:600;">${l}</div><div style="font-size:12px;color:var(--text-muted);">${s}</div></div>`;
   const cnt = k => c.mats.reduce((x, m) => x + m.topics.filter(F[k]).length, 0);
   box.innerHTML = `<div class="card" style="margin-bottom:12px;"><div class="card-header"><div class="card-title">Mapa do edital · ${escHtml(examName(ex))}</div><button class="btn btn-outline btn-sm" onclick="openEdital('${escHtml(ex)}')">Ver edital</button></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;">${tile(c.seen + '/' + c.total, 'Assuntos já vistos', c.her + ' só com o que você fez em outro concurso')}${tile(c.total - c.seen, 'Falta estudar', 'sem questão nem tempo registrado')}${tile(c.pend, 'Ligações a conferir', 'não valem até você confirmar')}</div>
-      <p style="font-size:12.5px;color:var(--text-muted);margin:12px 0 0;line-height:1.5;">Questões e horas de assuntos <strong>iguais</strong> valem para todos os concursos que cobram o assunto. Assunto <strong>em parte</strong> aparece como parecido e não entra no acerto.</p></div>
+      <p style="font-size:12.5px;color:var(--text-muted);margin:12px 0 0;line-height:1.5;">Questões e horas de assuntos <strong>iguais</strong> valem para todos os concursos que cobram o assunto. Assunto <strong>em parte</strong> aparece como parecido e não entra no acerto. Toque num assunto para estudar, revisar, praticar e marcar as partes.</p></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${[['todos', 'Todos'], ['falta', 'Falta estudar'], ['reforcar', 'Reforçar'], ['herdado', 'Aproveitados'], ['conferir', 'A conferir']].map(([k, l]) => `<button class="sim-chip ${_xmFilter === k ? 'active' : ''}" onclick="_xmFilter='${k}';renderExamMap()">${l} (${cnt(k)})</button>`).join('')}</div>
     ${mats || '<div class="card" style="text-align:center;color:var(--text-muted);font-size:13px;">Nenhum assunto neste filtro.</div>'}`;
 }
@@ -10896,7 +11212,7 @@ function revRedistributeBar() {
 }
 function renderReviews(){
   updateReviewBadges();
-  const sf=document.getElementById('revSubjFilter').value, list=getViewReviews().filter(r=>r.status===revTab&&(!sf||r.subj===sf));
+  const sf=document.getElementById('revSubjFilter').value, list=getViewReviews().filter(r=>r.status===revTab&&errMatchesSubj(r,sf));
   document.getElementById('reviewsList').innerHTML = (revTab === 'overdue' ? revRedistributeBar() : '') + (list.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Assunto</th><th>Matéria</th><th>Etapa</th><th>Data</th><th>Domínio</th><th>IA</th><th>Concluir</th></tr></thead><tbody>${list.slice(0,revShowAll?list.length:40).map(r=>`<tr><td><strong>${escHtml(r.topic)}</strong>${examTag(r)}</td><td><span class="badge neutral">${r.subj}</span></td><td><span class="badge primary">${r.stage}</span></td><td class="tabular">${fmtDateBR(r.due)}</td><td>${reviewNivelSelect(r)}</td><td style="white-space:nowrap;"><div style="display:inline-flex;gap:4px;"><button class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar prompt de revisão completa deste assunto" onclick="openAiForReview('${r.id}','review')">✨ Revisar</button><button class="btn btn-primary btn-sm" style="padding:3px 8px;font-size:11px;" title="Gerar questões sobre este assunto" onclick="openAiForReview('${r.id}','questions')">✨ Questões</button><button class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" title="Importar retorno da IA (revisão, domínio ou questões)" onclick="openAiAssistantModal(true)">📥 Importar retorno da IA</button></div></td><td style="white-space:nowrap;">${r.status!=='done'?`<button class="btn btn-sm" style="padding:4px 10px;font-size:11px;font-weight:700;background:var(--success-bg);color:var(--success);border:1px solid var(--success);" onclick="completeReviewItem('${r.id}')">✓ Concluir</button>`:`<span class="badge success">${r.doneDate ? fmtDateBR(r.doneDate) : 'Concluída'}</span>`}</td></tr>`).join('')}</tbody></table></div>${!revShowAll&&list.length>40?`<div style="padding:10px 0 2px;text-align:center;"><button class="btn btn-soft btn-sm" onclick="revShowAll=true;renderReviews()">Mostrar todas (${list.length})</button></div>`:''}` : '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhuma revisão nesta aba.</div>');
 }
 /* Botão de IA do Plano de hoje: assunto ainda não estudado → "Estudar assunto novo (do zero)";
@@ -10905,6 +11221,7 @@ function aiTargetForPlanItem(item) {
   const rawTopic = String(item.topic || '');
   const isRev = !!item.isReview || /revis[aã]o|\(R\d+\)|\bR\d+\b/i.test(rawTopic);
   const clean = rawTopic.replace(/^\s*revis[aã]o\s*(d[eoa]s?\s+|[:\-–·]\s*)?/i, '').replace(/\s*\(R\d+\)\s*/gi, ' ').replace(/\s*·?\s*\bR\d+\b\s*/g, ' ').trim() || rawTopic;
+  if (examMats(examOf(item))) { const e = item.tid && edTopicById(item.tid) || aiMatchEdTopic(examOf(item), item.mat || '', clean).t; return { mode: isRev || e && (edTopicCov(e.id) || {}).studied ? 'review' : 'study', topic: e ? topicShort(e) : clean, tid: e ? e.id : '' }; }
   const topics = getTopics();
   const nClean = normTxt(clean);
   const t = (item.tid && topics.find(x => x.id === item.tid)) ||
@@ -10913,25 +11230,66 @@ function aiTargetForPlanItem(item) {
   const studied = !!(t && t.studied);
   return { mode: (isRev || studied) ? 'review' : 'study', topic: t ? t.name : clean, tid: t ? t.id : (item.tid || '') };
 }
+/* Os assuntos que valem para um: ele mesmo e os iguais de outros concursos */
+function aiSameTids(tid) { const x = /^a_/.test(tid || '') ? topicLinks()[tid] : null; return new Set([tid, ...(x && x.link.s === 'total' ? x.link.to : []), ...(x ? x.twins : [])].filter(Boolean)); }
+/* Escolhe a matéria na janela da IA: a geral filtra questões e erros; a do edital vai no pedido */
+function aiPickSubj(v) { const r = v === 'Todas' ? { subj: v } : subjMat(v, aiState.examId); aiState.subj = r.subj; aiState.mat = r.mat || ''; aiState.tid = ''; }
+/* Assuntos do concurso da janela da IA */
+function aiTopics() { return examMats(aiState.examId) ? examTopicList(aiState.examId) : getTopics(); }
+/* Nome que vai no pedido: no edital, só o tema; a lista completa vai no escopo */
+function topicShort(t) { return t.mat ? edParts(t.name).t : t.name; }
+/* Acha um assunto do edital pelo nome que a IA escreveu */
+function aiMatchEdTopic(ex, mat, raw) {
+  const k = edKey(raw); if (!k) return { t: null, guess: false };
+  const all = examTopicList(ex), same = mat ? all.filter(t => t.mat === mat) : all, by = f => same.find(f) || all.find(f);
+  const hit = by(t => edKey(t.name) === k || edKey(edParts(t.name).t) === k); if (hit) return { t: hit, guess: false };
+  const toks = k.split(' ').filter(w => w.length >= 4); let best = null, bs = 0, tie = false;
+  same.forEach(t => { const h = edKey(t.name).split(' '), s = toks.filter(w => h.some(v => v.startsWith(w) || v.length > 4 && w.startsWith(v))).length; if (s > bs) { best = t; bs = s; tie = false; } else if (s && s === bs) tie = true; });
+  return best && !tie && bs >= Math.ceil(toks.length / 2) ? { t: best, guess: true } : { t: null, guess: false };
+}
+/* Resposta da IA → assunto do concurso. Fora do edital, vale a busca de sempre */
+function aiResolveTopic(x, ex) {
+  const byId = x.tid ? getTopicById(x.tid) : null; if (byId) return { subj: byId.subj, mat: byId.mat || '', topic: byId, name: topicShort(byId) };
+  if (examMats(ex)) { const s = subjMat(String(x.subj || ''), ex), m = aiMatchEdTopic(ex, s.mat, x.topic).t; return m ? { subj: m.subj, mat: m.mat, topic: m, name: topicShort(m) } : { subj: s.subj, mat: s.mat || '', topic: null, name: x.topic || '' }; }
+  return resolveTopicByName(x.topic || '', x.subj || '');
+}
+/* "Geral" não diz nada à IA: com edital, vai o nome do seu cargo */
+function aiCargoTxt(c) { const d = c === 'Geral' && examMats(aiState.examId) && getEdital(aiState.examId); return d ? d.cargos.filter(x => x.meu).map(x => x.nome).join(' e ') || (d.cargos.length === 1 ? d.cargos[0].nome : c) : c; }
+/* Como a prova deste edital é dividida, para o pedido */
+function aiEdDist(ex) { const d = getEdital(ex), c = d && (d.cargos.find(x => x.meu && x.dist.length) || (d.cargos.length === 1 && d.cargos[0])); return c && c.dist.length ? { q: c.totalQ || c.dist.reduce((a, r) => a + (r.q || 0), 0), txt: c.dist.filter(r => r.q).map(r => `${r.nome}: ${r.q}`).join('; ') } : null; }
+/* Limite do assunto para a IA. SETEC: mapa do edital. Outros: o texto do próprio edital */
+function aiScope(topicName) {
+  if (!examMats(aiState.examId)) return findMapaScopeForTopic(aiState.subj, topicName);
+  let id = aiState.tid; if (!id) { const m = aiMatchEdTopic(aiState.examId, aiState.mat, topicName); id = m.t && !m.guess ? m.t.id : ''; }
+  const x = id && edTopicCov(id); if (!x) return null;
+  const D = topicDetail(x.x), t = edTopicById(id), falta = D.cai.filter(y => !y.on).map(y => y.t);
+  const all = ((getEdital(t.exam).materias.find(m => m.nome === t.mat) || {}).topics || []), i = all.findIndex(y => y.id === id); // "Fases" sozinho não diz nada: os vizinhos dão o contexto
+  return { ed: true, viz: all.slice(Math.max(0, i - 2), i + 2).filter(y => y.id !== id).map(y => edTxt(y.nome, 160)), title: D.title, texto: x.t.nome, mat: t.mat, base: D.base, banca: D.cobra, cai: D.cai.map(y => y.t), falta: falta.length < D.cai.length ? falta : [], src: D.src,
+    pare: D.pare || 'Fique no que está no texto do edital acima. Não acrescente temas que ele não cita.' };
+}
 function openAiForTopic(info, mode) {
   if (!info) return;
+  const edT = info.tid && /^a_/.test(info.tid) ? edTopicById(info.tid) : null;
+  if (edT) { info = Object.assign({}, info, { subj: edT.subj, mat: edT.mat, topic: topicShort(edT), stage: info.stage || 'Domínio: ' + ((edTopicCov(edT.id) || {}).nivel || 'Sem nível') }); aiState.examId = edT.exam; aiState.importExamId = edT.exam; }
   const subj = info.subj || 'Português';
   const topic = info.topic || '';
-  const tid = info.tid || '';
+  const tid = info.tid || '', same = edT ? aiSameTids(tid) : null;
+  aiState.mat = info.mat || '';
   const normT = normTxt(topic);
-  const relErrors = getViewErrors().filter(e =>
+  const relErrors = (same ? getAllErrors().filter(e => same.has(e.tid) || inExam(e, edT.exam) && normTxt(e.topic || '') === normT) : getViewErrors()).filter(e =>
+    same ? getErrorStage(e) !== 'rev' :
     (e.subj === subj || !subj) &&
     ((tid && e.tid === tid) || (normT && normTxt(e.topic || '').includes(normT)))
   ).slice(0, 8);
   const _wrongV = getWrongPracticeIds(getAllQuestions());
   const relWrongQs = getAllQuestions().filter(q =>
-    _wrongV.has(q.id) &&
+    _wrongV.has(q.id) && (same ? same.has(q.tid) :
     (q.subj === subj || !subj) &&
-    ((tid && q.tid === tid) || (normT && normTxt(q.topic || '').includes(normT)))
+    ((tid && q.tid === tid) || (normT && normTxt(q.topic || '').includes(normT))))
   ).slice(0, 5);
   aiState.customErrorFocus = null;
   aiState.customReviewFocus = {
-    subj,
+    subj: info.mat || subj,
     topic,
     stage: info.stage || '',
     errors: relErrors.map(e => ({
@@ -10986,7 +11344,7 @@ function renderSessions() {
           return `<tr>
             <td class="tabular">${fmtDateBR(s.date)}</td>
             <td class="tabular" style="color:var(--text-muted);">${fmtSessTime(s)}</td>
-            <td><span class="badge primary">${s.subj}</span></td>
+            <td><span class="badge primary">${escHtml(s.mat || s.subj)}</span></td>
             <td>${s.topic}</td>
             <td class="tabular"><strong>${s.a}/${s.n}</strong>${s.qType === 'real' ? ' <span class="badge success">reais</span>' : (s.qType === 'simulado' ? ' <span class="badge primary">simulado</span>' : '')}</td>
             <td class="tabular"><span class="badge ${pctCls}">${pct}%</span></td>
@@ -11025,8 +11383,8 @@ function buildSimCharts(){
   destroyChart('simEvo'); destroyChart('simSubj');
   const v=getViewSims().filter(s=>s.n&&s.ac!=null).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
   const x1=document.getElementById('chartSimEvo'); if(x1){ const p=v.map(s=>Math.round(s.ac/s.n*100)), lb=v.map(s=>fmtDateBR(s.date).slice(0,5)); charts.simEvo=new Chart(x1,{type:'line',data:{labels:lb,datasets:[{label:'Aproveitamento',data:p,borderColor:c1,backgroundColor:c1+'22',fill:true,tension:0.3,pointRadius:4,pointBackgroundColor:p.map(accColor),labelFmt:x=>x+'%'},{label:'Meta 90%',data:lb.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true},{label:'Corte 50%',data:lb.map(()=>50),borderColor:'#DC2626',borderDash:[4,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18,left:14,right:18}},plugins:{legend:{position:'bottom',labels:{color:txt,boxWidth:12}},valueLabels:{color:txt}},scales:{x:{grid:{display:false},ticks:{color:txt,maxRotation:0,autoSkip:true}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
-  const x2=document.getElementById('chartSimSubj'), ks=SUBJ3.map(([k])=>k);
-  if(x2){ const sq=getCombinedSubjQ(viewEx()), g={}; Object.entries(sq).forEach(([k,[a,f]])=>{const s=k==='Informática'?'Específicos':k; const x=g[s]||(g[s]=[0,0]); x[0]+=a; x[1]+=f;}); const pv=ks.map(k=>{const[a,f]=g[k]||[0,0];return f?Math.round(a/f*100):0;}); charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:pv,backgroundColor:SUBJ3.map(([,c])=>c),borderRadius:8,barPercentage:0.55,labelFmt:x=>x+'%'},{type:'line',data:ks.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?'Meta 90%':ctx.raw+'% de acerto'}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
+  const x2=document.getElementById('chartSimSubj'), ET=matTotals(viewEx()), S3=ET?ET.filter(x=>!x.extra||x.n).map(x=>[x.lbl.length>24?x.lbl.slice(0,23)+'…':x.lbl,x.col]):SUBJ3, ks=S3.map(([k])=>k);
+  if(x2){ const sq=ET?Object.fromEntries(ET.filter(x=>!x.extra||x.n).map((x,i)=>[ks[i],[x.a,x.n]])):getCombinedSubjQ(viewEx()), g={}; Object.entries(sq).forEach(([k,[a,f]])=>{const s=k==='Informática'?'Específicos':k; const x=g[s]||(g[s]=[0,0]); x[0]+=a; x[1]+=f;}); const pv=ks.map(k=>{const[a,f]=g[k]||[0,0];return f?Math.round(a/f*100):0;}); charts.simSubj=new Chart(x2,{type:'bar',data:{labels:ks,datasets:[{data:pv,backgroundColor:S3.map(([,c])=>c),borderRadius:8,barPercentage:0.55,labelFmt:x=>x+'%'},{type:'line',data:ks.map(()=>90),borderColor:'#16A34A',borderDash:[6,4],pointRadius:0,borderWidth:1.5,noLabels:true}]},plugins:[VALUE_LABELS],options:{responsive:true,maintainAspectRatio:false,layout:{padding:{top:18}},plugins:{legend:{display:false},valueLabels:{color:txt},tooltip:{callbacks:{label:ctx=>ctx.datasetIndex?'Meta 90%':ctx.raw+'% de acerto'}}},scales:{x:{grid:{display:false},ticks:{color:txt}},y:{min:0,max:100,grid:{color:grid},ticks:{color:txt,callback:x=>x+'%'}}}}}); }
 }
 /* Linhas de "acertos por matéria": as do edital do cargo escolhido; sem edital, as três de sempre */
 function extSimGroups(exam) {
@@ -11946,8 +12304,12 @@ function shortErrTopic(t, n) {
 }
 /* Mesmo filtro para a lista, "Refazer no banco", "Simulado dos erros" e "Levar para a IA" */
 const ERR_MAIN_SUBJS = new Set(['Português', 'Matemática', 'Específicos', 'Informática']);
+let _errOf = null; // matéria do edital de cada erro; refeito a cada volta do navegador
 function errMatchesSubj(e, sf) {
   if (!sf) return true;
+  const ex = viewEx();
+  if (!_errOf || _errOf.ex !== ex) { const M = examMats(ex); _errOf = { ex, M, of: M && matFinder(ex, M) }; setTimeout(() => { _errOf = null; }, 0); }
+  if (_errOf.M) { const n = _errOf.of(e), known = _errOf.M.some(x => x.nome === n); return sf === '__other__' ? !known : n === sf || e.subj === sf && !_errOf.M.some(x => x.nome === sf); }
   if (sf === '__other__') return !ERR_MAIN_SUBJS.has(e.subj);
   return e.subj === sf;
 }
@@ -12193,7 +12555,7 @@ function renderErrors(){
       <div class="tabular" style="font-size:20px;font-weight:800;color:${col};line-height:1.2;margin-top:2px;">${cnt}</div>
     </button>`).join('')}
   </div>`;
-  const muralPool = allE.filter(e => (!sf || e.subj === sf) && (getErrorStage(e) !== 'rev' || !getErrorNoteInfo(e).isAuto) && getErrorNote(e).trim());
+  const muralPool = allE.filter(e => errMatchesSubj(e, sf) && (getErrorStage(e) !== 'rev' || !getErrorNoteInfo(e).isAuto) && getErrorNote(e).trim());
   const bySubjNotes = {};
   muralPool.forEach(e => { (bySubjNotes[e.subj] = bySubjNotes[e.subj] || []).push(e); });
   const autoCount = muralPool.filter(e => getErrorNoteInfo(e).isAuto).length;
@@ -12301,7 +12663,11 @@ function renderErrors(){
     </div>`;}).join('') + (list.length > 25 && !(typeof _errShowAll !== 'undefined' && _errShowAll) ? `<div style="text-align:center;padding:8px 0;"><button type="button" class="btn btn-outline btn-sm" onclick="_errShowAll=true;renderErrors();">Mostrar todos os ${list.length} erros</button></div>` : '');
 }
 /* ---- Classificar à mão (matéria + assunto do edital) ---- */
-function classSelectHtml(id, cur, extra) {
+function classMatPatch(c) { return c.mat ? { mat: c.mat } : {}; }
+function classCur(e, ex) { return e.tid && (!examMats(ex) || edTopicById(e.tid)) ? 't:' + e.tid : examMats(ex) && e.mat ? 'm:' + e.mat : MAIN_SUBJS.includes(e.subj) ? (examMats(ex) ? 'm:' + matPick(ex, e) : 's:' + e.subj) : ''; }
+function classSelectHtml(id, cur, extra, ex) {
+  const EM = examMats(ex);
+  if (EM) return `<select class="select-box" id="${id}" ${extra || ''}><option value="">Escolher matéria / assunto...</option>${EM.map(x => `<optgroup label="${escHtml(x.nome)}"><option value="m:${escHtml(x.nome)}" ${cur === 'm:' + x.nome ? 'selected' : ''}>${escHtml(x.nome)} (só a matéria)</option>${x.m.topics.map(t => `<option value="t:${escHtml(t.id)}" ${cur === 't:' + t.id ? 'selected' : ''}>${escHtml(edParts(t.nome).t.slice(0, 90))}</option>`).join('')}</optgroup>`).join('')}</select>`;
   const T = getTopics().filter(t => t.exam !== 'CETESB');
   return `<select class="select-box" id="${id}" ${extra || ''}><option value="">Escolher matéria / assunto...</option>${MAIN_SUBJS.map(s => `<optgroup label="${s}"><option value="s:${s}" ${cur === 's:' + s ? 'selected' : ''}>${s} (só a matéria)</option>${T.filter(t => t.subj === s).map(t => `<option value="t:${t.id}" ${cur === 't:' + t.id ? 'selected' : ''}>${escHtml(shortErrTopic(t.name, 70))}</option>`).join('')}</optgroup>`).join('')}</select>`;
 }
@@ -12312,16 +12678,17 @@ function applyClassToErrors(errIds, val) {
   state.errorMetaOverrides = state.errorMetaOverrides || {};
   getAllErrors().filter(e => ids.has(e.id)).forEach(e => {
     const topic = c.topic || (isGenericTopic(e.topic) ? c.subj : e.topic);
-    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid };
+    state.errorMetaOverrides[e.id] = { subj: c.subj, topic, tid: c.tid, ...classMatPatch(c) };
     const ce = (state.customErrors || []).find(x => x.id === e.id);
-    if (ce) Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true });
+    if (ce) { delete ce.mat; Object.assign(ce, { subj: c.subj, topic, tid: c.tid, metaManual: true }, classMatPatch(c)); }
     if (e.qid) qids.add(e.qid); qids.add('errq_' + e.id);
   });
-  (state.customQuestions || []).forEach(q => { if (qids.has(q.id)) Object.assign(q, { subj: c.subj, topic: c.topic || (isGenericTopic(q.topic) ? c.subj : q.topic), tid: c.tid, metaManual: true }); });
+  // Assunto de um edital só entra na questão que é daquele concurso: a mesma questão pode ter outro assunto na SETEC
+  (state.customQuestions || []).forEach(q => { if (!qids.has(q.id) || c.mat && examMats(examOf(q)) == null) return; delete q.mat; Object.assign(q, { subj: c.subj, topic: c.topic || (isGenericTopic(q.topic) ? c.subj : q.topic), tid: c.tid, metaManual: true }, classMatPatch(c)); });
   return ids.size;
 }
 function setClassRule(rawSubj, rawTopic, val) {
-  if (!rawSubj && isGenericTopic(rawTopic)) return;
+  if (!rawSubj && isGenericTopic(rawTopic) || /^m:|^t:a_/.test(val)) return; // a regra geral é da SETEC; assunto de outro edital não entra nela
   state.topicClassOverrides = state.topicClassOverrides || {};
   state.topicClassOverrides[classKey(rawSubj, rawTopic)] = val;
 }
@@ -12357,7 +12724,7 @@ function openClassifyErrModal(id) {
   openModal(`
     <h3 style="font-size:17px;font-weight:800;margin-bottom:4px;">Mudar matéria / assunto</h3>
     <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Agora: <strong>${escHtml(e.subj || 'sem matéria')}</strong> · ${escHtml(e.topic || 'sem assunto')}</p>
-    ${classSelectHtml('clsSel', e.tid ? 't:' + e.tid : (MAIN_SUBJS.includes(e.subj) ? 's:' + e.subj : ''), 'style="width:100%;"')}
+    ${classSelectHtml('clsSel', classCur(e, examOf(e)), 'style="width:100%;"', examOf(e))}
     ${same.length ? `<label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:12px;cursor:pointer;"><input type="checkbox" id="clsAll" /> Mudar também os outros ${same.length} erro(s) deste assunto (e os próximos que chegarem)</label>` : ''}
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
       <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
@@ -12528,7 +12895,7 @@ function applyRestoredState(src) {
   ['updatedAt', 'syncRev', 'appVer', 'shardsV', 'activeExam', '_tomb', 'backupSnapshot', 'timerState'].forEach(k => { delete next[k]; });
   SHARD_KEYS.forEach(k => { next[k] = unionById(state[k], Array.isArray(next[k]) ? next[k] : []); });
   Object.keys(next).forEach(k => { state[k] = next[k]; });
-  ['planOverrides', 'topicOverrides', 'mapaChecks', 'mapaFinalChecks', 'errorRevOverrides', 'errorMotOverrides', 'errorStageOverrides', 'errorNoteOverrides', 'errorAttempts', 'reviewDoneOverrides', 'hiddenPA', 'reviewNivel', 'solvedQIds'].forEach(k => { if (!syncIsPlainObj(state[k])) state[k] = {}; });
+  ['planOverrides', 'topicOverrides', 'mapaChecks', 'edParteChecks', 'mapaFinalChecks', 'errorRevOverrides', 'errorMotOverrides', 'errorStageOverrides', 'errorNoteOverrides', 'errorAttempts', 'reviewDoneOverrides', 'hiddenPA', 'reviewNivel', 'solvedQIds'].forEach(k => { if (!syncIsPlainObj(state[k])) state[k] = {}; });
   ['customReviews', 'qLog', 'attentionPoints', 'hiddenQIds', 'notebooks', 'todayTasks', 'todayPriorityIds', 'customSessions', 'customSims', 'wrongQIds'].forEach(k => { if (!Array.isArray(state[k])) state[k] = []; });
   try { ensureAllErrorQuestions(); } catch (e) {}
   saveState(); renderExamSelectors();
@@ -12745,7 +13112,19 @@ function getAiContextGroup(view) {
   return 'planejamento';
 }
 
+const AI_BANCA_STYLE = {
+  vunesp: 'Estilo VUNESP: 5 alternativas (A a E). Português com textos de imprensa, crônicas e tirinhas, e gramática aplicada ao trecho (norma-padrão, lacunas, reescrita). Matemática em situações-problema curtas. Raciocínio lógico com proposições, argumentos e sequências. Específicos com o texto da norma e casos práticos do cargo.',
+  fcc: 'Estilo FCC: rigor conceitual e gramatical, 5 alternativas (A a E), distratores técnicos precisos conforme o cargo.'
+};
+/* Com edital importado, o formato da prova (alternativas, total, divisão e nível) vem dele */
 function getAiExamProfile(examId) {
+  const p = aiBaseProfile(examId), d = examId !== DEFAULT_EXAM && getEdital(examId); if (!d) return p;
+  const c = d.cargos.find(x => x.meu) || (d.cargos.length === 1 ? d.cargos[0] : null), ex = examById(examId) || {}, banca = ex.banca || d.banca || p.banca, b = /vunesp/i.test(banca) ? 'vunesp' : /\bfcc\b|carlos chagas/i.test(banca) ? 'fcc' : '';
+  const alts = (c && c.alts) || Number(ex.alts) || (AI_EXAM_PROFILES[examId] || {}).alts || (b ? 5 : p.alts), D = aiEdDist(examId), k = edKey((c && (c.escolaridade || c.nome)) || '');
+  const nivel = /superior|graduacao|analista|advogad|engenh|arquitet|bacharel/.test(k) ? 'Superior' : /tecnic/.test(k) ? 'Médio / Técnico' : /medio/.test(k) ? 'Médio' : /fundamental/.test(k) ? 'Fundamental' : p.nivel;
+  return Object.assign({}, p, { inst: ex.full || d.orgao || p.inst, banca, nivel, alts, totalQ: (D && D.q) || p.totalQ, distTxt: D ? D.txt : '', style: b && alts === 5 ? AI_BANCA_STYLE[b] : `Perfil da banca ${banca} (${ex.full || d.orgao || ex.name}), nível ${nivel}, ${alts} alternativas por questão.` });
+}
+function aiBaseProfile(examId) {
   const ex = (state.exams || []).find(e => e.id === examId) || { name: examId, full: examId, cargos: ['Geral'] }, fix = AI_EXAM_PROFILES[examId];
   // Perfil pronto (SETEC/CETESB) vale enquanto a banca for a mesma; se você trocou a banca, mantém só o formato da prova
   if (fix && (!ex.banca || examKey(ex.banca) === examKey(fix.banca))) return fix;
@@ -12870,7 +13249,7 @@ function computePerformanceInsights(ex) {
   const qs = getQuestionStats({ exam: ex });
   const sq = getCombinedSubjQ(ex);
   const sm = getCombinedSubjMin(ex);
-  const topics = ex === DEFAULT_EXAM ? getTopicsWithNewStats() : [];
+  const topics = ex === DEFAULT_EXAM ? getTopicsWithNewStats() : examTopicList(ex), ET = matTotals(ex);
   const errPat = getErrorPatterns(ex);
   const rel = getStatReliability(qs.f, qs.pct);
 
@@ -12903,9 +13282,9 @@ function computePerformanceInsights(ex) {
   if (trend === 'queda') recs.push(`Nas questões reais, seu acerto caiu de ${histPct}% (7 a 21 dias atrás) para ${recPct}% (últimos 7 dias). Vale revisar os erros recentes antes de avançar.`);
   else if (trend === 'melhora') recs.push(`Tendência de melhora nas questões reais: ${recPct}% nos últimos 7 dias contra ${histPct}% nos 14 dias anteriores.`);
 
-  Object.entries(sq).forEach(([subj, [a, n]]) => {
+  (ET ? ET.filter(x => x.n).map(x => [x.lbl, [x.a, x.n], x.min, x.ep]) : Object.entries(sq)).forEach(([subj, [a, n], mt, ep]) => {
     const p = n ? Math.round(a / n * 100) : 0;
-    const min = sm[subj] || 0;
+    const min = mt != null ? mt : sm[subj] || 0; if (ep != null) errPat.bySubj[subj] = ep;
     const r = getStatReliability(n, p);
     if (r.code === 'insuficiente') recs.push(`${subj}: apenas ${n} questão(ões) — amostra insuficiente para concluir domínio.`);
     else if (min >= 300 && p < 68) recs.push(`Você dedicou ${fmtHM(min)} a ${subj}, mas o acerto está em ${p}% (${errPat.bySubj[subj] || 0} erros pendentes). Foque em diagnóstico de erros.`);
@@ -12932,6 +13311,7 @@ function topicMapaStars(t) {
   return card ? (Number(card.stars) || 0) : 0;
 }
 function computeTopicPriorityIndex(examKey, ready) {
+  if (!ready && examMats(examKey)) ready = examTopicList(examKey);
   const topics = ready ? ready.filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey) : (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
     .filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey);
   const errs = getAllErrors().filter(e => isErrPend(e) && inScope(e, examKey)); // sem concurso informado: os assuntos são os da SETEC
@@ -12943,7 +13323,7 @@ function computeTopicPriorityIndex(examKey, ready) {
   const dailyMin = Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360);
   const timeTightFactor = daysLeft <= 15 || dailyMin < 240 ? 1.15 : 1.0;
   const editalW = (typeof getNotaCfg === 'function' && getNotaCfg().w) ? getNotaCfg().w : { 'Português': 10, 'Matemática': 10, 'Específicos': 20 };
-  const maxW = Math.max(1, ...Object.values(editalW));
+  const maxW = Math.max(1, ...Object.values(editalW)), maxQ = Math.max(0, ...topics.map(t => t.matQ || 0)); // com edital, o peso é o número de questões da matéria
   // Acerto médio de cada matéria (base para assuntos com poucas questões)
   const subjSum = {};
   topics.forEach(t => { const s = subjSum[t.subj] || (subjSum[t.subj] = [0, 0]); s[0] += Number(t.qA) || 0; s[1] += Number(t.qF) || 0; });
@@ -12971,9 +13351,9 @@ function computeTopicPriorityIndex(examKey, ready) {
     else if (t.nivel === 'Médio') factors.push({ w: 0.30, v: 0.50 });
 
     const grpSubj = t.subj === 'Informática' ? 'Específicos' : t.subj;
-    const subjWeightNorm = (editalW[grpSubj] || 10) / maxW;
+    const subjWeightNorm = t.mat ? (maxQ ? (t.matQ || 0) / maxQ : 0.7) : (editalW[grpSubj] || 10) / maxW;
     // Peso do assunto = estrelas do Mapa do Edital (3 = cai muito, 1 = cai pouco)
-    const peso = Number(t.peso) || topicMapaStars(t);
+    const peso = Number(t.peso) || (t.mat ? 0 : topicMapaStars(t));
     const relScore = peso ? Math.min(1, (peso / 3) * 0.5 + subjWeightNorm * 0.5) : subjWeightNorm;
     factors.push({ w: 0.25, v: Math.min(1, relScore * timeTightFactor) });
 
@@ -13008,7 +13388,7 @@ function computeTopicPriorityIndex(examKey, ready) {
     if (t.studied && idleDays !== null && idleDays >= 14) reasons.push(`parado há ${idleDays} dias`);
     if (subjWeightNorm >= 0.9) reasons.push('alto peso no edital');
 
-    return { tid: t.id, subj: t.subj, topic: t.name, score, reason: reasons.length ? reasons.join(', ') : 'manutenção de desempenho' };
+    return { tid: t.id, subj: t.mat || t.subj, topic: topicShort(t), score, reason: reasons.length ? reasons.join(', ') : 'manutenção de desempenho' };
   }).sort((a, b) => b.score - a.score);
 }
 
@@ -13084,7 +13464,7 @@ function selectOfficialBancaExamples(count) {
   const limit = Math.max(1, Math.min(25, Number(count) || 8));
   const prof = getAiExamProfile(aiState.examId);
   const tObj = aiState.tid && typeof getTopicById === 'function' ? getTopicById(aiState.tid) : null;
-  const topicKeys = aiTopicKeywords(tObj ? `${tObj.nameBase || tObj.name}` : (aiState.customTopic || ''));
+  const topicKeys = aiTopicKeywords(tObj ? `${tObj.nameBase || topicShort(tObj)}` : (aiState.customTopic || '')), sameT = aiSameTids(aiState.tid);
   const targetBanca = normTxt(prof.banca);
   const allQ = typeof getAllQuestions === 'function' ? getAllQuestions() : [];
   const usedKeys = new Set();
@@ -13095,7 +13475,7 @@ function selectOfficialBancaExamples(count) {
     if (!q || !q.real || q.source === 'ai' || q.selfCheck || !Array.isArray(q.opts) || q.opts.length < 2 || q.ans >= q.opts.length) return;
     if (!q.banca || !normTxt(q.banca).includes(targetBanca)) return;
     // Sem gabarito salvo só entra se for do assunto pedido: serve para mostrar o ESTILO da banca nesse assunto
-    const sameTopic = (aiState.tid && q.tid === aiState.tid) || (tObj && q.topic && topicNameIs(tObj, q.topic));
+    const sameTopic = (aiState.tid && sameT.has(q.tid)) || (tObj && q.topic && topicNameIs(tObj, q.topic));
     if (!(q.ans >= 0) && !sameTopic) return;
     if (aiState.subj && aiState.subj !== 'Todas' && q.subj !== aiState.subj) return;
     const key = _normStemDup(q.q);
@@ -13104,7 +13484,7 @@ function selectOfficialBancaExamples(count) {
 
     let w = 2;
     // Do mesmo assunto pesa muito mais: a IA precisa ver como a banca cobra ESTE assunto
-    if (aiState.tid && q.tid === aiState.tid) w += 8;
+    if (aiState.tid && sameT.has(q.tid)) w += 8;
     else if (tObj && q.topic && topicNameIs(tObj, q.topic)) w += 8;
     if (topicKeys.length) {
       const hay = normTxt(`${q.topic || ''} ${q.q} ${q.exp || ''}`);
@@ -13183,7 +13563,7 @@ function selectPersonalDifficultyExamples(count, poolMode) {
     if (mode === 'trat_cons' && st !== 'trat' && st !== 'cons') return false;
     if (mode === 'reviewed' && st === 'pend') return false;
     if (aiState.subj && aiState.subj !== 'Todas' && e.subj !== aiState.subj) return false;
-    if (aiState.tid && e.tid !== aiState.tid) return false;
+    if (aiState.tid && !aiSameTids(aiState.tid).has(e.tid)) return false;
     return true;
   });
   return filtered.slice(0, limit).map(e => ({
@@ -13219,7 +13599,7 @@ function buildAiContextXml(opts) {
   if (d.exam) {
     const dt = examObj && examObj.date ? examObj.date : (typeof getExamDate === 'function' ? getExamDate(aiState.examId) : '');
     const daysLeft = dt && typeof daysUntil === 'function' ? daysUntil(dt) : '';
-    blocks.push(`<concurso>\n  <id>${_xmlEsc(aiState.examId)}</id>\n  <instituicao>${_xmlEsc(prof.inst)}</instituicao>\n  <banca>${_xmlEsc(prof.banca)}</banca>\n  <cargo>${_xmlEsc(aiState.cargo)}</cargo>\n  <nivel>${_xmlEsc(prof.nivel)}</nivel>\n  <alternativas_por_questao>${prof.alts}</alternativas_por_questao>${dt ? `\n  <data_prova>${_xmlEsc(dt)} (${daysLeft} dias restantes)</data_prova>` : ''}\n</concurso>`);
+    blocks.push(`<concurso>\n  <id>${_xmlEsc(aiState.examId)}</id>\n  <instituicao>${_xmlEsc(prof.inst)}</instituicao>\n  <banca>${_xmlEsc(prof.banca)}</banca>\n  <cargo>${_xmlEsc(aiCargoTxt(aiState.cargo))}</cargo>\n  <nivel>${_xmlEsc(prof.nivel)}</nivel>\n  <alternativas_por_questao>${prof.alts}</alternativas_por_questao>${dt ? `\n  <data_prova>${_xmlEsc(dt)} (${daysLeft} dias restantes)</data_prova>` : ''}\n</concurso>`);
   }
 
   if (d.edital && !customOnly && typeof getTopics === 'function') {
@@ -13229,7 +13609,7 @@ function buildAiContextXml(opts) {
       // Planejamento: a IA precisa do edital INTEIRO (todas as matérias e os dois cargos), com o id e a prioridade de cada assunto
       const prMap = {};
       try { computeTopicPriorityIndex(aiState.examId).forEach(p => { if (p.tid) prMap[p.tid] = p; }); } catch (e) {}
-      const allExam = getTopics().filter(t => !t.exam || t.exam === aiState.examId || /ambos/i.test(t.exam));
+      const allExam = aiTopics().filter(t => !t.exam || t.exam === aiState.examId || /ambos/i.test(t.exam)).map(t => t.mat ? Object.assign({}, t, { subj: t.mat }) : t);
       const shortP = aiPromptIsShort();
       const all = shortP ? allExam.filter(t => !(t.studied && /domin/i.test(String(t.nivel || '')))) : allExam;
       if (shortP) {
@@ -13237,15 +13617,16 @@ function buildAiContextXml(opts) {
         blocks.push(`<assuntos_prioritarios versao="resumida" total_edital="${allExam.length}" estudados="${allExam.filter(t => t.studied).length}" dominados_omitidos="${allExam.length - all.length}" listados="${top.length}">\n<!-- id · matéria · domínio · estudado · prioridade · assunto (os 30 de maior prioridade; use estes ids) -->\n${top.map(({ t, p }) => `${t.id} · ${t.subj} · ${t.nivel || 'sem nível'} · ${t.studied ? 'estudado' : 'não estudado'} · ${p ? p.score : '-'} · ${_xmlEsc(t.name)}`).join('\n')}\n</assuntos_prioritarios>`);
       } else if (all.length) blocks.push(`<conteudo_programatico completo="${shortP ? 'não: só assuntos ainda não dominados (os dominados foram omitidos para encurtar)' : 'sim'}" total_assuntos="${allExam.length}" estudados="${allExam.filter(t => t.studied).length}"${shortP ? ` listados="${all.length}"` : ''}>\n${all.map(t => { const p = prMap[t.id]; return `  <assunto id="${_xmlEsc(t.id)}" materia="${_xmlEsc(t.subj)}" cargo="${_xmlEsc(t.cargo || 'Ambos')}" dominio="${_xmlEsc(t.nivel || 'Sem classificação')}" estudado="${t.studied ? 'sim' : 'nao'}"${p ? ` prioridade="${p.score}" motivo_prioridade="${_xmlEsc(p.reason)}"` : ''}>${_xmlEsc(t.name)}</assunto>`; }).join('\n')}\n</conteudo_programatico>`);
     }
-    const topics = isPlanningCtx ? [] : getTopics().filter(t => {
+    const topics = isPlanningCtx ? [] : aiTopics().filter(t => {
       if (aiState.subj && aiState.subj !== 'Todas' && t.subj !== aiState.subj) return false;
+      if (t.mat) return !aiState.mat || aiState.subj === 'Todas' || t.mat === aiState.mat;
       if (isBothCargos && t.cargo && !/ambos/i.test(t.cargo)) return false;
       return true;
     });
     const chosenTopic = aiState.tid ? topics.find(t => t.id === aiState.tid) : null;
     const list = chosenTopic ? [chosenTopic] : topics;
     if (list.length) {
-      blocks.push(`<conteudo_programatico materia_foco="${_xmlEsc(aiState.subj)}" cargo_foco="${_xmlEsc(aiState.cargo)}" total_assuntos="${list.length}">\n${list.map(t => `  <assunto materia="${_xmlEsc(t.subj)}" cargo="${_xmlEsc(t.cargo || 'Ambos')}" dominio="${_xmlEsc(t.nivel || 'Sem classificação')}" estudado="${t.studied ? 'sim' : 'nao'}">${_xmlEsc(t.name)}</assunto>`).join('\n')}\n</conteudo_programatico>`);
+      blocks.push(`<conteudo_programatico materia_foco="${_xmlEsc(aiState.mat || aiState.subj)}" cargo_foco="${_xmlEsc(aiState.cargo)}" total_assuntos="${list.length}">\n${list.map(t => `  <assunto materia="${_xmlEsc(t.mat || t.subj)}" cargo="${_xmlEsc(t.cargo || 'Ambos')}" dominio="${_xmlEsc(t.nivel || 'Sem classificação')}" estudado="${t.studied ? 'sim' : 'nao'}">${_xmlEsc(t.name)}</assunto>`).join('\n')}\n</conteudo_programatico>`);
     }
   }
 
@@ -13270,7 +13651,7 @@ function buildAiContextXml(opts) {
 
   if (d.perf && typeof getQuestionStats === 'function') {
     const pex = aiState.examId || curExam(), qs = getQuestionStats({ exam: pex });
-    const sq = getCombinedSubjQ(pex);
+    const ETq = matTotals(pex), sq = ETq ? Object.fromEntries(ETq.filter(x => x.n || !x.extra).map(x => [x.s, [x.a, x.n]])) : getCombinedSubjQ(pex);
     const ins = computePerformanceInsights(pex);
     const sims = [...(state.customSims || []), ...(REAL.sims || [])].filter(s => inScope(s, pex) && s.n && s.ac != null).slice(0, 6);
     blocks.push(`<desempenho_geral confiabilidade="${_xmlEsc(ins.reliability.label)}" tendencia="${ins.trend}" cobertura_edital="${ins.totalTopics ? ins.coveragePct + '%' : 'não calculada'}">\n  <questoes_totais resolvidas="${qs.f}" acertos="${qs.a}" percentual="${Math.round(qs.pct * 10) / 10}%" />\n  <por_materia>\n${Object.entries(sq).map(([s, [a, n]]) => { const p = n ? Math.round(a / n * 100) : 0; return `    <materia nome="${_xmlEsc(s)}" acertos="${a}" total="${n}" pct="${p}%" confiabilidade="${_xmlEsc(getStatReliability(n, p).label)}" />`; }).join('\n')}\n  </por_materia>${sims.length ? `\n  <simulados_recentes>\n${sims.map(s => `    <simulado data="${_xmlEsc(s.date)}" nome="${_xmlEsc(s.name)}" acertos="${s.ac}" total="${s.n}" pct="${Math.round(s.ac / s.n * 100)}%" />`).join('\n')}\n  </simulados_recentes>` : ''}\n</desempenho_geral>`);
@@ -13282,7 +13663,7 @@ function buildAiContextXml(opts) {
   }
 
   if (d.hours && typeof getCombinedSubjMin === 'function') {
-    const sm = getCombinedSubjMin(aiState.examId || curExam());
+    const ETm = matTotals(aiState.examId || curExam()), sm = ETm ? Object.fromEntries(ETm.filter(x => x.min || !x.extra).map(x => [x.s, x.min])) : getCombinedSubjMin(aiState.examId || curExam());
     const tot = Object.values(sm).reduce((a, b) => a + (Number(b) || 0), 0);
     blocks.push(`<horas_estudadas total_min="${Math.round(tot)}">\n${Object.entries(sm).map(([s, m]) => `  <materia nome="${_xmlEsc(s)}" minutos="${Math.round(m)}" />`).join('\n')}\n</horas_estudadas>`);
   }
@@ -13340,7 +13721,7 @@ function buildAiPromptText() {
   );
   const focusErr = isFreeTopicOverride ? null : focusErrRaw;
   const focusRev = isFreeTopicOverride ? null : focusRevRaw;
-  const topicObj = (!isFreeTopicOverride && aiState.tid && typeof getTopics === 'function') ? getTopics().find(t => t.id === aiState.tid) : null;
+  const topicObj = (!isFreeTopicOverride && aiState.tid && typeof getTopics === 'function') ? getTopicById(aiState.tid) : null, edM = examMats(aiState.examId), edNames = edM && edM.map(x => x.nome);
   const lvLabel = aiState.lv === 'F' ? 'Fácil' : (aiState.lv === 'D' ? 'Difícil' : (aiState.lv === 'Misto' ? 'Misto (Fácil/Médio/Difícil)' : 'Médio'));
   const contextXmlBase = buildAiContextXml({ customTopicOnly: Boolean(isRevGoal && customTopicTrim) });
   const focusXml = focusErr
@@ -13356,8 +13737,10 @@ function buildAiPromptText() {
       : `\n<tema_solicitado_sem_questoes_no_banco materia="${_xmlEsc(aiState.subj)}" tema="${_xmlEsc(customTopicTrim)}">Nenhuma questão ou erro prévio cadastrado no banco para "${_xmlEsc(customTopicTrim)}". Elabore a revisão completa mesmo assim com base no seu conhecimento da banca ${_xmlEsc(prof.banca)}.</tema_solicitado_sem_questoes_no_banco>`)
     : '';
   const isTopicQGoal = ['rev_questions', 'gen_questions', 'train_weaknesses', 'err_exercises'].includes(aiState.goalId) && Boolean(customTopicTrim || aiState.tid || focusRev || focusErr);
-  const mapaScope = ((isRevGoal || isTopicQGoal) && typeof findMapaScopeForTopic === 'function') ? findMapaScopeForTopic(aiState.subj, customTopicTrim || (focusRev && focusRev.topic) || (topicObj && topicObj.name) || '') : null;
-  const mapaXml = mapaScope
+  const mapaScope = ((isRevGoal || isTopicQGoal) && typeof findMapaScopeForTopic === 'function') ? aiScope(customTopicTrim || (focusRev && focusRev.topic) || (topicObj && topicShort(topicObj)) || '') : null;
+  const mapaXml = mapaScope && mapaScope.ed
+    ? `\n<escopo_edital_e_limite titulo="${_xmlEsc(mapaScope.title)}" materia="${_xmlEsc(mapaScope.mat)}" fonte="Conteúdo programático do edital ${_xmlEsc((getEdital(aiState.examId) || {}).numero || '')} · ${_xmlEsc(prof.inst)}">\n  <texto_do_edital>${_xmlEsc(mapaScope.texto)}</texto_do_edital>${mapaScope.viz.length ? `\n  <assuntos_vizinhos_no_edital observacao="só para entender o contexto; não é para estudar agora">${_xmlEsc(mapaScope.viz.join(' | '))}</assuntos_vizinhos_no_edital>` : ''}${mapaScope.base ? `\n  <base_antes_de_tudo>${_xmlEsc(mapaScope.base)}</base_antes_de_tudo>` : ''}\n  <como_a_banca_cobra>${_xmlEsc(mapaScope.banca || prof.style)}</como_a_banca_cobra>\n  <o_que_cai_na_prova${mapaScope.src === 'edital' ? '' : ' observacao="lista de apoio; se divergir, vale o texto_do_edital"'}>${_xmlEsc((mapaScope.cai.length ? mapaScope.cai : [mapaScope.texto]).join('; '))}</o_que_cai_na_prova>${mapaScope.falta.length ? `\n  <partes_que_ainda_nao_estudei>${_xmlEsc(mapaScope.falta.join('; '))}</partes_que_ainda_nao_estudei>` : ''}\n  <pare_aqui_nao_va_alem>${_xmlEsc(mapaScope.pare)}</pare_aqui_nao_va_alem>\n</escopo_edital_e_limite>`
+    : mapaScope
     ? `\n<escopo_edital_e_limite bloco="${_xmlEsc(mapaScope.code)}" titulo="${_xmlEsc(mapaScope.title)}" cargo="${_xmlEsc(mapaScope.cargo || 'AMBOS')}" fonte="Mapa do Edital do StudyEra (Anexo II do Edital 01/2026)">\n  <base_antes_de_tudo>${_xmlEsc(mapaScope.base || '')}</base_antes_de_tudo>\n  <como_a_banca_cobra>${_xmlEsc(mapaScope.banca || '')}</como_a_banca_cobra>\n  <o_que_cai_na_prova>${_xmlEsc((mapaScope.cai || []).join('; '))}</o_que_cai_na_prova>\n  <pare_aqui_nao_va_alem>${_xmlEsc(mapaScope.pare || '')}</pare_aqui_nao_va_alem>\n</escopo_edital_e_limite>`
     : '';
   const contextXml = contextXmlBase + focusXml + revXml + kwXml + mapaXml;
@@ -13374,25 +13757,25 @@ function buildAiPromptText() {
     const isFullSetec = aiState.examId === 'SETEC' && aiState.goalId === 'gen_simulado' && Number(aiState.qty) === 40;
     const distRule = isFullSetec
       ? 'Distribuição oficial obrigatória para SETEC (40 questões): 10 de Português, 10 de Matemática e 20 de Específicos (respeitando o conteúdo específico do cargo).'
-      : `Matéria-alvo: ${aiState.subj === 'Todas' ? 'Distribuído entre Português, Matemática, Informática e Específicos' : aiState.subj}.`;
-    const targetTopic = topicObj ? topicObj.name : (aiState.customTopic || (aiState.goalId === 'train_weaknesses' || aiState.goalId === 'err_exercises' ? 'Priorizar assuntos dos erros recentes e prioridades calculadas' : 'Assuntos do edital informado'));
+      : `Matéria-alvo: ${aiState.subj === 'Todas' ? (edM ? 'todas as do edital, na mesma proporção da prova' + (prof.distTxt ? ` (${prof.totalQ} questões: ${prof.distTxt})` : ` (${edNames.join('; ')})`) : 'Distribuído entre Português, Matemática, Informática e Específicos') : (aiState.mat || aiState.subj)}.`;
+    const targetTopic = topicObj ? topicShort(topicObj) : (aiState.customTopic || (aiState.goalId === 'train_weaknesses' || aiState.goalId === 'err_exercises' ? 'Priorizar assuntos dos erros recentes e prioridades calculadas' : 'Assuntos do edital informado'));
     const batchNote = aiState.batchMode && aiState.qty > 15
       ? `\n6. GERAÇÃO EM LOTES: como são ${aiState.qty} questões, se houver risco de truncamento da resposta, gere primeiro o Lote 1 (questões 1 a ${Math.min(15, aiState.qty)}) como JSON completo e aguarde eu pedir "próximo lote".`
       : '';
     const isBothCargos = /ambos/i.test(aiState.cargo);
-    const cargoLabelPrompt = isBothCargos ? 'Ambos os cargos (conteúdos comuns)' : aiState.cargo;
+    const cargoLabelPrompt = isBothCargos ? 'Ambos os cargos (conteúdos comuns)' : aiCargoTxt(aiState.cargo);
     const cargoJsonVal = isBothCargos ? 'ambos' : aiState.cargo;
     const sampleOpts = prof.alts === 4
       ? '[\n      "O servidor entregou o relatório à diretora ontem.",\n      "O atendimento ocorre de 8h à 17h.",\n      "Refiro-me à pessoas comprometidas com o setor.",\n      "O documento foi redigido à lápis."\n    ]'
       : '[\n      "O servidor entregou o relatório à diretora ontem.",\n      "O atendimento ocorre de 8h à 17h.",\n      "Refiro-me à pessoas comprometidas com o setor.",\n      "O documento foi redigido à lápis.",\n      "Fomos à pé até o protocolo."\n    ]';
-    const jsonExample = `<few_shot_example>\n[\n  {\n    "exam": "${aiState.examId}",\n    "cargo": "${cargoJsonVal}",\n    "subj": "Português",\n    "topic": "Crase",\n    "lv": "M",\n    "banca": "${prof.banca} (IA)",\n    "q": "Assinale a alternativa em que o emprego do acento indicativo de crase está em conformidade com a norma-padrão.",\n    "opts": ${sampleOpts},\n    "ans": 0,\n    "exp": "Correta a alternativa A: há preposição 'a' exigida pelo verbo 'entregar' + artigo 'a' antes de 'diretora'."\n  }\n]\n</few_shot_example>`;
+    const jsonExample = `<few_shot_example>\n[\n  {\n    "exam": "${aiState.examId}",\n    "cargo": "${cargoJsonVal}",\n    "subj": "${edM ? _xmlEsc((edM.find(x => x.fam === 'port') || edM[0]).nome) : 'Português'}",\n    "topic": "Crase",\n    "lv": "M",\n    "banca": "${prof.banca} (IA)",\n    "q": "Assinale a alternativa em que o emprego do acento indicativo de crase está em conformidade com a norma-padrão.",\n    "opts": ${sampleOpts},\n    "ans": 0,\n    "exp": "Correta a alternativa A: há preposição 'a' exigida pelo verbo 'entregar' + artigo 'a' antes de 'diretora'."\n  }\n]\n</few_shot_example>`;
 
-    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n${mapaScope ? '0. ESCOPO DO EDITAL: cobre apenas o que está em <o_que_cai_na_prova> do bloco <escopo_edital_e_limite> (no estilo de <como_a_banca_cobra>) e NÃO cobre nada além de <pare_aqui_nao_va_alem>.\n' : ''}1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}${aiQuestionBalanceRule()}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" ("Português" | "Matemática" | "Informática" | "Específicos"), "topic", "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
+    return `<role>\nVocê é um professor especialista em concursos públicos e elaborador sênior de questões no padrão ${prof.banca}, com foco na banca/instituição ${prof.inst} para ${cargoLabelPrompt}.\n</role>\n\n<objective>\n${goalObj.label}: elaborar exatamente ${aiState.qty} questão(ões) inédita(s) de múltipla escolha.\n${distRule}\nAssunto-alvo: ${targetTopic}.\nDificuldade: ${lvLabel}.\nPerfil da prova: ${prof.style}\n</objective>\n\n${securityRule}\n\n${tdahRuleJsonExp}\n\n<instructions>\n${mapaScope ? '0. ESCOPO DO EDITAL: cobre apenas o que está em <o_que_cai_na_prova> do bloco <escopo_edital_e_limite> (no estilo de <como_a_banca_cobra>) e NÃO cobre nada além de <pare_aqui_nao_va_alem>.\n' : ''}1. Crie questões 100% INÉDITAS (não copie as questões de referência; use-as apenas para calibrar estilo, nível cognitivo e dificuldades reais).\n2. Cada questão deve ter EXATAMENTE ${prof.alts} alternativas plausíveis, distintas entre si, sem "todas/nenhuma das anteriores".\n3. Validação obrigatória antes de responder:\n   - Revise rigorosamente conceitos, legislação vigente e cálculos matemáticos passo a passo.\n   - Garanta apenas UMA alternativa inequivocamente correta e zero ambiguidade.\n   - Confirme aderência ao edital, ao foco (${cargoLabelPrompt}) e ao estilo ${prof.banca}.\n4. Em "exp", explique por que a correta está certa e por que cada distrator está errado.\n5. NÍVEL REAL DE BANCA (EVITAR QUESTÕES ÓBVIAS): nunca faça questões apenas de definição rasa; inclua pelo menos 2 a 3 questões mais difíceis (nível cobrança real ${prof.banca}), com pegadinhas plausíveis, exceções e aplicação prática.\n6. Associe explicitamente "exam": "${aiState.examId}" e "cargo": "${cargoJsonVal}" em cada objeto.${batchNote}${aiQuestionBalanceRule()}\n</instructions>${getBancaProfileBlock(prof)}\n\n<context_data>\n${contextXml}\n</context_data>\n\n${missingRule}\n\n<output_format>\nRetorne EXCLUSIVAMENTE um array JSON válido compatível com o importador do Study Era:\n- Campos obrigatórios: "exam" ("${aiState.examId}"), "cargo" ("${cargoJsonVal}"), "subj" (${edM ? edNames.map(s => `"${s}"`).join(' | ') : '"Português" | "Matemática" | "Informática" | "Específicos"'}), "topic"${edM ? ' (nome do assunto como está no edital)' : ''}, "lv" ("F" | "M" | "D"), "banca" ("${prof.banca} (IA)"), "q", "opts" (${prof.alts} strings sem prefixo "A) "), "ans" (0 a ${prof.alts - 1}), "exp".\n</output_format>\n\n${jsonExample}`;
   }
 
   const isPlanGoal = ['plan_eval', 'plan_prio', 'perf_analyze', 'perf_gaps', 'perf_strategy', 'err_diagnose'].includes(aiState.goalId);
-  const focusSubjVal = (focusErr && focusErr.subj) || (focusRev && focusRev.subj) || (topicObj && topicObj.subj) || (aiState.subj !== 'Todas' ? aiState.subj : 'Português');
-  const focusTopicVal = customTopicTrim || (focusErr && focusErr.topic) || (focusRev && focusRev.topic) || (topicObj && topicObj.name) || 'Assunto revisado';
+  const focusSubjVal = (focusErr && focusErr.subj) || (focusRev && focusRev.subj) || (topicObj && (topicObj.mat || topicObj.subj)) || (aiState.subj !== 'Todas' ? (aiState.mat || aiState.subj) : edM ? edNames[0] : 'Português');
+  const focusTopicVal = customTopicTrim || (focusErr && focusErr.topic) || (focusRev && focusRev.topic) || (topicObj && topicShort(topicObj)) || 'Assunto revisado';
   const focusTidVal = (focusRev && focusRev.tid) || (topicObj && topicObj.id) || '';
   const focusErrIdVal = (focusErr && focusErr.id) || '';
   const revTopicInstr = `Elabore uma revisão OBJETIVA, porém BEM DESCRITIVA especificamente sobre "${focusTopicVal}" (Matéria: ${focusSubjVal}). Foque 100% em "${focusTopicVal}", mesmo que não existam questões ou erros cadastrados no banco para este tema. ${mapaScope ? 'RESPEITE o escopo em <escopo_edital_e_limite>: revise o que está em <o_que_cai_na_prova> e não aprofunde além de <pare_aqui_nao_va_alem>. ' : ''}Estruture para estudo ativo: 1) Conceitos principais e regras essenciais; 2) Exceções importantes e o que NÃO pode esquecer de jeito nenhum; 3) Pontos de atenção e pegadinhas reais da banca ${prof.banca}; 4) Prática ativa com nível real de prova: além das perguntas de conceito, inclua OBRIGATORIAMENTE pelo menos 2 a 3 questões difíceis no padrão ${prof.banca} (com armadilhas e aplicação prática) e analise os erros/questões relacionados no contexto (se houver).`;
@@ -13411,7 +13794,7 @@ function buildAiPromptText() {
   const masteryFeedInstr = isRevGoal
     ? `\n\n4) Bloco de atualização automática para o StudyEra (OBRIGATÓRIO SEMPRE AO FINAL):\nEnvie SEMPRE ao final da sua resposta (e também sempre que o usuário responder às questões na conversa, gerando um novo bloco JSON completo e atualizado) um bloco \`\`\`json ... \`\`\` exato para colar no StudyEra e atualizar domínio, aproveitamento, pontos de atenção e Caderno de Erros:\n\`\`\`json\n{\n  "studyera_mastery": true,\n  "subj": "${focusSubjVal}",\n  "topic": "${focusTopicVal}",\n  "tid": "${focusTidVal}",\n  "nivel": "Fraco | Médio | Bom | Domino",\n  "studied": true,\n  "agendar_revisao": true,\n  "questoes_feitas": 0,\n  "questoes_acertos": 0,${focusErrIdVal ? `\n  "error_id": "${focusErrIdVal}",\n  "error_stage": "rev",\n  "error_note": "Lembrete conceitual curto sobre o que não errar mais",` : ''}\n  "erros_caderno": [\n    {\n      "subj": "${focusSubjVal}",\n      "topic": "${focusTopicVal}",\n      "enunciado": "Enunciado completo da questão que o estudante errou (ou conceito que errou)",\n      "marquei": "Alternativa ou resposta que o estudante marcou",\n      "correta": "Alternativa correta / gabarito oficial",\n      "explicacao": "Por que a correta está certa e por que a marcada está errada",\n      "motivo": "Falta de conhecimento | Interpretação | Atenção / pegadinha | Cálculo",\n      "lembrete": "Lembrete curto de 1 linha para não errar mais"\n    }\n  ],\n  "motivo": "Resumo curto do nível de domínio com base nos acertos/erros",\n  "pontos_atencao": ["Regra crítica ou pegadinha de destaque (vai para o caderno de lembretes/pontos de atenção)"],\n  "recomendacao": "Próximo passo prático"\n}\n\`\`\`\nRegras obrigatórias do JSON:\n- Use em "nivel" exatamente "Fraco", "Médio", "Bom" ou "Domino".\n- Se o usuário respondeu questões, preencha "questoes_feitas" e "questoes_acertos".\n- Para CADA questão que o usuário errou (ou chutou/teve dúvida), preencha um objeto completo em "erros_caderno" com "enunciado", "marquei", "correta", "explicacao", "motivo" e "lembrete" para entrar completo no Caderno de Erros. Se não houve erros, envie "erros_caderno": [].\n- Em "pontos_atencao", inclua apenas pontos realmente críticos/pegadinhas.\n- SEMPRE envie o bloco JSON completo ao final de cada resposta com questões/avaliação, nunca omita campos.`
     : (isPlanGoal
-      ? `\n\n4) Bloco JSON detalhado para aplicar no StudyEra (OBRIGATÓRIO ao final):\nResuma TODAS as suas sugestões de forma detalhada em um bloco \`\`\`json ... \`\`\` (ou arquivo .json) compatível com o importador do StudyEra, para que o usuário possa revisar e aprovar cada ajuste:\n\`\`\`json\n{\n  "studyera_plan_update": true,\n  "resumo": "Resumo estratégico detalhado das prioridades e ajustes até a prova",\n  "plano_dias": [\n    { "dayNum": 18, "b1": "Novo bloco 1 (use exatamente os números de <cronograma_e_prova>)", "b2": "Novo bloco 2", "motivo": "Justificativa detalhada do ajuste neste dia" }\n  ],\n  "dias_concluidos": [\n    { "dayNum": 18, "motivo": "Dia atrasado cujos blocos foram todos redistribuídos para outros dias (use só nesse caso)" }\n  ],\n  "tarefas_hoje": [\n    { "subj": "Português", "topic": "Crase", "min": 60, "prioridade": true, "motivo": "Justificativa detalhada da prioridade para hoje" }\n  ],\n  "revisoes": [\n    { "acao": "agendar", "subj": "Português", "topic": "Crase", "data": "2026-12-16", "motivo": "Por que revisar nesta data" },\n    { "acao": "concluir", "topic": "Assunto já consolidado", "motivo": "Por que encerrar" }\n  ],\n  "dominios": [\n    { "subj": "Português", "topic": "Crase", "nivel": "Fraco | Médio | Bom | Domino", "studied": true, "motivo": "Diagnóstico do domínio" }\n  ],\n  "pontos_atencao": ["Ponto de atenção detalhado 1", "Ponto de atenção detalhado 2"]\n}\n\`\`\`\nRegras do JSON: inclua apenas as listas que realmente tiverem sugestões aplicáveis; quando redistribuir TODO o conteúdo de um dia atrasado para outros dias, coloque esse dia em "dias_concluidos" (o site o encerra e ele sai dos atrasados); confira <plano_de_hoje> e <lista_revisoes_marcadas> antes de criar tarefas ou revisões, para não repetir; use apenas matérias válidas ("Português", "Matemática", "Informática", "Específicos") e dias reais de <cronograma_e_prova> (para acrescentar dias depois do último, use os números seguintes ao último dia); explique o "motivo" em cada item.`
+      ? `\n\n4) Bloco JSON detalhado para aplicar no StudyEra (OBRIGATÓRIO ao final):\nResuma TODAS as suas sugestões de forma detalhada em um bloco \`\`\`json ... \`\`\` (ou arquivo .json) compatível com o importador do StudyEra, para que o usuário possa revisar e aprovar cada ajuste:\n\`\`\`json\n{\n  "studyera_plan_update": true,\n  "resumo": "Resumo estratégico detalhado das prioridades e ajustes até a prova",\n  "plano_dias": [\n    { "dayNum": 18, "b1": "Novo bloco 1 (use exatamente os números de <cronograma_e_prova>)", "b2": "Novo bloco 2", "motivo": "Justificativa detalhada do ajuste neste dia" }\n  ],\n  "dias_concluidos": [\n    { "dayNum": 18, "motivo": "Dia atrasado cujos blocos foram todos redistribuídos para outros dias (use só nesse caso)" }\n  ],\n  "tarefas_hoje": [\n    { "subj": "Português", "topic": "Crase", "min": 60, "prioridade": true, "motivo": "Justificativa detalhada da prioridade para hoje" }\n  ],\n  "revisoes": [\n    { "acao": "agendar", "subj": "Português", "topic": "Crase", "data": "2026-12-16", "motivo": "Por que revisar nesta data" },\n    { "acao": "concluir", "topic": "Assunto já consolidado", "motivo": "Por que encerrar" }\n  ],\n  "dominios": [\n    { "subj": "Português", "topic": "Crase", "nivel": "Fraco | Médio | Bom | Domino", "studied": true, "motivo": "Diagnóstico do domínio" }\n  ],\n  "pontos_atencao": ["Ponto de atenção detalhado 1", "Ponto de atenção detalhado 2"]\n}\n\`\`\`\nRegras do JSON: inclua apenas as listas que realmente tiverem sugestões aplicáveis; quando redistribuir TODO o conteúdo de um dia atrasado para outros dias, coloque esse dia em "dias_concluidos" (o site o encerra e ele sai dos atrasados); confira <plano_de_hoje> e <lista_revisoes_marcadas> antes de criar tarefas ou revisões, para não repetir; use apenas matérias válidas (${edM ? edNames.map(s => `"${s}"`).join(', ') : '"Português", "Matemática", "Informática", "Específicos"'}) e dias reais de <cronograma_e_prova> (para acrescentar dias depois do último, use os números seguintes ao último dia); explique o "motivo" em cada item.`
       : '');
 
   const objectiveLine = isRevGoal ? `${goalObj.label}: ${focusTopicVal} (${focusSubjVal})` : goalObj.label;
@@ -13673,7 +14056,7 @@ function aiMatchTopicEx(subj, topicRaw) {
   return { t: null, guess: false };
 }
 function aiPreviewTopicOptions(it) {
-  const ts = (typeof getTopics === 'function' ? getTopics() : []).filter(t => t.subj === it.subj);
+  const ts = examMats(it.exam) ? examTopicList(it.exam).filter(t => it.mat ? t.mat === it.mat : t.subj === it.subj).map(t => Object.assign({}, t, { name: topicShort(t) })) : (typeof getTopics === 'function' ? getTopics() : []).filter(t => t.subj === it.subj);
   return (it.tid ? '' : `<option value="" selected>⚠ "${escHtml(String(it.topic || '').slice(0, 40))}" · escolha o assunto</option>`)
     + ts.map(t => `<option value="${escHtml(t.id)}" ${t.id === it.tid ? 'selected' : ''}>${escHtml(t.name.slice(0, 70))}</option>`).join('');
 }
@@ -13771,13 +14154,15 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     }
     batchStems.add(stemKey);
 
-    const subj = _normAiSubj(raw.subj || raw.materia || aiState.subj);
+    const edEx = !!examMats(exam), focoT = aiState.tid && edTopicById(aiState.tid), foco = focoT && focoT.exam === exam ? focoT : null; // pediu questões de um assunto só
+    const smQ = edEx ? subjMat(String(raw.subj || raw.materia || (foco && foco.mat) || ''), exam) : { subj: _normAiSubj(raw.subj || raw.materia || aiState.subj) };
     const topicRaw = String(raw.topic || raw.assunto || '').trim();
     const subtopic = String(raw.subtopic || raw.subassunto || '').trim();
-    const tm = topicRaw ? aiMatchTopicEx(subj, topicRaw) : { t: null, guess: false };
-    const matchedTopic = tm.t;
-    const topic = matchedTopic ? matchedTopic.name : (topicRaw || (aiState.tid ? (topics.find(t => t.id === aiState.tid)?.name || subj) : subj));
-    const tid = matchedTopic ? matchedTopic.id : (aiState.tid || '');
+    let tm = !topicRaw ? { t: null, guess: false } : edEx ? aiMatchEdTopic(exam, smQ.mat, topicRaw) : aiMatchTopicEx(smQ.subj, topicRaw);
+    if (foco && (!tm.t || tm.guess)) tm = { t: foco, guess: false };
+    const matchedTopic = tm.t, subj = edEx && matchedTopic ? matchedTopic.subj : smQ.subj, mat = edEx ? (matchedTopic ? matchedTopic.mat : smQ.mat || '') : '';
+    const topic = matchedTopic ? topicShort(matchedTopic) : (topicRaw || (aiState.tid ? (topics.find(t => t.id === aiState.tid)?.name || subj) : subj));
+    const tid = matchedTopic ? matchedTopic.id : edEx ? '' : /^a_/.test(aiState.tid || '') ? '' : (aiState.tid || '');
     // "F"/"M"/"D" ou por extenso ("Fácil", "Médio", "Difícil")
     const lvTxt = normTxt(String(raw.lv || raw.nivel || raw.dificuldade || '')).trim();
     const lv = /^f/.test(lvTxt) ? 'F' : (/^d/.test(lvTxt) ? 'D' : (/^m/.test(lvTxt) ? 'M' : (aiState.lv === 'F' || aiState.lv === 'D' ? aiState.lv : 'M')));
@@ -13800,7 +14185,7 @@ function parseAiQuestionsJson(rawText, targetExamId) {
     }
     const cargo = isBothCargo ? 'ambos' : rawCargo;
 
-    valid.push({ exam, cargo, subj, topic, subtopic, tid, lv, banca, q: qTxt, opts, ans, exp, topicGuess: !!(matchedTopic && tm.guess), topicAsked: topicRaw });
+    valid.push({ exam, cargo, subj, ...(mat ? { mat } : {}), topic, subtopic, tid, lv, banca, q: qTxt, opts, ans, exp, topicGuess: !!(matchedTopic && tm.guess), topicAsked: topicRaw });
   });
 
   return { valid, duplicates, invalid, simMeta };
@@ -13811,15 +14196,15 @@ function updateAiPreviewField(idx, field, val) {
   if (field === 'tid') {
     const t = val ? getTopicById(val) : null;
     it.tid = t ? t.id : '';
-    if (t) it.topic = t.name;
+    if (t) it.topic = topicShort(t);
     it.topicGuess = false;
     return;
   }
-  it[field] = val;
+  if (field === 'subj') setSubj(it, val, it.exam); else it[field] = val;
   if (field === 'subj' || field === 'topic') {
-    const m = aiMatchTopicEx(it.subj, it.topic).t;
+    const m = (examMats(it.exam) ? aiMatchEdTopic(it.exam, it.mat, it.topic) : aiMatchTopicEx(it.subj, it.topic)).t;
     it.tid = m ? m.id : '';
-    if (m) it.topic = m.name;
+    if (m) it.topic = topicShort(m);
     it.topicGuess = false;
     const sel = document.getElementById('aiPrevTopic_' + idx);
     if (sel) sel.innerHTML = aiPreviewTopicOptions(it);
@@ -13857,10 +14242,10 @@ function parseAiMasteryJson(rawText) {
   if (!parsed) return null;
   const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.updates) ? parsed.updates : [parsed]);
   const items = arr.filter(x => x && typeof x === 'object' && (x.topic || x.tid || x.nivel)).map(x => {
-    const byId = x.tid && typeof getTopicById === 'function' ? getTopicById(x.tid) : null;
-    const resolved = byId ? { subj: byId.subj, topic: byId, name: byId.name } : (typeof resolveTopicByName === 'function' ? resolveTopicByName(x.topic || '', x.subj || '') : { subj: _normAiSubj(x.subj), topic: null, name: x.topic || '' });
+    const resolved = aiResolveTopic(x, aiState.importExamId || curExam());
     return {
-      tid: (resolved.topic && resolved.topic.id) || x.tid || '',
+      tid: (resolved.topic && resolved.topic.id) || (examMats(aiState.importExamId || curExam()) ? '' : x.tid) || '',
+      exam: (resolved.topic && resolved.topic.mat && resolved.topic.exam) || '', mat: resolved.mat || '',
       subj: resolved.subj || _normAiSubj(x.subj),
       topic: resolved.name || String(x.topic || 'Assunto'),
       nivel: _normAiNivel(x.nivel),
@@ -13888,7 +14273,7 @@ function applyAiMasteryItems(items) {
   const existingPa = new Set(state.attentionPoints.map(p => normTxt(p.txt)));
 
   items.forEach(it => {
-    const tid = it.tid;
+    const tid = it.tid, mt = it.mat ? { mat: it.mat } : {}, exO = it.exam || '';
     if (tid) {
       const cur = state.topicOverrides[tid] || {};
       state.topicOverrides[tid] = Object.assign({}, cur, {
@@ -13912,15 +14297,15 @@ function applyAiMasteryItems(items) {
     if (qN > 0) {
       if (!Array.isArray(state.qLog)) state.qLog = [];
       if (!Array.isArray(state.customSessions)) state.customSessions = [];
-      const examId = curExam();
+      const examId = exO || curExam();
       const ts = Date.now();
       const qlogId = 'ai_ql_' + ts + '_' + updated;
-      state.qLog.push({ id: qlogId, d: today, ts, subj: it.subj, tid: tid || '', cargo: 'ambos', n: qN, a: qA, real: false, type: 'treino', src: 'ia_revisao', exam: examId });
-      state.customSessions.unshift({ id: 'ai_ss_' + ts + '_' + updated, ts, date: today, subj: it.subj, topic: `${it.topic} (Revisão IA)`, tid: tid || '', min: 0, exam: examId, n: qN, a: qA, qType: 'treino', cargo: 'Ambos os cargos' });
+      state.qLog.push({ id: qlogId, d: today, ts, subj: it.subj, ...mt, tid: tid || '', cargo: 'ambos', n: qN, a: qA, real: false, type: 'treino', src: 'ia_revisao', exam: examId });
+      state.customSessions.unshift({ id: 'ai_ss_' + ts + '_' + updated, ts, date: today, subj: it.subj, ...mt, topic: `${it.topic} (Revisão IA)`, tid: tid || '', min: 0, exam: examId, n: qN, a: qA, qType: 'treino', cargo: 'Ambos os cargos' });
       if (!tid) updated++;
     }
     if (it.agendarRevisao && typeof scheduleErrorReviews === 'function') {
-      scheduleErrorReviews(it.subj, it.topic, tid || '');
+      scheduleErrorReviews(it.subj, it.topic, tid || '', exO);
     }
     if (it.errorId && it.errorStage && typeof setErrorStage === 'function') {
       setErrorStage(it.errorId, it.errorStage);
@@ -13935,7 +14320,7 @@ function applyAiMasteryItems(items) {
       const expl = String(er.explicacao || '').trim();
       const lembrete = String(er.lembrete || er.note || '').trim();
       const mot = String(er.motivo || er.mot || 'Falta de conhecimento').trim();
-      const errSubj = _normAiSubj(er.subj || it.subj);
+      const errSubj = it.mat ? it.subj : _normAiSubj(er.subj || it.subj);
       const errTopic = String(er.topic || it.topic || 'Geral').trim();
       const txtFull = enun + (marq ? `\nMarquei: ${marq}` : '');
       const okFull = [corr, expl].filter(Boolean).join(' — ');
@@ -13944,9 +14329,9 @@ function applyAiMasteryItems(items) {
       if (!dup) {
         state.customErrors.unshift({
           id: 'ce_ai_' + Date.now() + '_' + idx,
-          exam: curExam(),
+          exam: exO || curExam(),
           date: today,
-          subj: errSubj,
+          subj: errSubj, ...mt,
           topic: errTopic,
           tid: tid || '',
           mot,
@@ -13957,14 +14342,14 @@ function applyAiMasteryItems(items) {
           txt: txtFull || errTopic,
           ok: okFull || 'Revisar conceito'
         });
-        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(errSubj, errTopic, tid || '');
+        if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(errSubj, errTopic, tid || '', exO);
         if (!tid) updated++;
       }
     });
     (it.pontos_atencao || []).forEach((pt, idx) => {
       if (!existingPa.has(normTxt(pt))) {
         existingPa.add(normTxt(pt));
-        state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, exam: curExam(), d: today, subj: it.subj, topic: it.topic, tid: tid || '', txt: pt });
+        state.attentionPoints.unshift({ id: 'pa_ai_' + Date.now() + '_' + idx, exam: exO || curExam(), d: today, subj: it.subj, topic: it.topic, tid: tid || '', txt: pt });
       }
     });
   });
@@ -13977,7 +14362,7 @@ function confirmImportAiMastery() {
   aiState.previewMastery = null;
   saveState();
   closeModal();
-  if (typeof renderMastery === 'function') renderMastery();
+  refreshTopicViews();
   if (typeof renderReviews === 'function') renderReviews();
   if (typeof renderErrors === 'function') renderErrors();
   if (typeof renderHome === 'function') renderHome();
@@ -14062,14 +14447,14 @@ function parseAiPlanUpdateJson(rawText) {
   const diasConcluidos = (Array.isArray(obj.dias_concluidos) ? obj.dias_concluidos : []).map(x => (typeof x === 'object' && x) ? x : { dayNum: x }).filter(x => Number(x.dayNum) > 0).map(x => ({ checked: true, dayNum: Number(x.dayNum), motivo: String(x.motivo || '').trim() }));
   const tarefasHoje = (Array.isArray(obj.tarefas_hoje) ? obj.tarefas_hoje : []).filter(t => t && (t.topic || t.subj)).map(t => ({
     checked: true,
-    subj: _normAiSubj(t.subj || t.topic),
+    ...(examMats(aiState.importExamId || curExam()) ? subjMat(String(t.subj || ''), aiState.importExamId || curExam()) : { subj: _normAiSubj(t.subj || t.topic) }),
     topic: String(t.topic || t.subj || 'Estudo').trim(),
     min: Math.max(10, Math.min(360, Number(t.min) || 60)),
     prioridade: Boolean(t.prioridade),
     motivo: String(t.motivo || '').trim()
   }));
   const revisoes = (Array.isArray(obj.revisoes) ? obj.revisoes : []).filter(r => r && (r.topic || r.tid)).map(r => {
-    const resolved = typeof resolveTopicByName === 'function' ? resolveTopicByName(r.topic || '', r.subj || '') : { subj: _normAiSubj(r.subj), topic: null, name: r.topic };
+    const resolved = aiResolveTopic(examMats(aiState.importExamId || curExam()) ? r : { topic: r.topic, subj: r.subj }, aiState.importExamId || curExam());
     return {
       checked: true,
       acao: String(r.acao || 'agendar').toLowerCase(),
@@ -14081,8 +14466,7 @@ function parseAiPlanUpdateJson(rawText) {
     };
   });
   const dominios = (Array.isArray(obj.dominios) ? obj.dominios : []).map(x => {
-    const byId = x.tid && typeof getTopicById === 'function' ? getTopicById(x.tid) : null;
-    const resolved = byId ? { subj: byId.subj, topic: byId, name: byId.name } : (typeof resolveTopicByName === 'function' ? resolveTopicByName(x.topic || '', x.subj || '') : { subj: _normAiSubj(x.subj), topic: null, name: x.topic || '' });
+    const resolved = aiResolveTopic(x, aiState.importExamId || curExam());
     return {
       checked: true,
       tid: (resolved.topic && resolved.topic.id) || x.tid || '',
@@ -14146,7 +14530,7 @@ splitMidnightSessions();
   (planObj.tarefasHoje || []).filter(t => t.checked).forEach((t, idx) => {
     splitTaskTopics(t.topic, Number(t.min) || 60).forEach((p, i) => {
       const id = 'ai_t_' + Date.now() + '_' + idx + (i ? '_' + i : '');
-      state.todayTasks.unshift({ id, exam: curExam(), subj: t.subj, topic: p.topic, min: p.min, done: false, date: today, aiReason: t.motivo });
+      state.todayTasks.unshift({ id, exam: curExam(), subj: t.subj, ...(t.mat ? { mat: t.mat } : {}), topic: p.topic, min: p.min, done: false, date: today, aiReason: t.motivo });
       if (t.prioridade && !state.todayPriorityIds.includes(id)) state.todayPriorityIds.unshift(id);
     });
     applied++;
@@ -14226,7 +14610,7 @@ function confirmImportAiPlanUpdate() {
 
 function buildMuralAiPrompt(subjFilter, onlyPendingAuto, maxItems) {
   const sf = subjFilter || '';
-  const errs = getViewErrors().filter(e => getErrorStage(e) !== 'rev' && (!sf || e.subj === sf));
+  const errs = getViewErrors().filter(e => getErrorStage(e) !== 'rev' && errMatchesSubj(e, sf));
   const pendingOnly = errs.filter(e => getErrorNoteInfo(e).isAuto);
   const alreadyIa = errs.length - pendingOnly.length;
   const pool = onlyPendingAuto !== false ? pendingOnly : errs;
@@ -14310,9 +14694,9 @@ function openMuralAiModal(subjOverride, maxOverride) {
       <h3 style="font-size:17px;font-weight:800;">💡 Gerar Mural de Conceitos com IA</h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <select class="select-box" style="width:auto;padding:4px 8px;font-size:12px;" onchange="openMuralAiModal(this.value,'${maxQ}')">
-          ${[['','Todas as matérias'],['Português','Português'],['Matemática','Matemática'],['Específicos','Específicos'],['Informática','Informática']].map(([v,l])=>`<option value="${v}" ${sf===v?'selected':''}>${l}</option>`).join('')}
+          <option value="">Todas as matérias</option>${subjOptions(viewEx(), sf)}
         </select>
-        <select class="select-box" style="width:auto;padding:4px 8px;font-size:12px;" onchange="openMuralAiModal('${sf}',this.value)">
+        <select class="select-box" style="width:auto;padding:4px 8px;font-size:12px;" onchange="openMuralAiModal('${jsq(sf)}',this.value)">
           ${[[15,'15 questões'],[25,'25 questões'],[50,'50 questões'],['all',`Todas pendentes (${pendingCount})`]].map(([v,l])=>`<option value="${v}" ${String(maxQ)===String(v)?'selected':''}>${l}</option>`).join('')}
         </select>
       </div>
@@ -14464,12 +14848,13 @@ function previewAiJsonImport(textOverride) {
   }
   aiState.previewItems = res.valid;
   aiState.previewRejected = { invalid: res.invalid, duplicates: res.simMeta ? res.duplicates : [], meta: res.simMeta || null };
-  const incompletePending = (state.pendingSims || []).filter(p => p.status === 'pending' && p.qids.length < 40);
+  const simMax = ex => ex === DEFAULT_EXAM ? 40 : getAiExamProfile(ex).totalQ;
+  const incompletePending = (state.pendingSims || []).filter(p => p.status === 'pending' && inExam(p, selExam) && p.qids.length < simMax(examOf(p)));
   const reusableDupIds = res.duplicates.filter(d => d.canReuseInSim && d.existingId).map(d => d.existingId);
   aiState.previewReuseIds = reusableDupIds;
   // Simulado: vem do formato studyera_simulado, de "Gerar simulado" (10+), ou complementando simulado incompleto
   aiState.previewSimMeta = res.simMeta
-    || (aiState.goalId === 'gen_simulado' && (res.valid.length + reusableDupIds.length) >= 10 ? { tipo: '', titulo: 'Simulado da IA · ' + fmtDateBR(getTodayISO()).slice(0, 5), cargo: 'ambos', tempo: 180, lote: 1, ia: AI_TOOL_NAMES[aiState.lastAiTool] || '', data: getTodayISO() } : null)
+    || (aiState.goalId === 'gen_simulado' && (res.valid.length + reusableDupIds.length) >= 10 ? { tipo: '', titulo: 'Simulado da IA · ' + fmtDateBR(getTodayISO()).slice(0, 5), cargo: 'ambos', tempo: selExam === DEFAULT_EXAM ? 180 : ((((getEdital(selExam) || {}).cargos || []).find(c => c.meu) || {}).durMin || 180), lote: 1, ia: AI_TOOL_NAMES[aiState.lastAiTool] || '', data: getTodayISO() } : null)
     || (incompletePending.length && (res.valid.length + reusableDupIds.length) > 0 ? { tipo: incompletePending[0].tipo || '', titulo: incompletePending[0].title, cargo: incompletePending[0].cargo || 'ambos', tempo: incompletePending[0].limitMin || 180, lote: 2, ia: incompletePending[0].ia || AI_TOOL_NAMES[aiState.lastAiTool] || '', data: incompletePending[0].date || getTodayISO() } : null);
   const _sm = aiState.previewSimMeta, _smMerge = _sm ? (findPendingSimFor(_sm) || (incompletePending.length === 1 ? incompletePending[0] : null)) : null;
   const simTargetSelHtml = (_sm || incompletePending.length) ? `
@@ -14477,7 +14862,7 @@ function previewAiJsonImport(textOverride) {
       <span>Destino:</span>
       <select class="select-box" id="aiMergePendingSel" style="width:auto;max-width:100%;padding:2px 8px;font-size:12px;" onchange="updateAiSimMergePreview()">
         <option value="NEW" ${!_smMerge ? 'selected' : ''}>+ Criar novo simulado</option>
-        ${incompletePending.map(p => `<option value="${escHtml(p.id)}" ${_smMerge && _smMerge.id === p.id ? 'selected' : ''}>Complementar: ${escHtml(p.title)} (${p.qids.length}/40)</option>`).join('')}
+        ${incompletePending.map(p => `<option value="${escHtml(p.id)}" ${_smMerge && _smMerge.id === p.id ? 'selected' : ''}>Complementar: ${escHtml(p.title)} (${p.qids.length}/${simMax(examOf(p))})</option>`).join('')}
       </select>
     </div>` : '';
   box.innerHTML = `
@@ -14514,7 +14899,7 @@ function previewAiJsonImport(textOverride) {
                 ${((state.exams||[]).find(e=>e.id===q.exam)?.cargos || []).map(c => `<option value="${escHtml(c)}" ${normTxt(q.cargo)===normTxt(c)?'selected':''}>${escHtml(c)}</option>`).join('')}
               </select>
               <select class="select-box" style="width:auto;padding:1px 6px;font-size:11px;" onchange="updateAiPreviewField(${i},'subj',this.value);">
-                ${['Português','Matemática','Específicos','Informática'].map(s => `<option ${q.subj===s?'selected':''}>${s}</option>`).join('')}
+                ${subjOptions(q.exam, q.mat || q.subj)}
               </select>
               <select class="select-box" id="aiPrevTopic_${i}" style="width:auto;max-width:200px;padding:1px 6px;font-size:11px;${!q.tid ? 'border-color:var(--danger);' : (q.topicGuess ? 'border-color:var(--warn);' : '')}" title="Assunto da Árvore" onchange="updateAiPreviewField(${i},'tid',this.value);">${aiPreviewTopicOptions(q)}</select>
               ${q.topicGuess ? `<span class="badge warn" title="A IA escreveu &quot;${escHtml(q.topicAsked || q.topic)}&quot;; o site deduziu o assunto. Confira.">assunto deduzido</span>` : ''}
@@ -14619,6 +15004,7 @@ function confirmImportAiQuestions(opts) {
       id: qid,
       exam: it.exam || overrideExam || 'SETEC',
       subj: it.subj,
+      ...(it.mat ? { mat: it.mat } : {}),
       topic: it.topic,
       subtopic: it.subtopic || '',
       tid: it.tid || '',
@@ -14727,6 +15113,14 @@ function openAiAssistantModal(forceImport) {
   if (!cfg.goals.some(g => g.id === aiState.goalId)) aiState.goalId = cfg.goals[0].id;
   _applyDefaultAiDataForGroup(grp, aiState.goalId);
   if (state.activeExam && state.activeExam !== 'ALL' && !aiState._examLocked) aiState.examId = curExam();
+  if (aiState._lastEx && aiState._lastEx !== aiState.examId) aiState.importExamId = aiState.examId;
+  aiState._lastEx = aiState.examId;
+  { // assunto e matéria de outro concurso não passam para este
+    const M = examMats(aiState.examId), et = /^a_/.test(aiState.tid || '') ? edTopicById(aiState.tid) : null;
+    if (et ? et.exam !== aiState.examId : M && aiState.tid) aiState.tid = '';
+    if (!M) aiState.mat = '';
+    else if (aiState.subj !== 'Todas' && !M.some(x => x.nome === aiState.mat)) { const x = M.find(y => y.subj === aiState.subj) || M[0]; aiState.subj = x.subj; aiState.mat = x.nome; }
+  }
   if (!aiState.importExamId) aiState.importExamId = aiState.examId;
   if (forceImport) aiState.showImport = true;
 
@@ -14738,7 +15132,7 @@ function openAiAssistantModal(forceImport) {
   if (!cargos.includes(aiState.cargo)) aiState.cargo = cargos[0];
 
   const isQuestionGoal = cfg.goals.find(g => g.id === aiState.goalId)?.json;
-  const topicsForSubj = (typeof getTopics === 'function' ? getTopics() : []).filter(t => aiState.subj === 'Todas' || t.subj === aiState.subj);
+  const edMx = examMats(aiState.examId), topicsForSubj = edMx ? aiTopics().filter(t => aiState.subj === 'Todas' || t.mat === aiState.mat) : (typeof getTopics === 'function' ? getTopics() : []).filter(t => aiState.subj === 'Todas' || t.subj === aiState.subj);
   const fields = AI_DATA_FIELDS.filter(f => f.groups.includes(grp));
   const refInfo = selectOfficialBancaExamples(aiState.refCount);
 
@@ -14760,7 +15154,7 @@ function openAiAssistantModal(forceImport) {
         <label class="btn btn-soft btn-sm" style="cursor:pointer;">Arquivo .json<input type="file" accept=".json,application/json" style="display:none;" onchange="handleAiJsonFile(event)" /></label>
         <button class="btn btn-primary btn-sm" onclick="previewAiJsonImport()">Validar e prévia</button>
       </div>
-      <textarea class="input" id="aiJsonInput" rows="7" style="font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder='[{"exam":"${aiState.examId}","subj":"Português","topic":"Crase","lv":"M","q":"...","opts":["...","...","...","..."],"ans":0,"exp":"..."}]'></textarea>
+      <textarea class="input" id="aiJsonInput" rows="7" style="font-family:monospace;font-size:12px;margin-bottom:10px;" placeholder='[{"exam":"${aiState.examId}","subj":"${edMx ? escHtml(edMx[0].nome) : 'Português'}","topic":"Crase","lv":"M","q":"...","opts":[${Array(getAiExamProfile(aiState.examId).alts).fill('"..."').join(',')}],"ans":0,"exp":"..."}]'></textarea>
       <div id="aiImportPreviewBox"></div>
     ` : `
       <div style="margin-bottom:10px;">
@@ -14781,8 +15175,8 @@ function openAiAssistantModal(forceImport) {
           <div class="grid-2" style="gap:8px;margin-bottom:6px;">
             <div>
               <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Matéria</label>
-              <select class="select-box" style="margin-top:3px;" onchange="aiState.subj=this.value;aiState.tid='';aiState.customReviewFocus=null;aiState.customErrorFocus=null;openAiAssistantModal();">
-                ${['Todas','Português','Matemática','Específicos','Informática'].map(s => `<option ${aiState.subj===s?'selected':''}>${s}</option>`).join('')}
+              <select class="select-box" style="margin-top:3px;" onchange="aiPickSubj(this.value);aiState.customReviewFocus=null;aiState.customErrorFocus=null;openAiAssistantModal();">
+                ${['Todas', ...subjNames(aiState.examId)].map(s => `<option ${(aiState.mat || aiState.subj)===s || s==='Todas' && aiState.subj==='Todas'?'selected':''}>${escHtml(s)}</option>`).join('')}
               </select>
             </div>
             <div>
@@ -14813,26 +15207,26 @@ function openAiAssistantModal(forceImport) {
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Cargo</label>
             <select class="select-box" style="margin-top:3px;" onchange="aiState.cargo=this.value;_refreshAiPromptBox();">
-              ${cargos.map(c => `<option ${aiState.cargo===c?'selected':''}>${escHtml(c)}</option>`).join('')}
+              ${cargos.map(c => `<option value="${escHtml(c)}" ${aiState.cargo===c?'selected':''}>${escHtml(aiCargoTxt(c))}</option>`).join('')}
             </select>
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Matéria</label>
-            <select class="select-box" style="margin-top:3px;" onchange="aiState.subj=this.value;aiState.tid='';openAiAssistantModal();">
-              ${['Português','Matemática','Específicos','Informática','Todas'].map(s => `<option ${aiState.subj===s?'selected':''}>${s}</option>`).join('')}
+            <select class="select-box" style="margin-top:3px;" onchange="aiPickSubj(this.value);openAiAssistantModal();">
+              ${[...subjNames(aiState.examId), 'Todas'].map(s => `<option ${(s==='Todas' ? aiState.subj==='Todas' : aiState.subj!=='Todas' && (aiState.mat || aiState.subj)===s)?'selected':''}>${escHtml(s)}</option>`).join('')}
             </select>
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Assunto</label>
             <select class="select-box" style="margin-top:3px;" onchange="aiState.tid=this.value;openAiAssistantModal();">
               <option value="">Automático / Todos</option>
-              ${topicsForSubj.map(t => `<option value="${t.id}" ${aiState.tid===t.id?'selected':''}>${escHtml(t.name)}</option>`).join('')}
+              ${topicsForSubj.map(t => `<option value="${t.id}" ${aiState.tid===t.id?'selected':''}>${escHtml(topicShort(t).slice(0, 120))}</option>`).join('')}
             </select>
           </div>
           <div>
             <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Quantidade</label>
             <select class="select-box" style="margin-top:3px;" onchange="aiState.qty=Number(this.value);if(aiState.qty>15)aiState.batchMode=true;openAiAssistantModal();">
-              ${[5,10,15,20,30,40,50].map(n => `<option value="${n}" ${aiState.qty===n?'selected':''}>${n} questões${n===40&&aiState.examId==='SETEC'?' (Simulado Completo)':''}</option>`).join('')}
+              ${[...new Set([5,10,15,20,30,40,50,...(edMx ? [getAiExamProfile(aiState.examId).totalQ, aiState.qty] : [])])].sort((a, b) => a - b).map(n => `<option value="${n}" ${aiState.qty===n?'selected':''}>${n} questões${n===40&&aiState.examId==='SETEC' || edMx && n===getAiExamProfile(aiState.examId).totalQ?' (Simulado Completo)':''}</option>`).join('')}
             </select>
           </div>
           <div>
