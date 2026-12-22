@@ -2979,10 +2979,10 @@ function getErrorStage(e) {
   if (!e) return 'pend';
   const ov = state.errorStageOverrides && state.errorStageOverrides[e.id];
   if (ov === 'pend' || ov === 'trat' || ov === 'cons' || ov === 'rev') return ov;
-  if (e.stage === 'pend' || e.stage === 'trat' || e.stage === 'cons' || e.stage === 'rev') return e.stage;
   const ovRev = state.errorRevOverrides && state.errorRevOverrides[e.id];
-  const isRev = ovRev !== undefined ? ovRev : e.rev;
-  return isRev ? 'rev' : 'pend';
+  if (ovRev === true || e.rev === true) return 'rev';
+  if (e.stage === 'pend' || e.stage === 'trat' || e.stage === 'cons' || e.stage === 'rev') return e.stage;
+  return 'pend';
 }
 function buildAutoErrorNote(e) {
   if (!e) return '';
@@ -9936,7 +9936,7 @@ function finishCustomSimExam(force) {
     const linked = (typeof getErrorsForQid === 'function') ? getErrorsForQid(q.id) : [];
     if (!isOk) {
       if (!state.wrongQIds.includes(q.id)) state.wrongQIds.unshift(q.id);
-      if (linked.length) linked.forEach(e => setErrorRev(e.id, false));
+      if (linked.length) linked.forEach(e => { recordErrorAttempt(e.id); setErrorStage(e.id, 'trat'); });
       else {
         state.customErrors.unshift({
           id: 'ce_' + Date.now() + '_' + i,
@@ -9955,7 +9955,7 @@ function finishCustomSimExam(force) {
       if (typeof scheduleErrorReviews === 'function') scheduleErrorReviews(q.subj, q.topic, q.tid);
     } else {
       state.wrongQIds = state.wrongQIds.filter(id => id !== q.id);
-      linked.forEach(e => setErrorRev(e.id, true));
+      linked.forEach(e => setErrorStage(e.id, 'rev'));
     }
   });
 
