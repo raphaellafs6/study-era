@@ -656,6 +656,11 @@ textarea { resize: vertical; }
 .xm-parte.done span { text-decoration: line-through; opacity: .7; }
 .xm-note { font-size: 13px; color: var(--text-muted); }
 @media (max-width: 640px) { .xm-body { padding-left: 4px; } }
+.ad-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); cursor: pointer; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.ad-row input { width: 18px; height: 18px; flex: none; margin-top: 2px; accent-color: var(--primary); }
+.ad-row > span { flex: 1; min-width: 0; }
+.ad-meta, .ad-why { display: block; font-size: 13px; margin-top: 2px; }
+.ad-why { color: var(--primary); }
 .acc-group { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); margin-bottom: 12px; overflow: hidden; }
 .acc-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; cursor: pointer; }
 .acc-body { border-top: 1px solid var(--border); padding: 8px 14px 14px; }
@@ -1028,6 +1033,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 <span class="badge primary" id="hojePlanDayBadge">Plano ativo</span>
                 <button class="badge warn" id="hojeRevMiniPill" style="border:none;cursor:pointer;display:none;" title="Ver revisões pendentes na aba Revisões" onclick="goView('revisoes')">0 rev. →</button>
+                <button class="btn btn-soft btn-sm" onclick="openAdaptivePlan(1)">Montar meu dia</button>
                 <button class="btn btn-outline btn-sm" onclick="openAddActivityModal()">+ Atividade</button>
               </div>
             </div>
@@ -3117,10 +3123,10 @@ function describeActivity(it, C) {
   const vague = /mais frac|\bfraco\b|nao sei|dificuldades|lacuna/.test(k), whole = isWholePlanBlock(txt);
   const prep = /separar documentos|local da prova|dormir cedo/.test(k);
   const semAssunto = vague || whole || prep || /^(estudo$|corrig|refaz|consolid|revisar (os )?erros)/.test(k) || bare === txt && /^(revis|quest)/.test(k) || SUBJS.some(s => normTxt(s) === normTxt(bare));
-  const rt = semAssunto ? null : resolveTopicByName(bare, it.subj), top = rt && rt.topic, st = top && C.T[top.id];
-  const cov = ex !== DEFAULT_EXAM && C.covOf(ex), ct = cov && cov.mats.flatMap(m => m.topics).find(t => edKey(t.t.nome) === edKey(bare));
+  const rt = semAssunto && !tk.tid || /^a_/.test(tk.tid || '') ? null : tk.tid && C.T[tk.tid] ? { topic: C.T[tk.tid] } : resolveTopicByName(bare, it.subj), top = rt && rt.topic, st = top && C.T[top.id];
+  const cov = ex !== DEFAULT_EXAM && C.covOf(ex), ct = cov && cov.mats.flatMap(m => m.topics).find(t => tk.tid ? t.t.id === tk.tid : edKey(t.t.nome) === edKey(bare));
   const n = ct ? ct.n : st ? Number(st.qF) || 0 : 0, a = ct ? ct.a : st ? Number(st.qA) || 0 : 0, seen = ct ? ct.seen : st ? (st.studied || st.min > 0 || n > 0) : false;
-  let nErr = top ? C.E[ex + '|' + top.id] || 0 : C.S[ex + '|' + it.subj] || 0;
+  let nErr = ct && tk.tid ? [...aiSameTids(tk.tid)].reduce((s, i) => s + (state.exams || []).reduce((z, e) => z + (C.E[e.id + '|' + i] || 0), 0), 0) : top ? C.E[ex + '|' + top.id] || 0 : C.S[ex + '|' + it.subj] || 0;
   let tipo = ACT_TYPES.includes(tk.tipo) ? tk.tipo : '';
   const nivel = /meu nivel/.test(k) && !/^corr/.test(k);
   if (!tipo) tipo = nivel ? 'Revisão' : /\bcorrecao\b|\bcorrigir\b/.test(k) && !/questoes|dissertativa|discursiva/.test(k) ? 'Caderno de erros' : /simulado/.test(k) ? 'Simulado' : /dissertativa|discursiva|redacao(?! oficial)/.test(k) ? 'Discursiva' : prep ? 'Preparação' : /\berros?\b|lacuna/.test(k) && !/questoes/.test(k) ? 'Caderno de erros' : it.isReview || /^revis|\brevisao\b/.test(k) ? 'Revisão'
@@ -3145,12 +3151,13 @@ function describeActivity(it, C) {
     'Discursiva': ['Escreva a resposta com tempo marcado e depois corrija a estrutura e o português.', 'Texto terminado dentro do tempo e corrigido.']
   }[tipo];
   if (nivel && tipo === 'Revisão') { D[0] = 'Veja o seu resultado em cada assunto e ajuste o "Meu nível" no Mapa do Edital.'; D[1] = 'Todos os assuntos que caíram estão com o nível atualizado.'; }
-  const pr = top ? C.P[top.id] : foco, why = n >= 5 && a / n < 0.7 ? `seu acerto neste assunto é ${Math.round(a / n * 100)}%` : nErr && (top || ct) ? `você tem ${nErr} erro(s) pendente(s) neste assunto` : pr && ex === DEFAULT_EXAM && !whole ? pr.reason : '';
+  const jaSabe = !it.done && n >= 20 && a / n >= 0.8 && !nErr && ['Teoria', 'Questões reais', 'Treinamento'].includes(tipo) && !/Fraco|Difícil/.test((ct ? ct.nivel : st && st.nivel) || '');
+  const pr = top ? C.P[top.id] : foco, why = jaSabe ? `está no plano, mas você já vai bem aqui (${Math.round(a / n * 100)}% em ${n} questões). Dá para trocar em "Montar meu dia"` : n >= 5 && a / n < 0.7 ? `seu acerto neste assunto é ${Math.round(a / n * 100)}%` : nErr && (top || ct) ? `você tem ${nErr} erro(s) pendente(s) neste assunto` : pr && ex === DEFAULT_EXAM && !whole ? pr.reason : '';
   const origem = it.kind === 'plan' ? `Cronograma, dia ${it.dayNum}` : tk.aiReason ? 'Sugestão da IA' : /^prio_/.test(it.id) ? 'Sugestão por prioridade' : it.isReview ? 'Suas revisões' : 'Você adicionou';
   const feito = Math.round(C.act[it.id] || 0), run = timer.activityId === it.id && (timer.running || timer.elapsedSec > 0);
   const status = it.done ? 'Concluído' : run || feito ? 'Em andamento' : it.overdue ? 'Atrasado' : it.resched ? 'Reagendado' : 'Pendente';
   const my = it.kind === 'custom' ? tk : actTextOv(it) || {};
-  return { tipo, nome: my.nome || txt, instr: my.instr || D[0], crit: my.crit || D[1], sugI: D[0], sugC: D[1], meu: !!(my.nome || my.instr || my.crit), foco: foco ? foco.topic : '', why: tk.aiReason || why, origem, status, feito, tid: top ? top.id : foco ? foco.tid : '', ct };
+  return { tipo, nome: my.nome || txt, instr: my.instr || D[0], crit: my.crit || D[1], sugI: D[0], sugC: D[1], meu: !!(my.nome || my.instr || my.crit), foco: foco ? foco.topic : '', why: tk.aiReason || (jaSabe ? why : tk.why) || why, origem, status, feito, tid: top ? top.id : foco ? foco.tid : '', ct };
 }
 /* Texto escrito pela pessoa. Atividade avulsa: fica nela mesma (t.instr, t.crit). Bloco do cronograma: em state.actTextOverrides,
    e o cronograma original não muda. Vazio = volta a sugestão automática, que acompanha o desempenho. */
@@ -3251,8 +3258,9 @@ function plannedMinOn(date) {
   const today = getTodayISO(), sum = l => l.reduce((x, i) => x + (Number(i.min) || 0), 0);
   if (date === today) return sum(getTodayPlanItems('ALL').items.filter(i => !i.done && i.group !== 'late'));
   let tot = sum((state.todayTasks || []).filter(t => t && !t.done && !t.canceled && t.date === date && isExamActive(examOf(t))));
-  tot += sum(Object.values(state.planItemOverrides || {}).filter(o => o && !o.cancel && o.date === date));
+  const ovL = Object.entries(state.planItemOverrides || {}).filter(([, o]) => o && (o.cancel || o.date)); tot += sum(ovL.map(x => x[1]).filter(o => !o.cancel && o.date === date));
   const act = getTodayPlanItems(DEFAULT_EXAM).activeDayNum, n = planDayForDate(date, act, DEFAULT_EXAM), d = n && getPlanDays().find(x => x.dayNum === n && isSetecEntry(x));
+  if (d && !d.done && n > act) tot -= sum(ovL.filter(([id, o]) => id.startsWith(`plan_${n}_`) && planItemOv(id, o.topic)).map(x => x[1])); // parte já cancelada ou mudada de dia não ocupa este
   if (d && !d.done && n > act) ['b1', 'b2'].forEach(s => { if (!d[s + 'Done']) { const p = splitPlanBlock(d[s], d.qSubj); tot += p.length > 1 ? p.reduce((a, x) => a + (x.min || PLAN_PART_MAX_MIN), 0) : planBlockMinutes(d[s]); } });
   return tot;
 }
@@ -3421,7 +3429,7 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou
       overdue: isOverdueCustom,
       resched: Boolean(t.from),
       dueDate: t.date || '',
-      isReview: Boolean(t.isReview)
+      isReview: Boolean(t.isReview), ...(t.tid ? { tid: t.tid } : {}), ...(t.mat ? { mat: t.mat } : {})
     });
   });
 
@@ -7531,6 +7539,7 @@ function logBankAnswer(q, ok, ex) {
   let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.tid || '') === tid && (x.mat || '') === mt && inExam(x, exam) && entryTs(x) >= since);
   if (!e) { e = { id: 'qb_' + Date.now() + (tid ? '_' + tid : mt ? '_' + hashStr(edKey(mt)) : ''), d, ts: Date.now(), subj: q.subj, ...(mt ? { mat: mt } : {}), tid, cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
+  if (!tid && q.tid) { const tt = e.tt || (e.tt = {}), v = tt[q.tid] || [0, 0]; tt[q.tid] = [v[0] + 1, v[1] + (ok ? 1 : 0)]; } // por assunto, só para ver a evolução recente
 }
 /* Recupera as questões do banco respondidas em 09/12/2026 num aparelho com versão antiga (que não registrava o dia). Fora da nota. */
 function migrateBankLog() {
@@ -8363,8 +8372,9 @@ function renderHome() {
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">${planDays.length ? 'Adicione um novo estudo ou revise o plano dos próximos dias.' : `${escHtml(examName(ex))} ainda não tem cronograma. Adicione as atividades nos dias que quiser.`}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button>
-            <button class="btn btn-outline btn-sm" onclick="goView('plano')">Replanejar dia</button>
+            <button class="btn btn-primary btn-sm" onclick="openAdaptivePlan(1)">Montar meu dia</button>
+            <button class="btn btn-outline btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button>
+            <button class="btn btn-outline btn-sm" onclick="goView('plano')">Ver plano</button>
           </div>
         </div>${renderEndOfDayRealBox(todayItems)}`;
     }
@@ -10293,14 +10303,143 @@ function getConfiguredBlockMin() {
   const daily = Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360);
   return Math.max(25, Math.min(90, Math.round(daily / 6)));
 }
-/* Sugestões de prioridade adaptativa → traz o assunto para o Plano de hoje (sem duplicar) */
-function addPrioSuggestionToday(subj, topic, dayNum) {
-  state.todayTasks = state.todayTasks || [];
-  const today = getTodayISO();
-  if (state.todayTasks.some(t => t && !t.done && inExam(t) && normTxt(t.topic) === normTxt(topic) && (t.date === today || !t.date))) { showToast('Esse assunto já está no Plano de hoje.'); return; }
-  state.todayTasks.push({ id: 'prio_' + Date.now(), exam: curExam(), subj, topic, min: Math.min(PLAN_PART_MAX_MIN, getConfiguredBlockMin()), done: false, dayNum, date: today });
-  saveState(); renderHome(); renderPlan();
-  showToast('Adicionada ao Plano de hoje!');
+/* ==================== PLANO QUE SE ADAPTA ("Montar meu dia") ====================
+   Contas fixas, sem IA. Olha acerto, evolução recente, erros (repetidos e de questões reais), revisões vencidas, o que falta estudar,
+   peso na prova, tempo livre e dias até a prova. Só sugere: nada entra nem sai do plano sem a pessoa confirmar. */
+const AD_MIN = { 'Teoria': 60, 'Questões reais': 45, 'Revisão': 30, 'Caderno de erros': 30, 'Discursiva': 60 };
+/* Um assunto → o que fazer com ele. x: { base, n, a, rn, ra, pend, recorr, real, revs, studied, nivel, peso (0 a 1), left (dias até a prova), idle (dias parado), nome }
+   learned = já aprendeu: sai das sugestões. O nível "Fraco" que a pessoa marcou vale mais que o acerto */
+function adaptTopic(x) {
+  const p = x.n ? x.a / x.n : null, rp = x.rn >= 10 ? x.ra / x.rn : null, pc = v => Math.round(v * 100) + '%', limpo = !x.pend && !x.revs;
+  const vaiBem = x.n >= 20 && p >= 0.7 && (rp != null ? rp >= 0.8 : p >= 0.8), marcou = x.nivel === 'Domino' && (x.n < 10 || p >= 0.7);
+  if (limpo && !/Fraco|Difícil/.test(x.nivel || '') && (vaiBem || marcou)) {
+    const bem = x.n ? `${pc(p)} em ${x.n} questões` : 'você marcou como Dominado';
+    return x.idle != null && x.idle >= 21 ? { tipo: 'Questões reais', min: 20, score: 30 + (x.left != null && x.left <= 30 ? 10 : 0), manter: true, why: `você já aprendeu (${bem}), mas está parado há ${x.idle} dias: só para manter` } : { learned: true, why: bem };
+  }
+  if (vaiBem && !x.pend && !/Fraco|Difícil/.test(x.nivel || '')) return { tipo: 'Revisão', min: 20, score: x.base - 10 - (x.idle === 0 ? 25 : 0), why: `você já vai bem (${pc(p)} em ${x.n} questões), só falta a revisão marcada` };
+  const novo = !x.studied && !x.n, cedo = x.left == null || x.left > 14;
+  const tipo = /dissertativa|discursiva|treino de redacao/.test(x.nome || '') ? 'Discursiva' : x.pend >= 3 || (x.pend && x.recorr) ? 'Caderno de erros' : x.revs ? 'Revisão' : novo ? 'Teoria' : x.n >= 10 && p < 0.6 ? 'Revisão' : 'Questões reais';
+  let score = x.base + Math.min(12, x.pend * 2) + Math.min(9, x.recorr * 3) + Math.min(6, x.real * 2) + (x.revs ? 8 : 0);
+  if (rp != null && p != null) score += rp <= p - 0.1 ? 8 : rp >= p + 0.1 && rp >= 0.75 ? -10 : 0; // caindo sobe, melhorando desce
+  if (!cedo) score += novo ? (x.peso >= 0.6 ? 0 : -25) : x.pend || x.revs ? 10 : 0; // perto da prova: consolidar antes de começar assunto que cai pouco
+  if (x.idle === 0) score -= 25; // estudou hoje
+  const w = [];
+  if (x.revs) w.push('revisão para fazer');
+  if (x.pend) w.push(`${x.pend} erro${x.pend > 1 ? 's' : ''} pendente${x.pend > 1 ? 's' : ''}${x.recorr ? `, ${x.recorr} repetido${x.recorr > 1 ? 's' : ''}` : x.real ? `, ${x.real} em questão real` : ''}`);
+  if (rp != null && rp <= p - 0.1) w.push(`caiu para ${pc(rp)} nas últimas ${x.rn} questões`); else if (x.n >= 5 && p < 0.7) w.push(`acerto de ${pc(p)}`);
+  if (novo) w.push('você ainda não estudou'); else if (x.n < 10) w.push(x.n ? x.n === 1 ? 'só 1 questão feita' : `só ${x.n} questões feitas` : 'ainda sem questões');
+  if (/Fraco|Difícil/.test(x.nivel || '') && w.length < 3) w.push('você marcou como Fraco');
+  if (x.peso >= 0.85) w.push('cai muito na prova');
+  if (!w.length) w.push('para continuar subindo');
+  return { tipo, min: AD_MIN[tipo], score, why: w.slice(0, 3).join(' · ') };
+}
+/* Encaixa as sugestões no tempo livre. days: [{date, free}]; cands já com score, min, subj e last (último dia útil antes da prova).
+   Primeiro ninguém passa de 60% do dia na mesma matéria; se sobrar tempo, completa sem esse limite */
+function adaptFill(cands, days) {
+  const L = cands.slice().sort((a, b) => b.score - a.score || (a.ord || 0) - (b.ord || 0) || String(a.key).localeCompare(String(b.key))), used = new Set(), out = [];
+  days.forEach(d => {
+    let free = d.free; const bySubj = {}, dia = [];
+    [0.6, 1].forEach(lim => L.forEach(c => {
+      if (used.has(c.key) || free < 20 || dia.length >= 6 || (c.last && d.date > c.last)) return;
+      const min = c.min <= free ? c.min : free >= (c.tipo === 'Teoria' ? 30 : 20) ? Math.floor(free / 5) * 5 : 0; if (!min) return;
+      if (lim < 1 && dia.length && (bySubj[c.subj] || 0) + min > d.free * lim) return;
+      used.add(c.key); free -= min; bySubj[c.subj] = (bySubj[c.subj] || 0) + min; dia.push(Object.assign({}, c, { min, date: d.date }));
+    }));
+    out.push(...dia);
+  });
+  return out;
+}
+/* Assuntos iguais em dois concursos são uma sugestão só */
+function adaptKey(tid) { const x = /^a_/.test(tid || '') ? topicLinks()[tid] : null; return !x ? tid : x.link.s === 'total' && x.link.to.length === 1 ? x.link.to[0] : [tid, ...x.twins].sort()[0]; }
+/* Todos os assuntos dos concursos na tela, já com a recomendação */
+function adaptCandidates() {
+  const today = getTodayISO(), exs = viewAll() ? openExams().map(e => e.id) : [curExam()], errs = getAllErrors().filter(isErrPend), qm = {}, out = {}, stats = getTopicsWithNewStats();
+  getAllQuestions().forEach(q => { qm[q.id] = q; });
+  const revs = getAllReviews().filter(r => r.status === 'overdue' || r.status === 'today');
+  const last = {}, bump = (t, d) => { d = String(d || '').slice(0, 10); if (t && /^\d{4}-/.test(d) && d <= today && !(last[t] > d)) last[t] = d; };
+  const Q = {}, addQ = (t, ts, n, a) => { if (t && n > 0) (Q[t] = Q[t] || []).push([ts, n, a]); };
+  (state.customSessions || []).forEach(s => bump(s.tid, s.date));
+  (state.qLog || []).forEach(e => { bump(e.tid, e.d); if (e.tid && (e.real || e.src === 'sessao')) addQ(e.tid, entryTs(e), e.n, e.a); Object.entries(e.tt || {}).forEach(([t, v]) => { bump(t, e.d); if (e.real) addQ(t, entryTs(e), v[0], v[1]); }); });
+  const names = {}; errs.concat(revs).forEach(r => { if (!r.tid) (names[normTxt(r.topic)] = names[normTxt(r.topic)] || []).push(r); });
+  exs.forEach(ex => {
+    const T = examMats(ex) ? examTopicList(ex) : ex === DEFAULT_EXAM ? stats.filter(t => inExam(t, ex)) : [], P = {}; if (!T.length) return;
+    computeTopicPriorityIndex(ex, T).forEach(p => { P[p.tid] = p.score; });
+    const maxQ = Math.max(0, ...T.map(t => t.matQ || 0)), dt = getExamDate(ex), left = dt && dt >= today ? daysUntil(dt) : null;
+    if (dt && dt < today) return; // prova que já passou não pede estudo
+    T.forEach((t, ord) => { // empate: segue a ordem do edital
+      const same = aiSameTids(t.id), nk = normTxt(t.name), mine = r => r.tid ? same.has(r.tid) : false, semTid = (names[nk] || []).filter(r => inExam(r, ex));
+      const E = errs.filter(mine).concat(semTid.filter(r => !r.due)), R = revs.filter(mine).concat(semTid.filter(r => r.due));
+      let rn = 0, ra = 0; [...same].flatMap(i => Q[i] || []).sort((a, b) => b[0] - a[0]).forEach(q => { if (rn < 20) { rn += q[1]; ra += q[2]; } });
+      const lst = [...same].map(i => last[i]).concat(t.lastStudy || '').filter(Boolean).sort().pop();
+      const r = adaptTopic({ base: P[t.id] || 0, n: Number(t.qF) || 0, a: Number(t.qA) || 0, rn, ra, pend: E.length, recorr: E.filter(e => getErrorAttempts(e) >= 2).length, real: E.filter(e => (qm[e.qid] || {}).real === true).length, revs: R.length,
+        studied: !!t.studied, nivel: t.nivel, peso: t.mat ? (maxQ ? (t.matQ || 0) / maxQ : 0.7) : (topicMapaStars(t) || 2) / 3, left, idle: lst ? Math.max(0, Math.round((new Date(today + 'T12:00:00') - new Date(lst + 'T12:00:00')) / 86400000)) : null, nome: nk });
+      const key = adaptKey(t.id), perto = left == null ? 0 : left <= 30 ? 20 : left <= 60 ? 10 : 0;
+      const c = Object.assign(r, { key, ord, tid: t.id, exam: ex, subj: t.mat || t.subj, fam: t.subj, mat: t.mat || '', topic: topicShort(t), left, last: left == null ? '' : addDaysISO(today, Math.max(0, left - 1)), score: (r.score || 0) + (exs.length > 1 ? perto : 0) });
+      const o = out[key]; if (!o || (o.learned && !c.learned) || (!!o.learned === !!c.learned && c.score > o.score)) out[key] = c;
+    });
+  });
+  return Object.values(out);
+}
+/* O que já está marcado de hoje até o dia "ate": blocos do cronograma e atividades */
+function adaptPlanned(ate) {
+  const today = getTodayISO(), vx = viewEx(), now = getTodayPlanItems(vx), out = now.items.map(it => ({ it, date: today, late: it.group === 'late' })), seen = new Set(now.items.map(i => i.id));
+  (state.todayTasks || []).forEach((t, i) => { if (t && !t.done && !t.canceled && t.date > today && t.date <= ate && inView(t)) out.push({ date: t.date, it: { id: t.id || 'custom_' + i, kind: 'custom', customIdx: i, exam: examOf(t), subj: t.subj, topic: t.topic, min: Number(t.min) || 60, ...(t.tid ? { tid: t.tid } : {}), isReview: !!t.isReview } }); });
+  if (ate > today) getPlanDays().filter(d => inExam(d, viewAll() ? DEFAULT_EXAM : curExam()) && !d.done && d.dayNum > now.activeDayNum).forEach(d => {
+    const date = planDateForDay(d.dayNum, now.activeDayNum); if (date <= today || date > ate) return;
+    ['b1', 'b2'].forEach(s => { if (d[s + 'Done'] || !String(d[s] || '').trim()) return; splitPlanBlock(d[s], d.qSubj).forEach((p, i, l) => { const id = `plan_${d.dayNum}_${s}${l.length > 1 ? '_' + i : ''}`; if (seen.has(id) || (d[s + 'Parts'] || {})[i] || planItemOv(id, p.text)) return; out.push({ date, it: { id, kind: 'plan', dayNum: d.dayNum, slot: s, exam: examOf(d), subj: p.subj, topic: p.text, min: l.length > 1 ? p.min || PLAN_PART_MAX_MIN : planBlockMinutes(d[s]), planDate: date } }); }); });
+  });
+  return out;
+}
+let _ad = null;
+/* Monta a proposta. dias: 1 (hoje) ou 7; min: tempo livre de hoje que a pessoa informou; troca: refazer as sugestões anteriores que ainda não foram feitas */
+function buildAdaptivePlan(dias, min, troca) {
+  const today = getTodayISO(), ate = addDaysISO(today, dias - 1), C = activityContext(), cands = adaptCandidates(), byKey = {}, goal = dailyGoalMin();
+  cands.forEach(c => { byKey[c.key] = c; });
+  const planned = adaptPlanned(ate).map(x => { const d = describeActivity(x.it, C); return Object.assign(x, { d, key: d.tid || (d.ct && d.ct.t.id) ? adaptKey(d.tid || d.ct.t.id) : '' }); });
+  const antigas = planned.filter(x => !x.it.done && /^prio_ad/.test(x.it.id) && !x.d.feito && x.d.status !== 'Em andamento'), sai = new Set(troca ? antigas.map(x => x.it.id) : []);
+  const busy = new Set(planned.filter(x => x.key && !sai.has(x.it.id)).map(x => x.key)), solta = date => antigas.reduce((s, x) => s + (troca && x.date === date && !x.late ? Number(x.it.min) || 0 : 0), 0);
+  const used = Math.round(getCombinedDayMin('ALL')[today] || 0), livre = Math.max(0, goal - used - plannedMinOn(today) + solta(today)), hojeMin = min == null ? Math.floor(livre / 5) * 5 : Math.max(0, min);
+  const days = []; for (let i = 0; i < dias; i++) { const date = addDaysISO(today, i); days.push({ date, free: i ? Math.max(0, goal - plannedMinOn(date) + solta(date)) : hojeMin }); }
+  const abertos = cands.filter(c => !c.learned && !busy.has(c.key)), list = adaptFill(abertos, days);
+  // Dia cheio: mostra o que mais ajudaria, desmarcado, para a pessoa decidir
+  if (!list.length && days.every(d => d.free < 20)) list.push(...abertos.sort((a, b) => b.score - a.score).slice(0, 3).map(c => Object.assign({}, c, { date: today, extra: true })));
+  const tirar = planned.filter(x => !x.it.done && !sai.has(x.it.id) && x.key && byKey[x.key] && byKey[x.key].learned && ['Teoria', 'Questões reais', 'Treinamento', 'Revisão'].includes(x.d.tipo) && x.d.status !== 'Em andamento').map(x => Object.assign(x, { why: byKey[x.key].why }));
+  return { dias, troca: !!troca, hojeMin, days, list, tirar, antigas, learned: cands.filter(c => c.learned), total: cands.length, livre, goal, left: cands.map(c => c.left).filter(v => v != null).sort((a, b) => a - b)[0] };
+}
+function openAdaptivePlan(dias, min, troca) {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const A = _ad = buildAdaptivePlan(dias || 1, min, troca), today = getTodayISO(), re = (d, m, t) => `openAdaptivePlan(${d},${m},${t})`, mv = "Number(document.getElementById('adMin').value)||0";
+  if (!A.total) { openModal(`<h3 style="font-size:17px;margin-bottom:8px;">Montar meu plano</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px;">Para sugerir o que estudar, preciso dos assuntos do edital de ${escHtml(examName(curExam()))}${examMats(curExam()) ? ' e de uma prova que ainda não passou' : ''}.</p><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Fechar</button><button class="btn btn-primary" onclick="closeModal();goView('materias')">Abrir matérias</button></div>`); return; }
+  let ld = '';
+  const rows = A.list.map((c, i) => { const h = c.date === ld ? '' : `<div class="act-subj">${c.date === today ? 'Hoje' : `${getWeekdayShortBR(c.date)}, ${fmtDateBR(c.date).slice(0, 5)}`}</div>`; ld = c.date;
+    return `${h}<label class="ad-row"><input type="checkbox" data-ad="${i}" ${c.extra ? '' : 'checked'} onchange="adSum()" /><span><strong>${escHtml(c.topic)}</strong><span class="ad-meta">${escHtml(c.subj)} · ${c.tipo} · ${c.min} min${examTag({ exam: c.exam })}</span><span class="ad-why">Por quê: ${escHtml(c.why)}</span></span></label>`; }).join('');
+  const vazio = A.days.every(d => d.free < 20) ? `Seu tempo ${A.dias > 1 ? 'dos próximos dias' : 'de hoje'} já está ocupado com o que você planejou. Se sobrar tempo, isto é o que mais ajuda agora:` : 'Nada novo para sugerir: os assuntos já estão no seu plano ou você já aprendeu.';
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Montar meu plano</h3>
+    <p style="font-size:13px;line-height:1.5;margin:0 0 12px;">Sugestões pelo seu desempenho${A.left != null ? `. ${A.left === 1 ? 'Falta 1 dia' : `Faltam ${A.left} dias`} para a prova${viewAll() ? ' mais próxima' : ''}` : ''}. Nada muda até você confirmar.</p>
+    <div class="xm-row" style="margin-bottom:8px;"><button class="btn ${A.dias === 1 ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="${re(1, mv, A.troca)}">Só hoje</button><button class="btn ${A.dias > 1 ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="${re(7, mv, A.troca)}">Próximos 7 dias</button>
+      <label class="xm-lab" style="font-size:13px;">Tempo livre hoje <input class="input" type="number" id="adMin" min="0" max="960" step="5" value="${A.hojeMin}" style="width:84px;" onchange="${re(A.dias, mv, A.troca)}" /> min</label></div>
+    ${A.antigas.length ? `<label class="xm-lab" style="font-size:13px;margin-bottom:8px;"><input type="checkbox" ${A.troca ? 'checked' : ''} onchange="${re(A.dias, 'null', 'this.checked')}" /> Trocar ${A.antigas.length === 1 ? 'a sugestão anterior que ainda não fiz' : `as ${A.antigas.length} sugestões anteriores que ainda não fiz`}</label>` : ''}
+    <div style="max-height:50vh;overflow:auto;">${!rows || A.list[0].extra ? `<div style="font-size:14px;line-height:1.6;padding:12px 0;">${vazio}</div>` : ''}${rows}
+      ${A.tirar.length ? `<div class="act-subj">Você já aprendeu, mas está no plano</div>${A.tirar.map((x, i) => `<label class="ad-row"><input type="checkbox" data-tira="${i}" onchange="adSum()" /><span><strong>Tirar: ${escHtml(x.it.topic)}</strong><span class="ad-meta">${escHtml(x.it.subj)} · ${x.date === today ? 'hoje' : fmtDateBR(x.date).slice(0, 5)} · ${x.it.min} min</span><span class="ad-why">${escHtml(x.why)}, sem erro nem revisão pendente</span></span></label>`).join('')}` : ''}
+      ${A.learned.length ? `<details style="margin-top:12px;font-size:13px;"><summary style="cursor:pointer;font-weight:700;">Já aprendidos, não vou repetir (${A.learned.length})</summary>${A.learned.map(c => `<div style="padding:6px 0;line-height:1.5;">${escHtml(c.topic)} · ${escHtml(c.why)}</div>`).join('')}</details>` : ''}</div>
+    <div id="adSum" style="font-size:13px;font-weight:600;margin:12px 0;"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal()">Não mudar nada</button><button class="btn btn-primary" id="adOk" onclick="applyAdaptivePlan()">Confirmar</button></div>`);
+  adSum();
+}
+function adPicked() { const g = k => [...document.querySelectorAll(`[data-${k}]`)].filter(e => e.checked).map(e => Number(e.getAttribute('data-' + k))); return { add: g('ad').map(i => _ad.list[i]), out: g('tira').map(i => _ad.tirar[i]) }; }
+function adSum() {
+  const p = adPicked(), el = document.getElementById('adSum'), n = p.add.length, troca = _ad.troca ? _ad.antigas.length : 0;
+  el.textContent = [n ? `${n} para adicionar (${fmtHM(p.add.reduce((s, c) => s + c.min, 0))})` : '', p.out.length ? `${p.out.length} para tirar` : '', troca ? `${troca} para trocar` : ''].filter(Boolean).join(' · ') || 'Nada marcado.';
+  const ok = document.getElementById('adOk'); ok.disabled = !n && !p.out.length && !troca; ok.style.opacity = ok.disabled ? '.5' : '';
+}
+function applyAdaptivePlan() {
+  if (!_ad || !cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const p = adPicked(), now = Date.now(), today = getTodayISO(), T = state.todayTasks || (state.todayTasks = []);
+  p.out.forEach(x => { if (x.it.kind === 'custom') { const t = T.find(k => k && k.id === x.it.id); if (t && !t.done) t.canceled = today; } else writeItemDecision(x.it, { cancel: true }); });
+  if (_ad.troca) _ad.antigas.forEach(x => { const t = T.find(k => k && k.id === x.it.id); if (t && !t.done) t.canceled = today; });
+  p.add.forEach((c, i) => T.push({ id: `prio_ad${now}_${i}`, exam: c.exam, subj: c.fam, ...(c.mat ? { mat: c.mat } : {}), tid: c.tid, topic: c.topic, tipo: c.tipo, min: c.min, why: c.why, done: false, date: c.date, dayNum: planDayForDate(c.date, 0, c.exam) }));
+  const n = p.add.length; _ad = null; closeModal(); refreshPlanViews();
+  showToast(n ? `Pronto: ${n} no plano${p.out.length ? `, ${p.out.length} fora` : ''}.` : 'Plano atualizado.');
 }
 /* Concurso sem cronograma: as atividades aparecem por data */
 function renderPlanAgenda(box) {
@@ -10319,6 +10458,7 @@ function renderPlanAgenda(box) {
   const list = pend.map(x => { const d = dt(x.t), h = d < today ? 'Atrasadas' : d === today ? 'Hoje' : d === addDaysISO(today, 1) ? 'Amanhã' : `${fmtDateBR(d)} (${getWeekdayShortBR(d)})`; const o = (h === last ? '' : head(h)) + row(x); last = h; return o; }).join('');
   box.innerHTML = `<div class="card">
     <div style="font-size:12.5px;color:var(--text-muted);line-height:1.5;">${escHtml(examName(curExam()))} ainda não tem cronograma. As atividades que você adicionar aparecem aqui e entram no Plano de hoje no dia marcado.</div>
+    <div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="openAdaptivePlan(7)">Montar meus próximos 7 dias</button></div>
     ${list || '<div style="padding:20px 0;text-align:center;color:var(--text-muted);font-size:13px;">Nenhuma atividade marcada.<div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="openAddActivityModal()">+ Nova atividade</button></div></div>'}
     ${done.length ? `<details style="margin-top:12px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;">Concluídas (${done.length})</summary><div style="margin-top:8px;">${done.slice(0, 40).map(row).join('')}</div></details>` : ''}</div>`;
   if (window.lucide) lucide.createIcons();
@@ -10392,19 +10532,7 @@ function renderPlan(){
           <div style="flex:1;min-width:200px;"><div class="task-title">Questões do dia · ${c.qSubj || 'Geral'}</div><div class="task-meta">${c.qF?`Realizadas: ${c.qA}/${c.qF} (${Math.round(c.qA/c.qF*100)}%)`:'Prática de fixação'}</div></div>
           <button class="btn btn-outline btn-sm" onclick="goView('questoes')">Abrir Questões →</button>
         </div>
-        ${(() => {
-          const topPrios = computeTopicPriorityIndex(curExam()).slice(0, 3);
-          if (!topPrios.length) return '';
-          return `<details style="margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
-            <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--primary);">Sugestões de prioridade adaptativa (sem alterar seu plano)</summary>
-            <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
-              ${topPrios.map(p => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;padding:6px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--border);">
-                <div><strong>${escHtml(p.subj)} · ${escHtml(p.topic)}</strong> <span class="badge warn" style="font-size:10px;">Índice ${p.score}</span><div style="font-size:11px;color:var(--text-muted);">Motivo: ${escHtml(p.reason)}</div></div>
-                <button class="btn btn-soft btn-sm" style="font-size:11px;padding:3px 9px;" onclick="addPrioSuggestionToday(this.dataset.subj, this.dataset.topic, ${c.dayNum})" data-subj="${escHtml(p.subj)}" data-topic="${escHtml(p.topic)}">+ Trazer para hoje</button>
-              </div>`).join('')}
-            </div>
-          </details>`;
-        })()}
+        <div style="margin-top:12px;"><button class="btn btn-soft btn-sm" onclick="openAdaptivePlan(7)">Sugestões pelo meu desempenho</button></div>
       </div>`;
   } else {
     const its = planMode==='semanal' ? days.slice(14,21) : days;
@@ -15325,7 +15453,7 @@ const A11Y_FN_LABELS = {
   togglePlanBlockDone: 'Marcar como concluído', toggleTask: 'Marcar tarefa como concluída', toggleTodayTask: 'Marcar tarefa como concluída',
   redoErrorInBank: 'Refazer esta questão', saveInlineErrorNote: 'Salvar anotação', openWeeklyGoalModal: 'Editar meta semanal',
   openSessionForm: 'Adicionar sessão de estudo', openMuralAiModal: 'IA do mural de lições', openAiAssistantModal: 'Assistente de IA',
-  importExternalFromText: 'Importar', addPrioSuggestionToday: 'Trazer para o plano de hoje', openFocusMode: 'Abrir modo foco',
+  importExternalFromText: 'Importar', openAdaptivePlan: 'Montar meu plano', openFocusMode: 'Abrir modo foco',
   toggleTimer: 'Iniciar ou pausar o cronômetro', stopTimerAndSave: 'Parar e salvar o tempo', closeModal: 'Fechar', openErrorsForSub: 'Ver erros desta matéria',
   deleteSession: 'Apagar sessão', editSession: 'Editar sessão', openMovePlanItem: 'Mudar de dia', openAiForTopic: 'Abrir IA para este assunto'
 };
