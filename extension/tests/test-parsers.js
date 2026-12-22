@@ -1,4 +1,5 @@
-/* Testes automatizados offline — execute a partir da raiz do repo: jsc extension/tests/test-parsers.js */
+/* Testes automatizados offline — execute a partir da raiz do repo: node extension/tests/test-parsers.js (ou jsc) */
+if (typeof print === "undefined") { globalThis.print = console.log; globalThis.readFile = (f) => require("fs").readFileSync(f, "utf8"); globalThis.load = (f) => require("vm").runInThisContext(readFile(f), f); }
 const EXT_DIR = "extension";
 const STUDYERA_HTML = "index.html";
 
@@ -363,6 +364,19 @@ globalThis.detectSessionMeta = (txt) => {
   if (t.includes("porcentagem")) return { subj: "Matemática", topic: null, cargo: "ambos" };
   return { subj: "Específicos", topic: null, cargo: "ambos" };
 };
+// Regras de concurso: usa as funções de verdade do index.html
+state.exams = [{ id: "SETEC", name: "SETEC" }, { id: "TJSP_X1", name: "TJ-SP" }];
+globalThis.DEFAULT_EXAM = "SETEC";
+const realFn = (name) => {
+  const i = mainScript.indexOf("\nfunction " + name + "(");
+  assert(i >= 0, "função " + name + " existe no index.html");
+  let j = mainScript.indexOf("{", mainScript.indexOf(")", i)), depth = 0, k = j;
+  for (; k < mainScript.length; k++) { if (mainScript[k] === "{") depth++; else if (mainScript[k] === "}" && !--depth) break; }
+  globalThis[name] = (0, eval)("(" + mainScript.slice(i + 1, k + 1) + ")");
+};
+["examById", "examOf", "isExamActive", "curExam", "inExam", "examKey", "resolveExamId", "extExam", "extSourceKey", "findExtTwinErrors", "isErrOpen", "getErrorStage", "cleanTopicLabel", "isGenericTopic", "classKey", "getClassRule"].forEach(realFn);
+globalThis.setErrorStage = (id, st) => { const e = state.customErrors.find((x) => x.id === id); if (e) e.stage = st; };
+globalThis.recordErrorAttempt = () => {};
 globalThis.scheduleErrorReviews = () => { reviewsScheduled++; return true; };
 globalThis.notaGroup = (s) => (s === "Informática" ? "Específicos" : s);
 globalThis.CLOUD_DOCS = { col: "studyera_users", main: "rapha_main", inbox: "rapha_inbox", qinbox: "rapha_questions_inbox" };
@@ -416,4 +430,22 @@ assertEqual(state.customQuestions[0].real, true, "savedOnly entra no Banco como 
 assertEqual(state.customQuestions[0].savedOnly, true, "savedOnly marcado no Banco");
 
 print("   OK StudyEra index.html e importExternalQuestions");
+
+/* ==================== 6. CONCURSO DE CADA QUESTÃO ==================== */
+print("5) Validando o concurso de cada questão...");
+const setecAntes = JSON.stringify([state.qLog, state.customErrors, state.customSessions]);
+const mk = (id, exam, extra) => Object.assign({}, gWrong, { id, date: "2026-12-10", ts: 5000, hasFull: true, exam }, extra || {});
+importExternalQuestions({ a: mk("tec_777001_a", "TJSP_X1"), b: mk("tec_777001_b", "SETEC") });
+const errs777 = state.customErrors.filter((e) => /777001/.test(e.qid));
+assertEqual(errs777.map((e) => e.exam).sort().join(), "SETEC,TJSP_X1", "mesma questão em 2 concursos = 1 erro em cada");
+assertEqual(state.qLog.filter((x) => x.exam === "TJSP_X1").reduce((s, x) => s + x.n, 0), 1, "contagem no TJ-SP");
+assertEqual(state.customSessions.filter((x) => x.exam === "TJSP_X1").length, 1, "sessão no TJ-SP");
+importExternalQuestions({ c: mk("tec_777001_c", "TJSP_X1", { ts: 6000, correct: true, hasFull: false }) });
+assertEqual(errs777.find((e) => e.exam === "TJSP_X1").stage, "cons", "acerto no TJ-SP baixa o erro do TJ-SP");
+assert(errs777.find((e) => e.exam === "SETEC").stage !== "cons", "e não mexe no erro da SETEC");
+importExternalQuestions({ d: mk("tec_777009_a", ""), e: mk("tec_777010_a", "NAO_EXISTE") });
+assertEqual(state.customErrors.filter((e) => /77701?0?9?_/.test(e.qid) || /7770(09|10)/.test(e.qid)).every((e) => e.exam === "SETEC"), true, "sem concurso ou desconhecido = SETEC");
+const old = JSON.parse(setecAntes);
+assertEqual(old[1].every((e) => state.customErrors.some((x) => x.id === e.id && JSON.stringify(x) === JSON.stringify(e))), true, "erros antigos intactos");
+print("   OK concurso de cada questão");
 print("\nTODOS OS TESTES PASSARAM!");

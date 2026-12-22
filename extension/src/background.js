@@ -427,6 +427,21 @@ async function flashBadge(text, color) {
   }, 2600);
 }
 
+/* Concursos abertos (não arquivados) no StudyEra: alimentam a escolha "Concurso" do painel */
+async function saveExamList(exams) {
+  if (!Array.isArray(exams)) return;
+  const list = exams
+    .filter((e) => e && e.id && (!e.archived || e.id === "SETEC"))
+    .map((e) => ({ id: String(e.id).slice(0, 40), name: String(e.name || e.id).slice(0, 60) }));
+  if (list.length) await chrome.storage.local.set({ examList: list });
+}
+/* Concurso escolhido, se ainda estiver aberto no StudyEra; senão SETEC */
+async function resolveCaptureExam(settings) {
+  const id = String((settings && settings.exam) || "SETEC");
+  if (id === "SETEC") return id;
+  const { examList } = await chrome.storage.local.get(["examList"]);
+  return !Array.isArray(examList) || examList.some((e) => e.id === id) ? id : "SETEC";
+}
 async function fetchMainStateQuestionsFallback() {
   if (!MAIN_STATE_DOC) return {};
   try {
@@ -440,6 +455,7 @@ async function fetchMainStateQuestionsFallback() {
     const rawPayload = json && json.fields && json.fields.payload && json.fields.payload.stringValue;
     if (!rawPayload) return {};
     const st = JSON.parse(rawPayload);
+    await saveExamList(st.exams);
     // Formato novo: questões ficam nas gavetas rapha_main/shards/q00..q31
     if (!Array.isArray(st.customQuestions)) {
       st.customQuestions = [];
@@ -690,7 +706,7 @@ async function handleQuestionAnswered(raw, manual) {
   const fullEvent = Object.assign({}, raw, {
     id,
     stemHash,
-    exam: settings.exam || "SETEC",
+    exam: await resolveCaptureExam(settings),
     subjOverride: settings.subjOverride || "",
     cargoOverride: settings.cargoOverride || ""
   });
@@ -707,6 +723,7 @@ async function handleQuestionAnswered(raw, manual) {
     if (prior) {
       fullEvent.recapture = true;
       fullEvent.countedId = prior.id;
+      fullEvent.exam = prior.exam || "SETEC"; // continua no concurso em que já foi contada
       fullEvent.correct = Boolean(prior.correct);
       fullEvent.doubt = Boolean(prior.doubt);
     }
@@ -736,6 +753,7 @@ async function handleQuestionAnswered(raw, manual) {
     doubt: fullEvent.doubt,
     savedOnly: Boolean(fullEvent.savedOnly),
     recapture: Boolean(fullEvent.recapture),
+    exam: fullEvent.exam,
     rawSubj: fullEvent.subjOverride || fullEvent.rawSubj || "Sem matéria",
     rawTopic: fullEvent.rawTopic || "",
     banca: fullEvent.banca || "",

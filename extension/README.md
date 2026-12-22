@@ -16,6 +16,9 @@ Extensão pessoal para Google Chrome (Mac e Windows) para organizar estudos e si
 4. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta `study-era/extension`.
 5. Fixe o ícone do **StudyEra** na barra do Chrome.
 
+### Escolher o concurso (1.3.0)
+No painel da extensão, em **Concurso**, escolha onde as próximas questões contam. A lista vem dos concursos abertos no StudyEra (use **↻ Sincronizar** se faltar algum). Padrão: SETEC.
+
 ### Como atualizar depois de editar
 1. Rode `git pull` dentro da pasta `study-era`.
 2. Abra `chrome://extensions` e clique em **recarregar (`↻`)** no card da extensão.

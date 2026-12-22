@@ -26,6 +26,7 @@ const els = {
   statTotal: document.getElementById("statTotal"),
   statOk: document.getElementById("statOk"),
   statErr: document.getElementById("statErr"),
+  cfgExam: document.getElementById("cfgExam"),
   cfgSubj: document.getElementById("cfgSubj"),
   cfgCargo: document.getElementById("cfgCargo"),
   btnDoubt: document.getElementById("btnDoubt"),
@@ -254,7 +255,8 @@ async function loadState() {
     "lastFullCapture",
     "dailyStats",
     "currentView",
-    "solvedIndexMeta"
+    "solvedIndexMeta",
+    "examList"
   ]);
   const settings = Object.assign({}, DEFAULT_SETTINGS, res.settings || {});
   const history = Array.isArray(res.history) ? res.history : [];
@@ -268,8 +270,16 @@ async function loadState() {
   els.statusDot.classList.toggle("on", Boolean(settings.enabled));
   els.recPill.classList.toggle("hidden", !settings.enabled);
   els.statusTitle.textContent = settings.enabled ? "Captura ativa" : "Pausada";
+  // Concurso em que as próximas questões serão contadas (um que foi arquivado no site volta para SETEC)
+  const exams = Array.isArray(res.examList) && res.examList.length ? res.examList : [{ id: "SETEC", name: "SETEC" }];
+  const examId = exams.some((e) => e.id === settings.exam) ? settings.exam : "SETEC";
+  const examNames = Object.fromEntries(exams.map((e) => [e.id, e.name]));
+  const examOpts = exams.map((e) => `<option value="${escHtml(e.id)}">${escHtml(e.name)}</option>`).join("");
+  if (els.cfgExam.dataset.opts !== examOpts) { els.cfgExam.innerHTML = examOpts; els.cfgExam.dataset.opts = examOpts; } // não remonta com a lista aberta
+  els.cfgExam.value = examId;
+  els.cfgCargo.closest(".cfg-row").style.display = examId === "SETEC" ? "" : "none"; // os cargos da lista são os da SETEC
   els.statusDesc.textContent = settings.enabled
-    ? "Gravando questões e avisando repetidas no Gran/Tec."
+    ? `Gravando em ${examNames[examId] || examId} e avisando repetidas no Gran/Tec.`
     : "Ligue quando for resolver questões no Gran ou Tec.";
 
   renderLiveCard(Boolean(settings.enabled), currentView, solvedIndexMeta);
@@ -311,7 +321,7 @@ async function loadState() {
         const badgeTxt = h.savedOnly ? "Banco" : h.recapture ? "→ Banco" : h.doubt ? "Dúvida" : h.correct ? "Acerto" : "Erro";
         const plat = h.platform === "gran" ? "Gran" : h.platform === "tec" ? "Tec" : "Ext";
         const time = h.ts ? new Date(h.ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
-        const sub = [plat, h.rawTopic || h.banca || h.sourceId, time].filter(Boolean).join(" · ");
+        const sub = [h.exam && h.exam !== "SETEC" ? examNames[h.exam] || h.exam : "", plat, h.rawTopic || h.banca || h.sourceId, time].filter(Boolean).join(" · ");
         const sync = h.synced ? '<span class="sync-tag">✓ nuvem</span>' : '<span class="sync-tag pending">⏳ fila</span>';
         return `<div class="item">
           <div class="item-main">
@@ -396,6 +406,7 @@ els.toggleEnabled.addEventListener("change", async () => {
   }
 });
 
+els.cfgExam.addEventListener("change", () => saveSettingsPatch({ exam: els.cfgExam.value || "SETEC" }));
 els.cfgSubj.addEventListener("change", () => saveSettingsPatch({ subjOverride: els.cfgSubj.value }));
 els.cfgCargo.addEventListener("change", () => saveSettingsPatch({ cargoOverride: els.cfgCargo.value }));
 
