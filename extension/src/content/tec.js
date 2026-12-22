@@ -28,8 +28,8 @@
     if (subjEl) rawSubj = C.cleanText(subjEl).replace(/^(?:matéria|materia)\s*[:\-–]\s*/i, "");
     if (topicEl) rawTopic = C.cleanText(topicEl).replace(/^(?:assunto)\s*[:\-–]\s*/i, "");
 
-    const headerEl = card.querySelector(".questao-cabecalho, [class*='questao-cabecalho'], header") || card;
-    const headerTxt = C.cleanText(headerEl).slice(0, 600);
+    const headerEl = card.querySelector(".questao-cabecalho, [class*='questao-cabecalho']");
+    const headerTxt = headerEl ? C.cleanText(headerEl).slice(0, 600) : "";
 
     if (!rawSubj) {
       const sm = headerTxt.match(/(?:Matéria|Materia)\s*[:\-–]\s*([^\n|•·]{2,80})/i);

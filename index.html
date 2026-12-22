@@ -2053,16 +2053,26 @@ function importExternalAttention(list, weak) {
    - Questões erradas (ou marcadas como dúvida/chute) entram completas no Banco + Caderno de Erros + Revisões R1/R7/R30. */
 const EXT_QUESTIONS_DOC = CLOUD_DOCS.qinbox;
 function resolveExtQuestionMeta(raw) {
-  // Não usa o corpo do enunciado (raw.q) para inferir matéria, evitando falsos positivos (ex.: "metade" em Direito Penal virar Matemática)
+  // Prioriza rawSubj -> rawTopic -> rawHeader para evitar que cabeçalho/nome do caderno contamine a matéria real da questão
+  const primaryTxt = [raw.rawSubj, raw.rawTopic].filter(Boolean).join(' ');
   const metaTxt = [raw.rawSubj, raw.rawTopic, raw.rawHeader].filter(Boolean).join(' ');
-  const det = typeof detectSessionMeta === 'function' ? detectSessionMeta(metaTxt) : { subj: null, topic: null, cargo: null };
+  const det = typeof detectSessionMeta === 'function' ? detectSessionMeta(primaryTxt || metaTxt) : { subj: null, topic: null, cargo: null };
   let subj = raw.subjOverride || '';
   if (!subj) {
-    const subjPool = normTxt(metaTxt);
-    if (/lingua portuguesa|portugues/.test(subjPool)) subj = 'Português';
-    else if (/informatica/.test(subjPool)) subj = 'Informática';
-    else if (/matematica|raciocinio logico/.test(subjPool)) subj = 'Matemática';
-    else subj = normExtSubj(raw.rawSubj) || normExtSubj(raw.rawTopic) || normExtSubj(raw.rawHeader) || 'A classificar';
+    const subjPool = normTxt(raw.rawSubj || '');
+    const fallbackPool = normTxt(primaryTxt || metaTxt);
+    const pickSubj = p => {
+      if (/lingua portuguesa|portugues/.test(p)) return 'Português';
+      if (/informatica/.test(p)) return 'Informática';
+      if (/matematica|raciocinio logico/.test(p)) return 'Matemática';
+      return '';
+    };
+    subj = pickSubj(subjPool)
+      || normExtSubj(raw.rawSubj)
+      || pickSubj(fallbackPool)
+      || normExtSubj(raw.rawTopic)
+      || normExtSubj(raw.rawHeader)
+      || 'A classificar';
   }
   const topicObj = det.topic && det.topic.subj === subj ? det.topic : null;
   const tid = topicObj ? topicObj.id : '';
@@ -4180,8 +4190,47 @@ function migrateFlattenedExtQuestions() {
   });
   return changed;
 }
+let _migMisInfRan = false;
+function migrateMisclassifiedInformatica() {
+  if (_migMisInfRan) return false;
+  _migMisInfRan = true;
+  let changed = false;
+  const infKw = /\b(excel|word|windows|atalho|tecla|ctrl|alt|shift|planilha|celula|formula|procv|somase|cont\.se|arquivo|pasta|diretorio|navegador|browser|e-mail|email|webmail|internet|intranet|hardware|software|computador|impressora|mouse|teclado|sistema operacional|libreoffice|calc|writer|powerpoint|pdf|url|http|https|virus|malware|worm|trojan|ransomware|phishing|spyware|backup|nuvem|cloud|firewall|zip|extensao|painel de controle|lixeira|area de trabalho|microsoft|office|outlook|chrome|edge|firefox|smtp|pop|imap|dns|wi-fi|wifi|usb|ssd|ram|cpu|processador|bios|mala direta|quebra de pagina|quebra de secao|area de transferencia|formatacao condicional|validacao de dados)\b/;
+  const portKw = /\b(crase|concordancia|regencia|ortografia|acentuacao|pontuacao|pronome|oracao subordinada|oracao coordenada|sujeito|predicado|norma-padrao|preposicao|conjuncao|adverbio|antonimo|sinonimo|texto-base)\b/;
+  const matKw = /\b(porcentagem|regra de tres|juros simples|juros compostos|equacao|fracao|mmc|mdc|perimetro|paralelepipedo|cilindro|proposicao|logicamente equivalente|raciocinio logico)\b/;
+  const espKw = /\b(constituicao federal|servidor publico|cargo efetivo|cargo eletivo|vereador|prefeito|municipio|autarquia|fundacao estadual|licitacao|licitacoes|lei n|lei 14\.133|lei 8\.112|lei 8\.159|lei 13\.709|lgpd|improbidade|peculato|concussao|corrupcao|prevaricacao|empenho|liquidacao|orcamento|almoxarifado|patrimonio|bens inserviveis|protocolo|arquivamento|oficio|memorando|redacao oficial|etica|nr-?6|epi|cipa|contrato administrativo)\b/;
+  const fixIds = new Map();
+  (state.customQuestions || []).forEach(q => {
+    if (!q || q.subj !== 'Informática') return;
+    const t = normTxt((q.q || '') + ' ' + (q.opts || []).join(' '));
+    if (infKw.test(t)) return;
+    let newSubj = '';
+    if (espKw.test(t)) newSubj = 'Específicos';
+    else if (portKw.test(t)) newSubj = 'Português';
+    else if (matKw.test(t)) newSubj = 'Matemática';
+    if (!newSubj) return;
+    q.subj = newSubj;
+    q.tid = '';
+    q.topic = newSubj;
+    fixIds.set(q.id, newSubj);
+    changed = true;
+  });
+  if (fixIds.size) {
+    (state.customErrors || []).forEach(e => {
+      if (e && e.qid && fixIds.has(e.qid)) {
+        const ns = fixIds.get(e.qid);
+        e.subj = ns;
+        e.tid = '';
+        e.topic = ns;
+      }
+    });
+    if (typeof saveState === 'function') saveState();
+  }
+  return changed;
+}
 function getAllQuestions() {
   migrateFlattenedExtQuestions();
+  migrateMisclassifiedInformatica();
   const hid = new Set(state.hiddenQIds || []);
   return [...(state.customQuestions || []), ...getUnpackedBank()].filter(q => !hid.has(q.id));
 }
@@ -4757,7 +4806,7 @@ function renderSolverCardOnly() {
         <div class="q-meta-line" style="flex:1;min-width:200px;">
           <span class="tabular" style="font-weight:800;color:var(--primary);">Questão ${(solverIdx%list.length)+1} de ${list.length}</span>
           <span>·</span>
-          <span>${metaParts.join(' · ')}</span>
+          <span style="cursor:pointer;" title="Clique para editar matéria/assunto" onclick="openEditQuestionMetaModal('${safeQid}')">${metaParts.join(' · ')}</span>
           ${q.real ? '<span class="badge success" style="font-size:10.5px;padding:2px 7px;">Questão real</span>' : ''}
           ${q.source === 'ai' ? '<span class="badge primary" style="font-size:10.5px;padding:2px 7px;">✨ IA</span>' : ''}
           ${solverFilter.showSolved && state.solvedQIds && state.solvedQIds[q.id] ? `<span class="badge ${state.solvedQIds[q.id]==='ok'?'success':'danger'}" style="font-size:10.5px;padding:2px 7px;">${state.solvedQIds[q.id]==='ok'?'Já acertou':'Errou antes'}</span>` : ''}
