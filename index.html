@@ -583,6 +583,16 @@ textarea { resize: vertical; }
 
 /* CHECKLIST, CAL, CHARTS, TABLES, TABS */
 .task-item { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 12px; border: 1px solid transparent; }
+.act-instr { font-size: 13px; line-height: 1.5; color: var(--text); margin-top: 3px; }
+.act-crit { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin-top: 3px; }
+.act-subj { font-size: 13px; font-weight: 800; color: var(--primary); margin: 14px 0 2px; }
+.act-subj:first-child { margin-top: 0; }
+.act-item { align-items: flex-start; flex-wrap: wrap; row-gap: 6px; }
+.act-btns { display: flex; gap: 8px; flex-basis: 100%; padding-left: 34px; }
+.late-box { padding: 12px; border-radius: 14px; border: 1px solid var(--danger); }
+.late-row { padding: 10px 0 0; margin-top: 10px; border-top: 1px solid var(--border); }
+.dec-box { padding: 4px 2px; }
+.dec-box summary { cursor: pointer; font-size: 12.5px; font-weight: 700; padding: 4px 0; }
 .task-item:hover { background: var(--surface-2); border-color: var(--border); }
 .task-check { width: 20px; height: 20px; border-radius: 6px; border: 1.8px solid var(--border); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #fff; }
 .task-check.done { background: var(--success); border-color: var(--success); }
@@ -2361,6 +2371,8 @@ function buildInboxTimeEntries(d) {
 
   return out;
 }
+/* Modo teste: a leitura das caixas reais espera os dados principais (com a memória vazia, captura antiga voltava como nova). No modo normal, maybeCloudPush já garante isso */
+function whenCloudReady(fn) { if (cloudReadyForAuto()) fn(); else setTimeout(() => whenCloudReady(fn), 400); }
 function listenExternalInbox() {
   if (!db) return;
   if (!_unsubInbox) {
@@ -2917,7 +2929,7 @@ function splitPlanBlock(text, fallbackSubj) {
   const m = t.match(/^(Português|Portugues|Matemática|Matematica|Informática|Informatica|Específicos|Especificos)\s*[:·–-]\s*(.+)$/i);
   if (m) { subjHint = SUBJS.find(x => normTxt(x) === normTxt(m[1])) || null; t = m[2].trim(); }
   if (!t || isWholePlanBlock(t)) return [{ text: String(text || '').trim(), subj: subjHint || inferBlockSubj(text, fallbackSubj) }];
-  let parts = _splitTopLevel(t, /\s+\+\s+/);
+  let parts = _splitTopLevel(t, /\s+\+\s+/); const raw = parts;
   // Vírgula / ponto e vírgula só separa quando cada pedaço é um assunto diferente do edital
   parts = parts.flatMap(p => {
     const pcs = _splitTopLevel(p, /\s*[;,]\s*/);
@@ -2925,6 +2937,12 @@ function splitPlanBlock(text, fallbackSubj) {
     const tops = pcs.map(x => resolveTopicByName(x, subjHint || fallbackSubj).topic);
     return tops.every(Boolean) && new Set(tops.map(x => x.id)).size === tops.length ? pcs : [p];
   });
+  // "Questões reais (crase, regência e pontuação)" ou "porcentagem e regra de três (questões)": um assunto por atividade, dividindo o tempo do bloco
+  if (raw.length === 1) {
+    const q1 = /^(quest[oõ]es[^()]*)\((.+)\)$/i.exec(t), q2 = q1 ? null : /^([^()]+)\(quest[oõ]es[^)]*\)$/i.exec(t), names = (q1 ? q1[2] : q2 ? q2[1] : '').split(/\s*,\s*|\s+e\s+/).map(x => x.trim()).filter(Boolean);
+    const tops = names.length > 1 ? names.map(x => resolveTopicByName(x, subjHint || fallbackSubj).topic) : [];
+    if (tops.length && tops.every(Boolean) && new Set(tops.map(x => x.id)).size === tops.length) return names.map((x, i) => ({ text: (q1 && /reais/i.test(q1[1]) ? 'Questões reais de ' : 'Questões de ') + x.charAt(0).toLowerCase() + x.slice(1), subj: tops[i].subj, min: Math.max(15, Math.round(PLAN_PART_MAX_MIN / names.length / 5) * 5) }));
+  }
   const subjOf = p => { if (subjHint) return subjHint; const r = resolveTopicByName(p, fallbackSubj); return (r.topic && r.topic.subj) || inferBlockSubj(p, fallbackSubj); };
   return parts.map(p => ({ text: p.charAt(0).toUpperCase() + p.slice(1), subj: subjOf(p) }));
 }
@@ -2973,7 +2991,198 @@ function advanceNextPlanDay() {
   if (window.lucide) lucide.createIcons();
   showToast(`Dia ${d.dayNum} adiantado para hoje!`);
 }
+/* ==================== ATIVIDADE CLARA: Matéria → Assunto → o que fazer → como sei que terminei ====================
+   Tipo, instrução e critério são calculados na hora a partir do texto e do seu desempenho; nada disso muda o cronograma. */
+const ACT_TYPES = ['Teoria', 'Questões reais', 'Treinamento', 'Revisão', 'Caderno de erros', 'Simulado', 'Discursiva'];
+/* Dados usados para descrever as atividades (calculados 1 vez por tela) */
+function activityContext() {
+  const T = {}, E = {}, S = {}, P = {}, cov = {}, today = getTodayISO();
+  const tops = getTopicsWithNewStats(); tops.forEach(t => { T[t.id] = t; });
+  getAllErrors().filter(isErrPend).forEach(e => { const ex = examOf(e); if (e.tid) E[ex + '|' + e.tid] = (E[ex + '|' + e.tid] || 0) + 1; S[ex + '|' + e.subj] = (S[ex + '|' + e.subj] || 0) + 1; });
+  computeTopicPriorityIndex(DEFAULT_EXAM, tops).forEach(p => { P[p.tid] = p; if (!P['s_' + p.subj] && !/dissertativa|redacao/.test(normTxt(p.topic))) P['s_' + p.subj] = p; });
+  const act = {}; (state.customSessions || []).forEach(s => { if (s.activityId && s.date === today) act[s.activityId] = (act[s.activityId] || 0) + (Number(s.min) || 0); });
+  return { T, E, S, P, act, covOf: ex => (ex in cov ? cov[ex] : (cov[ex] = examCoverage(ex))) };
+}
+function describeActivity(it, C) {
+  const ex = examOf(it), tk = it.kind === 'custom' ? (state.todayTasks || [])[it.customIdx] || {} : {}, txt = String(it.topic || ''), k = normTxt(txt), min = Number(it.min) || 60;
+  const bare = txt.replace(/^(revis[aã]o|quest[oõ]es( reais)?)( de| do| da| dos| das)?\s*:?\s*/i, '').replace(/\s*\(\d+ ?q[^)]*\)/i, '').replace(/\s*\((D\+?\d+|R\d+|Revis[^)]*|\d+ ?d)[^)]*\)\s*$/i, '').trim() || txt;
+  const vague = /mais frac|\bfraco\b|nao sei|dificuldades|lacuna/.test(k), whole = isWholePlanBlock(txt);
+  const prep = /separar documentos|local da prova|dormir cedo/.test(k);
+  const semAssunto = vague || whole || prep || /^(estudo$|corrig|refaz|consolid|revisar (os )?erros)/.test(k) || bare === txt && /^(revis|quest)/.test(k) || SUBJS.some(s => normTxt(s) === normTxt(bare));
+  const rt = semAssunto ? null : resolveTopicByName(bare, it.subj), top = rt && rt.topic, st = top && C.T[top.id];
+  const cov = ex !== DEFAULT_EXAM && C.covOf(ex), ct = cov && cov.mats.flatMap(m => m.topics).find(t => edKey(t.t.nome) === edKey(bare));
+  const n = ct ? ct.n : st ? Number(st.qF) || 0 : 0, a = ct ? ct.a : st ? Number(st.qA) || 0 : 0, seen = ct ? ct.seen : st ? (st.studied || st.min > 0 || n > 0) : false;
+  let nErr = top ? C.E[ex + '|' + top.id] || 0 : C.S[ex + '|' + it.subj] || 0;
+  let tipo = ACT_TYPES.includes(tk.tipo) ? tk.tipo : '';
+  const nivel = /meu nivel/.test(k) && !/^corr/.test(k);
+  if (!tipo) tipo = nivel ? 'Revisão' : /\bcorrecao\b|\bcorrigir\b/.test(k) && !/questoes|dissertativa|discursiva/.test(k) ? 'Caderno de erros' : /simulado/.test(k) ? 'Simulado' : /dissertativa|discursiva|redacao(?! oficial)/.test(k) ? 'Discursiva' : prep ? 'Preparação' : /\berros?\b|lacuna/.test(k) && !/questoes/.test(k) ? 'Caderno de erros' : it.isReview || /^revis|\brevisao\b/.test(k) ? 'Revisão'
+    : /questoes/.test(k) ? (/reais|banca|prova/.test(k) ? 'Questões reais' : 'Treinamento') : (top || ct) && seen ? 'Questões reais' : 'Teoria';
+  let foco = vague && tipo !== 'Simulado' && ex === DEFAULT_EXAM ? C.P['s_' + it.subj] : null;
+  if (vague && tipo === 'Caderno de erros') { // o assunto desta matéria com mais erros pendentes
+    const best = Object.values(C.T).filter(t => t.subj === it.subj && C.E[ex + '|' + t.id]).sort((x, y) => C.E[ex + '|' + y.id] - C.E[ex + '|' + x.id])[0];
+    foco = best ? { topic: best.name, tid: best.id, reason: `${C.E[ex + '|' + best.id]} erro(s) pendente(s)` } : null;
+    nErr = best ? C.E[ex + '|' + best.id] : nErr;
+  }
+  const nome = foco ? foco.topic : bare, alvo = nome.length > 70 ? nome.slice(0, 68).trim() + '…' : nome;
+  const qm = /(\d+)\s*(q\b|quest)/.exec(k), q = qm ? Number(qm[1]) : Math.max(5, Math.min(40, Math.round(min / 4 / 5) * 5)), q2 = Math.max(5, Math.round(min / 8 / 5) * 5);
+  const sobre = foco || !semAssunto ? ` de ${alvo}` : ` de ${it.subj}`;
+  const D = {
+    'Teoria': [`Estude a parte principal${sobre} e resolva ${q2} questões para fixar.`, `Você consegue explicar a ideia principal sem olhar e fez as ${q2} questões.`],
+    'Questões reais': [`Resolva ${q} questões reais${sobre} e corrija cada erro.`, `${q} questões feitas e todo erro com o motivo anotado.`],
+    'Treinamento': [`Resolva ${q} questões de treino${sobre} e corrija cada erro.`, `${q} questões feitas e todo erro com o motivo anotado.`],
+    'Revisão': [`Releia seus pontos de atenção${sobre} e resolva ${q2} questões.`, `${q2} questões feitas. Com 80% de acerto ou mais, a revisão está fechada.`],
+    'Caderno de erros': [/simulado/.test(k) ? 'Corrija questão por questão e mande cada erro para o caderno, com o motivo.' : `Refaça ${nErr === 1 ? 'o erro pendente' : (nErr ? Math.min(nErr, Math.max(5, Math.round(min / 6))) : 'os') + ' erros pendentes'}${sobre}, sem olhar a resposta antes.`, /simulado/.test(k) ? 'Todos os erros no caderno, com o motivo.' : 'Cada erro refeito e explicado com as suas palavras.'],
+    'Simulado': ['Faça de uma vez, com o tempo da prova e sem consulta.', 'Todas as respostas marcadas e o resultado salvo em Simulados.'],
+    'Preparação': ['Confira cada item escrito acima.', 'Tudo separado e conferido.'],
+    'Discursiva': ['Escreva a resposta com tempo marcado e depois corrija a estrutura e o português.', 'Texto terminado dentro do tempo e corrigido.']
+  }[tipo];
+  if (nivel && tipo === 'Revisão') { D[0] = 'Veja o seu resultado em cada assunto e ajuste o "Meu nível" no Mapa do Edital.'; D[1] = 'Todos os assuntos que caíram estão com o nível atualizado.'; }
+  const pr = top ? C.P[top.id] : foco, why = n >= 5 && a / n < 0.7 ? `seu acerto neste assunto é ${Math.round(a / n * 100)}%` : nErr && (top || ct) ? `você tem ${nErr} erro(s) pendente(s) neste assunto` : pr && ex === DEFAULT_EXAM && !whole ? pr.reason : '';
+  const origem = it.kind === 'plan' ? `Cronograma, dia ${it.dayNum}` : tk.aiReason ? 'Sugestão da IA' : /^prio_/.test(it.id) ? 'Sugestão por prioridade' : it.isReview ? 'Suas revisões' : 'Você adicionou';
+  const feito = Math.round(C.act[it.id] || 0), run = timer.activityId === it.id && (timer.running || timer.elapsedSec > 0);
+  const status = it.done ? 'Concluído' : run || feito ? 'Em andamento' : it.overdue ? 'Atrasado' : it.resched ? 'Reagendado' : 'Pendente';
+  return { tipo, instr: tk.instr || D[0], crit: tk.crit || D[1], foco: foco ? foco.topic : '', why: tk.aiReason || why, origem, status, feito, tid: top ? top.id : foco ? foco.tid : '', ct };
+}
+const ACT_ST_CLS = { 'Concluído': 'success', 'Em andamento': 'primary', 'Atrasado': 'danger', 'Reagendado': 'warn', 'Pendente': 'neutral', 'Cancelado': 'neutral' };
+/* "Crase + Pontuação" vira duas atividades; simulado, correção e discursiva ficam inteiros */
+function splitTaskTopics(topic, min) {
+  const t = String(topic || '').trim(), p = isWholePlanBlock(t) ? [t] : _splitTopLevel(t, /\s+\+\s+/);
+  return p.map(x => ({ topic: x.charAt(0).toUpperCase() + x.slice(1), min: p.length < 2 ? min : Math.max(15, Math.round(min / p.length / 5) * 5) }));
+}
+
+/* ==================== DECISÕES SOBRE UMA ATIVIDADE (fazer hoje, reagendar, cancelar) ====================
+   Bloco do cronograma: a decisão fica em state.planItemOverrides[id do item] e o cronograma original não muda.
+   Atividade avulsa: muda a data dela (t.from guarda a primeira). Nada acontece sem a pessoa tocar. */
+function planItemOv(id, topic) { const o = (state.planItemOverrides || {})[id]; return o && (o.date || o.cancel) && o.tx === normTxt(topic) ? o : null; }
+function applyPlanItemOv(items, today) {
+  return items.filter(it => {
+    const o = it.done ? null : planItemOv(it.id, it.topic); if (!o) return true;
+    if (o.cancel || o.date > today) return false;
+    it.overdue = o.date < today; it.resched = true; it.dueDate = o.date; return true;
+  });
+}
+function findTodayItem(id) { return getTodayPlanItems(viewEx()).items.find(x => x.id === id) || null; }
+function writeItemDecision(it, dec) { // dec: { date } ou { cancel: true }
+  const today = getTodayISO();
+  if (it.kind === 'plan') {
+    const M = state.planItemOverrides || (state.planItemOverrides = {}), old = planItemOv(it.id, it.topic) || {};
+    M[it.id] = { tx: normTxt(it.topic), subj: it.subj, topic: it.topic, min: it.min, exam: examOf(it), from: old.from || it.planDate || today, date: dec.date || '', cancel: dec.cancel ? today : '' };
+    return;
+  }
+  const t = state.todayTasks[it.customIdx]; if (!t) return;
+  if (dec.cancel) { t.canceled = today; return; }
+  if (!t.from) t.from = t.date || today;
+  t.date = dec.date; t.canceled = ''; t.dayNum = planDayForDate(dec.date, 0, examOf(t));
+}
+function refreshPlanViews() { saveState(); renderHome(); if (currentView === 'plano') renderPlan(); if (window.lucide) lucide.createIcons(); }
+function decideItem(id, what, date) {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const it = findTodayItem(id); if (!it) return;
+  if (what !== 'cancel' && (!date || date < getTodayISO())) { showToast('Escolha um dia de hoje em diante.'); return; }
+  writeItemDecision(it, what === 'cancel' ? { cancel: true } : { date });
+  closeModal(); refreshPlanViews();
+  showToast(what === 'cancel' ? 'Cancelada. Para voltar atrás, abra "Reagendadas e canceladas".' : date === getTodayISO() ? 'Entrou no Plano de hoje.' : `Reagendada para ${fmtDateBR(date)}.`);
+}
+/* Reagendadas para frente e canceladas do concurso aberto */
+function getDecidedItems() {
+  const today = getTodayISO(), out = [];
+  const days = {}; getPlanDays().forEach(d => { days[d.dayNum] = d; });
+  Object.entries(state.planItemOverrides || {}).forEach(([id, o]) => {
+    if (!o || !(o.cancel || o.date > today) || !inView(o)) return;
+    const m = /^plan_(\d+)_(b[12])(?:_(\d+))?$/.exec(id), d = m && days[m[1]]; if (!d) return;
+    const parts = splitPlanBlock(d[m[2]], d.qSubj), p = parts[m[3] ? Number(m[3]) : 0];
+    if (!p || normTxt(p.text) !== o.tx || d[m[2] + 'Done'] || (m[3] && (d[m[2] + 'Parts'] || {})[m[3]])) return; // já feita ou o texto do bloco mudou
+    out.push({ id, subj: o.subj, topic: o.topic, exam: o.exam, date: o.date, cancel: o.cancel, plan: true });
+  });
+  (state.todayTasks || []).forEach((t, i) => { if (t && !t.done && inView(t) && (t.canceled || (t.from && t.date > today))) out.push({ id: t.id || 'custom_' + i, idx: i, subj: t.subj, topic: t.topic, exam: examOf(t), date: t.date, cancel: t.canceled }); });
+  return out.sort((a, b) => (a.cancel ? 1 : 0) - (b.cancel ? 1 : 0) || String(a.date).localeCompare(String(b.date)));
+}
+function restoreDecided(id) {
+  const o = getDecidedItems().find(x => x.id === id), today = getTodayISO(); if (!o) return;
+  if (o.plan) Object.assign(state.planItemOverrides[id], { cancel: '', date: today }); else { const t = state.todayTasks[o.idx]; t.canceled = ''; t.date = today; t.dayNum = planDayForDate(today, 0, examOf(t)); }
+  refreshPlanViews(); showToast('Voltou para o Plano de hoje.');
+}
+/* ---- Tempo já ocupado em um dia (todos os concursos abertos: o dia é um só) ---- */
+function dailyGoalMin() { return Number(state.dailyTargetMin) || (state.weeklyGoalMin ? Math.round(state.weeklyGoalMin / 6) : 360); }
+function plannedMinOn(date) {
+  const today = getTodayISO(), sum = l => l.reduce((x, i) => x + (Number(i.min) || 0), 0);
+  if (date === today) return sum(getTodayPlanItems('ALL').items.filter(i => !i.done && i.group !== 'late'));
+  let tot = sum((state.todayTasks || []).filter(t => t && !t.done && !t.canceled && t.date === date && isExamActive(examOf(t))));
+  tot += sum(Object.values(state.planItemOverrides || {}).filter(o => o && !o.cancel && o.date === date));
+  const act = getTodayPlanItems(DEFAULT_EXAM).activeDayNum, n = planDayForDate(date, act, DEFAULT_EXAM), d = n && getPlanDays().find(x => x.dayNum === n && isSetecEntry(x));
+  if (d && !d.done && n > act) ['b1', 'b2'].forEach(s => { if (!d[s + 'Done']) { const p = splitPlanBlock(d[s], d.qSubj); tot += p.length > 1 ? p.reduce((a, x) => a + (x.min || PLAN_PART_MAX_MIN), 0) : planBlockMinutes(d[s]); } });
+  return tot;
+}
+/* ---- Reagendar uma atividade ---- */
+function openResched(id) {
+  const it = findTodayItem(id); if (!it) return;
+  const today = getTodayISO(), first = addDaysISO(today, 1), sid = escHtml(id), opt = (d, l) => `<button type="button" class="btn btn-soft btn-sm" onclick="document.getElementById('rsDate').value='${d}';rsInfo();">${l}</button>`;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Reagendar</h3>
+    <p style="font-size:13px;margin:0 0 12px;line-height:1.5;"><strong>${escHtml(it.subj)}</strong> · ${escHtml(it.topic)}</p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${opt(first, 'Amanhã')}${opt(addDaysISO(today, 2), 'Daqui a 2 dias')}${opt(addDaysISO(today, 7), 'Daqui a 1 semana')}</div>
+    <label for="rsDate" style="font-size:12.5px;font-weight:700;">Novo dia</label><input class="input" type="date" id="rsDate" min="${today}" value="${first}" onchange="rsInfo()" style="margin-top:4px;" />
+    <div id="rsInfo" style="font-size:12.5px;color:var(--text-muted);margin:6px 0 14px;"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">${it.kind === 'plan' ? `<button class="btn btn-outline" style="margin-right:auto;" onclick="openMovePlanBlockModal(${it.dayNum},'${it.slot}')">Trocar o bloco inteiro</button>` : `<button class="btn btn-outline" style="margin-right:auto;" onclick="openEditTodayTaskModal(${it.customIdx})">Editar atividade</button>`}<button class="btn btn-outline" onclick="decideItem('${sid}','cancel')">Cancelar atividade</button><button class="btn btn-primary" onclick="decideItem('${sid}','date',document.getElementById('rsDate').value)">Reagendar</button></div>`);
+  rsInfo();
+}
+function rsInfo() {
+  const d = document.getElementById('rsDate').value, el = document.getElementById('rsInfo'); if (!d || !el) return;
+  const m = plannedMinOn(d), g = dailyGoalMin();
+  el.textContent = `${fmtDateBR(d)} (${getWeekdayShortBR(d)}) já tem ${fmtHM(m)} planejados. Sua meta é ${fmtHM(g)} por dia.`;
+}
+/* ---- Sugestão de reorganização das atrasadas: só mostra; grava apenas o que a pessoa confirmar ----
+   Ordem: prioridade do assunto (desempenho, erros, revisões, peso, não estudado) + proximidade da prova. Dia: o primeiro com tempo livre. */
+function suggestReschedule() {
+  const C = activityContext(), today = getTodayISO(), goal = dailyGoalMin(), load = {};
+  const used = Math.round(getCombinedDayMin('ALL')[today] || 0), loadOf = d => (d in load ? load[d] : (load[d] = plannedMinOn(d) + (d === today ? used : 0)));
+  const COV = { 'Reforçar': 80, 'Falta estudar': 75, 'Só teoria': 60, 'Poucas questões': 60, 'Médio': 50, 'Domínio': 20 };
+  const L = getTodayPlanItems(viewEx()).items.filter(i => i.group === 'late').map(it => {
+    const d = describeActivity(it, C), ed = getExamDate(examOf(it)), left = ed && ed >= today ? daysUntil(ed) : null, p = d.tid && examOf(it) === DEFAULT_EXAM ? C.P[d.tid] : null;
+    const base = d.ct ? COV[d.ct.st] || 50 : p ? p.score : d.tipo === 'Simulado' || d.tipo === 'Discursiva' ? 65 : 50;
+    return { it, d, left, last: left != null ? addDaysISO(today, Math.max(0, left - 1)) : addDaysISO(today, 30), score: base + (left != null && left <= 30 ? 20 : left != null && left <= 60 ? 10 : 0) + (d.tipo === 'Revisão' ? 5 : 0), base };
+  }).sort((a, b) => b.score - a.score);
+  L.forEach(x => {
+    x.date = ''; const m = Number(x.it.min) || 60;
+    for (let i = 0; i <= 30; i++) { const d = addDaysISO(today, i); if (d > x.last) break; const l = loadOf(d); if (l + m <= goal || (m > goal && l === 0)) { x.date = d; load[d] = l + m; break; } }
+    x.note = !x.date ? 'Não coube antes da prova. Escolha um dia ou cancele.' : x.base < 35 ? 'você já vai bem neste assunto, pode até cancelar' : x.d.why;
+  });
+  return L;
+}
+function openReschedAll() {
+  const L = suggestReschedule(), today = getTodayISO(); if (!L.length) { showToast('Nada atrasado.'); return; }
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Sugestão para as atrasadas</h3>
+    <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px;line-height:1.5;">Mais importante primeiro, no primeiro dia com tempo livre na sua meta de ${fmtHM(dailyGoalMin())}.${L[0].left != null ? ` Faltam ${L[0].left} dia(s) para a prova.` : ''} Nada muda até você confirmar.</p>
+    <div id="raList" style="max-height:52vh;overflow:auto;">${L.map(x => `<div class="ra-row" data-id="${escHtml(x.it.id)}" style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--border);"><input type="checkbox" aria-label="Aplicar" ${x.date ? 'checked' : ''} style="margin-top:3px;" />
+      <div style="flex:1;min-width:0;"><div style="font-size:13px;font-weight:600;line-height:1.4;">${escHtml(x.it.subj)} · ${escHtml(x.it.topic)}${examTag(x.it)}</div><div style="font-size:12px;color:var(--text-muted);line-height:1.5;">${x.it.min} min${x.note ? ' · ' + escHtml(x.note) : ''}</div>
+      <input class="input" type="date" aria-label="Novo dia" min="${today}" value="${x.date}" onchange="this.closest('.ra-row').querySelector('input[type=checkbox]').checked=!!this.value" style="margin-top:6px;max-width:170px;" /></div></div>`).join('')}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;"><button class="btn btn-outline" onclick="closeModal()">Não mudar nada</button><button class="btn btn-primary" onclick="applyReschedAll()">Aplicar marcadas</button></div>`);
+}
+function applyReschedAll() {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const today = getTodayISO(), all = getTodayPlanItems(viewEx()).items; let n = 0;
+  const rows = [...document.querySelectorAll('#raList .ra-row')].filter(r => r.querySelector('input[type=checkbox]').checked).map(r => [r.dataset.id, r.querySelector('input[type=date]').value]);
+  if (rows.some(([, d]) => !d || d < today)) { showToast('Escolha um dia de hoje em diante em todas as marcadas.'); return; }
+  rows.forEach(([id, date]) => { const it = all.find(x => x.id === id); if (it) { writeItemDecision(it, { date }); n++; } });
+  closeModal(); if (n) refreshPlanViews(); showToast(n ? `${n} atividade(s) reorganizada(s).` : 'Nada foi mudado.');
+}
 const TODAY_GROUPS = { prio: '★ Prioridade', custom: 'Você colocou para hoje', plan: 'Do cronograma', late: 'Atrasadas de outros dias', done: 'Concluídas hoje' };
+/* Todas as partes que faltam nesse dia já foram reagendadas ou canceladas? */
+function planDayDecided(d) {
+  if (d.done) return false; const today = getTodayISO();
+  return ['b1', 'b2'].every(s => d[s + 'Done'] || !String(d[s] || '').trim() || splitPlanBlock(d[s], d.qSubj).every((p, i, a) => { if (a.length > 1 && (d[s + 'Parts'] || {})[i]) return true; const o = planItemOv(`plan_${d.dayNum}_${s}${a.length > 1 ? '_' + i : ''}`, p.text); return o && (o.cancel || o.date >= today); }));
+}
+/* Atrasadas (pedem decisão) e o que já foi reagendado ou cancelado: caixa dentro de Pendências */
+let _lateAll = false;
+function renderLateBox(late, C) {
+  const dec = getDecidedItems(), show = _lateAll ? late : late.slice(0, 4), today = getTodayISO();
+  const row = it => { const d = describeActivity(it, C), sid = escHtml(it.id), dt = it.dueDate || it.planDate;
+    return `<div class="late-row" data-id="${sid}"><div class="task-title">${escHtml(it.subj)} · ${escHtml(it.topic)}</div>
+      <div class="task-meta" style="margin:2px 0 7px;"><span class="badge ${ACT_ST_CLS[d.status]}">${d.status}</span> ${dt ? 'Era para ' + fmtDateBR(dt) + ' · ' : ''}${d.tipo} · ${it.min} min ${examTag(it)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="decideItem('${sid}','date','${today}')">Fazer hoje</button><button class="btn btn-outline btn-sm" onclick="openResched('${sid}')">Reagendar</button><button class="btn btn-outline btn-sm" onclick="decideItem('${sid}','cancel')">Cancelar</button></div></div>`; };
+  return (late.length ? `<div class="late-box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-size:13px;color:var(--danger);">${late.length === 1 ? '1 atividade atrasada' : late.length + ' atividades atrasadas'}: o que fazer?</strong><button class="btn btn-soft btn-sm" onclick="openReschedAll()">Sugerir novas datas</button></div>
+    ${show.map(row).join('')}${late.length > 4 ? `<button class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="_lateAll=!_lateAll;renderHome();">${_lateAll ? 'Mostrar menos' : `Ver as outras ${late.length - 4}`}</button>` : ''}</div>` : '')
+    + (dec.length ? `<details class="dec-box"><summary>Reagendadas e canceladas (${dec.length})</summary>${dec.map(o => `<div style="display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--border);"><div style="flex:1;min-width:0;"><div class="task-title">${escHtml(o.subj)} · ${escHtml(o.topic)}</div><div class="task-meta"><span class="badge ${o.cancel ? 'neutral' : 'warn'}">${o.cancel ? 'Cancelado' : 'Reagendado para ' + fmtDateBR(o.date)}</span> ${examTag(o)}</div></div><button class="btn btn-outline btn-sm" onclick="restoreDecided('${escHtml(o.id)}')">Trazer para hoje</button></div>`).join('')}</details>` : '');
+}
 const TODAY_WHY = { prio: 'você marcou como prioridade', custom: 'você colocou para hoje', plan: 'é o próximo assunto do cronograma', late: 'ficou de um dia anterior' };
 function planItemCheckAction(it) {
   return it.kind === 'plan' ? `togglePlanBlockDone(${it.dayNum},'${it.slot}'${it.part != null ? ',' + it.part : ''})` : `toggleTask(${it.customIdx})`;
@@ -2999,7 +3208,7 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou
         const pAt = pMap[i];
         if (!isDone && pAt && pAt !== todayISO) return; // assunto concluído num dia anterior
         const pDone = isDone || Boolean(pAt);
-        items.push({ id: `plan_${d.dayNum}_${slot}_${i}`, kind: 'plan', dayNum: d.dayNum, slot, part: i, partCount: parts.length, subj: p.subj, topic: p.text, min: PLAN_PART_MAX_MIN, done: pDone, overdue: Boolean(overdue && !pDone), planDate: d.date || null });
+        items.push({ id: `plan_${d.dayNum}_${slot}_${i}`, kind: 'plan', dayNum: d.dayNum, slot, part: i, partCount: parts.length, subj: p.subj, topic: p.text, min: p.min || PLAN_PART_MAX_MIN, done: pDone, overdue: Boolean(overdue && !pDone), planDate: d.date || null });
       });
       return;
     }
@@ -3043,10 +3252,11 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou
     pushBlock(d, 'b2', false);
   });
 
-  // 3) Atividades manuais sincronizadas com o Plano de Estudos (migram automaticamente para o dia seguinte se não concluídas)
+  { const kept = applyPlanItemOv(items, todayISO); items.length = 0; items.push(...kept); }
+  // 3) Atividades manuais sincronizadas com o Plano de Estudos (se não concluídas, ficam como atrasadas até você decidir)
   const activeDayNum = nextPending ? nextPending.dayNum : (days.find(d => !d.done)?.dayNum || days.length);
   (state.todayTasks || []).forEach((t, idx) => {
-    if (!t || !(all ? inView(t) : inExam(t, planEx))) return;
+    if (!t || t.canceled || !(all ? inView(t) : inExam(t, planEx))) return;
     // Vale a DATA do calendário. O número do dia só decide nas tarefas antigas, gravadas sem data.
     // (Antes o número mandava: se o cronograma estava num dia menor, a atividade marcada para hoje não aparecia.)
     const tDay = t.date === todayISO ? activeDayNum : (Number(t.dayNum) || activeDayNum);
@@ -3066,6 +3276,8 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou
       min: Number(t.min) || 60,
       done: Boolean(t.done),
       overdue: isOverdueCustom,
+      resched: Boolean(t.from),
+      dueDate: t.date || '',
       isReview: Boolean(t.isReview)
     });
   });
@@ -3079,7 +3291,7 @@ function getTodayPlanItems(ex) { // ex: id do concurso (sem nada = o padrão) ou
   return {
     items,
     activeDayNum,
-    overdueCount: items.filter(x => x.overdue && !x.done).length
+    overdueCount: items.filter(x => x.group === 'late').length // atrasada com estrela já foi decidida: é para hoje
   };
 }
 function getTopics() {
@@ -7610,7 +7822,7 @@ function renderHome() {
   document.getElementById('hojeErrPend').textContent = allErr.filter(e => getErrorStage(e) === 'pend').length;
 
   const todayPlan = getTodayPlanItems(viewEx());
-  const todayItems = todayPlan.items;
+  const lateItems = todayPlan.items.filter(i => i.group === 'late'), todayItems = todayPlan.items.filter(i => i.group !== 'late'), actCtx = activityContext();
   const prios = Array.isArray(state.todayPriorityIds) ? state.todayPriorityIds : [];
   const dayBadge = document.getElementById('hojePlanDayBadge');
   if (dayBadge) {
@@ -7636,8 +7848,9 @@ function renderHome() {
   // Card Próxima atividade recomendada (largura inteira na Linha 2)
   const nextCard = document.getElementById('hojeNextActivityCard');
   if (nextCard) {
-    const nextItem = todayItems.find(it => !it.done) || null;
+    const nextItem = todayItems.find(it => !it.done && timer.activityId === it.id && timer.elapsedSec > 0) || todayItems.find(it => !it.done) || null;
     if (nextItem) {
+      const nd = describeActivity(nextItem, actCtx);
       const isPrioNext = prios.includes(nextItem.id);
       const safeNextTopic = String(nextItem.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
       const safeNextId = String(nextItem.id || '').replace(/'/g, '');
@@ -7646,7 +7859,8 @@ function renderHome() {
       if (nextItem.overdue) nextBadges.push(`<span class="badge danger">Atrasado · ${nextItem.dayLbl || 'Dia ' + nextItem.dayNum}</span>`);
       else if (nextItem.kind === 'plan') nextBadges.push(`<span class="badge neutral">Dia ${nextItem.dayNum} do plano</span>`);
       else if (nextItem.isReview) nextBadges.push('<span class="badge primary">Revisão</span>');
-      nextBadges.push(`<span class="badge neutral tabular">Ref. ${nextItem.min} min</span>`);
+      nextBadges.push(`<span class="badge neutral">${nd.tipo}</span><span class="badge neutral tabular">${nextItem.min} min</span>`);
+      if (nd.status === 'Em andamento') nextBadges.push('<span class="badge primary">Em andamento</span>');
       nextCard.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div style="flex:1;min-width:220px;">
@@ -7656,11 +7870,13 @@ function renderHome() {
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">${nextBadges.join('')}</div>
             <div style="font-size:16px;font-weight:800;line-height:1.35;color:var(--text);">${escHtml(nextItem.topic)}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Por que esta: ${TODAY_WHY[nextItem.group] || ''}</div>
+            <div id="nextInstr" style="font-size:14px;line-height:1.5;margin-top:4px;">${escHtml(nd.instr)}</div>
+            <div class="act-crit"><strong>Terminei quando:</strong> ${escHtml(nd.crit)}</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">Por que esta: ${escHtml(nd.why || TODAY_WHY[nextItem.group] || '')}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-primary" id="btnStartNextActivity" onclick="startActivityTimer('${escHtml(nextItem.subj)}','${safeNextTopic}',${nextItem.min},'${safeNextId}')"><i data-lucide="play" style="width:15px;height:15px;"></i>Começar estudo</button>
-            <button class="btn btn-outline" id="btnReplanDay" onclick="goView('plano')"><i data-lucide="calendar-cog" style="width:15px;height:15px;"></i>Replanejar dia</button>
+            <button class="btn btn-outline" id="btnReplanDay" onclick="goView('plano')"><i data-lucide="calendar-cog" style="width:15px;height:15px;"></i>Ver plano</button>
           </div>
         </div>${renderEndOfDayRealBox(todayItems)}`;
     } else {
@@ -7668,7 +7884,7 @@ function renderHome() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div>
             <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--success);margin-bottom:4px;">Próxima atividade recomendada</div>
-            <div style="font-size:15.5px;font-weight:700;">${todayItems.length ? 'Todas as atividades de hoje foram concluídas!' : 'Nenhuma atividade marcada para hoje'}</div>
+            <div style="font-size:15.5px;font-weight:700;">${todayItems.length ? 'Todas as atividades de hoje foram concluídas!' : lateItems.length ? 'Nada novo para hoje. Decida o que fazer com as atrasadas em Pendências.' : 'Nenhuma atividade marcada para hoje'}</div>
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">${planDays.length ? 'Adicione um novo estudo ou revise o plano dos próximos dias.' : `${escHtml(examName(ex))} ainda não tem cronograma. Adicione as atividades nos dias que quiser.`}</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -7679,44 +7895,38 @@ function renderHome() {
     }
   }
 
-  let lastGroup = '';
-  const groupN = {}; todayItems.forEach(it => { groupN[it.group] = (groupN[it.group] || 0) + 1; });
+  // Matéria → Assunto → o que fazer. As prioridades puxam a matéria delas para cima; as concluídas ficam no fim.
   const advDay = todayItems.some(it => it.kind === 'plan' && !it.done) ? null : nextPlanDayToAdvance(ex);
   const advBtn = advDay ? `<div style="padding:10px 0 2px;"><button class="btn btn-soft btn-sm" onclick="advanceNextPlanDay()" title="${escHtml(advDay.b1 + ' · ' + advDay.b2)}">Quer continuar? Adiantar o Dia ${advDay.dayNum} para hoje</button></div>` : '';
-  document.getElementById('hojeChecklist').innerHTML = (todayItems.length ? todayItems.map(item => {
-    const grpHead = item.group === lastGroup ? '' : `<div class="today-group" data-group="${item.group}" style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:${item.group === 'late' ? 'var(--danger)' : item.group === 'done' ? 'var(--success)' : 'var(--primary)'};margin:${lastGroup ? '14px' : '2px'} 0 4px;">${TODAY_GROUPS[item.group]} <span class="tabular" style="opacity:.75;">(${groupN[item.group]})</span></div>`;
-    lastGroup = item.group;
-    const isPrio = prios.includes(item.id);
-    const checkAction = item.kind === 'plan'
-      ? planItemCheckAction(item)
-      : `toggleTask(${item.customIdx})`;
-    const editAction = item.kind === 'plan'
-      ? `openMovePlanBlockModal(${item.dayNum},'${item.slot}')`
-      : `openEditTodayTaskModal(${item.customIdx})`;
-    const editTitle = item.kind === 'plan' ? 'Mover este bloco para outro dia' : 'Editar ou mover atividade';
-    const badges = [];
-    if (isPrio && !item.done) badges.push('<span class="badge warn" style="font-size:10px;padding:1px 6px;">★ Prioridade</span>');
-    if (item.overdue && !item.done) badges.push(`<span class="badge danger" style="font-size:10px;padding:1px 6px;">Atrasado · ${item.dayLbl || 'Dia ' + item.dayNum}</span>`);
-    else if (item.kind === 'plan') badges.push(`<span class="badge neutral" style="font-size:10px;padding:1px 6px;">Dia ${item.dayNum}</span>`);
-    else if (item.isReview) badges.push('<span class="badge primary" style="font-size:10px;padding:1px 6px;">Revisão</span>');
+  const matOf = i => /^(domingo.*)?simulado/.test(normTxt(i.topic)) ? 'Simulado' : i.subj;
+  const openIts = todayItems.filter(i => !i.done), order = [...new Set(openIts.map(matOf))];
+  const rowOf = item => {
+    const isPrio = prios.includes(item.id), sid = String(item.id || '').replace(/'/g, ''), d = describeActivity(item, actCtx);
     const safeTopic = String(item.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
-    return `${grpHead}<div class="task-item" style="${item.overdue && !item.done ? 'border-left:3px solid var(--danger);padding-left:10px;' : (isPrio && !item.done ? 'border-left:3px solid var(--warn, #D97706);padding-left:10px;' : '')}">
-      <button class="task-check ${item.done ? 'done' : ''}" onclick="${checkAction}">${item.done ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
+    const editAction = !item.done ? `openResched('${sid}')` : item.kind === 'plan' ? `openMovePlanBlockModal(${item.dayNum},'${item.slot}')` : `openEditTodayTaskModal(${item.customIdx})`;
+    return `<div class="task-item act-item" data-id="${escHtml(sid)}">
+      <button class="task-check ${item.done ? 'done' : ''}" aria-label="${item.done ? 'Reabrir' : 'Concluir'}" onclick="${planItemCheckAction(item)}">${item.done ? '<i data-lucide="check" style="width:13px;height:13px;"></i>' : ''}</button>
       <div style="flex:1;min-width:0;">
-        <div class="task-title ${item.done ? 'done' : ''}">${escHtml(item.subj)} · ${escHtml(item.topic)}</div>
-        <div class="task-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
-          <span>${item.min} min</span>${examTag(item)}${badges.join('')}
+        <div class="task-title ${item.done ? 'done' : ''}">${item.done ? escHtml(item.subj) + ' · ' : ''}${escHtml(item.topic)}</div>
+        ${item.done ? '' : `<div class="act-instr">${escHtml(d.instr)}</div><div class="act-crit"><strong>Terminei quando:</strong> ${escHtml(d.crit)}</div>`}
+        <div class="task-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;">
+          <span class="badge ${ACT_ST_CLS[d.status]}">${d.status}</span>${isPrio && !item.done ? '<span class="badge warn">★ Prioridade</span>' : ''}${examTag(item)}<span title="${escHtml(d.why)}">${d.tipo} · ${item.min} min${d.feito ? ` (feitos ${fmtHM(d.feito)})` : ''} · ${d.origem}</span>
         </div>
       </div>
+      <div class="act-btns">
       ${(() => { const ai = aiTargetForPlanItem(item); const sTop = String(ai.topic || '').replace(/['"\\]/g, ''); return `<button class="icon-btn" style="width:28px;height:28px;" title="${ai.mode === 'study' ? 'IA: estudar assunto novo (do zero)' : 'IA: gerar revisão completa do assunto (com erros)'}" onclick="openAiForTopic({subj:'${escHtml(item.subj)}',topic:'${escHtml(sTop)}',tid:'${String(ai.tid||'').replace(/'/g,'')}',stage:'Plano de hoje'},'${ai.mode}')"><i data-lucide="sparkles" style="width:13px;height:13px;"></i></button>`; })()}
       <button class="icon-btn" style="width:28px;height:28px;${isPrio ? 'color:#D97706;' : ''}" title="${isPrio ? 'Remover prioridade' : 'Priorizar no topo de hoje'}" onclick="toggleTodayPriority('${item.id}')"><i data-lucide="star" style="width:13px;height:13px;${isPrio ? 'fill:#F59E0B;' : ''}"></i></button>
-      <button class="icon-btn" style="width:28px;height:28px;" title="${editTitle}" onclick="${editAction}"><i data-lucide="${item.kind === 'plan' ? 'arrow-left-right' : 'pencil'}" style="width:13px;height:13px;"></i></button>
+      <button class="icon-btn" style="width:28px;height:28px;" title="Reagendar, editar ou cancelar" aria-label="Reagendar, editar ou cancelar" onclick="${editAction}"><i data-lucide="calendar-clock" style="width:13px;height:13px;"></i></button>
       <button class="play-mini" title="Iniciar cronômetro" onclick="startActivityTimer('${escHtml(item.subj)}','${safeTopic}',${item.min},'${String(item.id||'').replace(/'/g,'')}')"><i data-lucide="play" style="width:13px;height:13px;"></i></button>
+      </div>
     </div>`;
-  }).join('') : '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Nada no plano de hoje. Clique em + Atividade para adicionar um estudo ou revisão.</div>') + advBtn;
+  };
+  const doneIts = todayItems.filter(i => i.done);
+  document.getElementById('hojeChecklist').innerHTML = (todayItems.length ? order.map(s => `<div class="act-subj">${escHtml(s)}</div>` + openIts.filter(i => matOf(i) === s).map(rowOf).join('')).join('') + (doneIts.length ? `<div class="act-subj" style="color:var(--success);">Concluídas hoje (${doneIts.length})</div>` + doneIts.map(rowOf).join('') : '')
+    :   '<div style="font-size:12px;color:var(--text-muted);padding:12px 0;">Nada no plano de hoje. Clique em + Atividade para adicionar um estudo ou revisão.</div>') + advBtn;
   const dn = todayItems.filter(t => t.done).length;
   document.getElementById('hojeCheckBar').style.width = (todayItems.length ? Math.round(dn / todayItems.length * 100) : 0) + '%';
-  document.getElementById('hojeCheckTxt').textContent = `${dn} de ${todayItems.length} atividades`;
+  document.getElementById('hojeCheckTxt').textContent = `${dn} de ${todayItems.length} atividades · ${fmtHM(todayItems.reduce((s, i) => s + (Number(i.min) || 0), 0))} planejados · ${fmtHM(todayMin)} estudados`;
 
   // Card Pendências (Revisões pendentes + Caderno de erros com números destacados por matéria, sem barras)
   const pendRevs = getViewReviews().filter(r => r.status === 'overdue' || r.status === 'today');
@@ -7725,15 +7935,15 @@ function renderHome() {
   const pendErrs = allErr.filter(e => getErrorStage(e) === 'pend');
   const errTratCnt = allErr.filter(e => getErrorStage(e) === 'trat').length;
   const errConsCnt = allErr.filter(e => getErrorStage(e) === 'cons').length;
-  const totalPend = pendRevs.length + pendErrs.length;
+  const totalPend = pendRevs.length + pendErrs.length + lateItems.length;
 
   const pendBadge = document.getElementById('pendTotalBadge');
   if (pendBadge) {
     // MEL-07: números separados (antes somava revisões + erros num número só)
     const pl = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-    pendBadge.textContent = totalPend ? [pendRevs.length ? pl(pendRevs.length, 'revisão', 'revisões') : '', pendErrs.length ? pl(pendErrs.length, 'erro', 'erros') : ''].filter(Boolean).join(' · ') : 'Tudo em dia ✓';
+    pendBadge.textContent = totalPend ? [lateItems.length ? pl(lateItems.length, 'atrasada', 'atrasadas') : '', pendRevs.length ? pl(pendRevs.length, 'revisão', 'revisões') : '', pendErrs.length ? pl(pendErrs.length, 'erro', 'erros') : ''].filter(Boolean).join(' · ') : 'Tudo em dia ✓';
     pendBadge.title = totalPend ? `Revisões: ${pendRevsOverdue} atrasada(s) + ${pendRevsToday} de hoje · Erros pendentes no caderno: ${pendErrs.length}` : '';
-    pendBadge.className = 'badge tabular ' + (totalPend === 0 ? 'success' : (pendRevsOverdue > 0 || pendErrs.length > 0 ? 'danger' : 'warn'));
+    pendBadge.className = 'badge tabular ' + (totalPend === 0 ? 'success' : (lateItems.length || pendRevsOverdue > 0 || pendErrs.length > 0 ? 'danger' : 'warn'));
   }
 
   const errSubjs = ['Português', 'Matemática', 'Específicos', 'Informática'];
@@ -7747,7 +7957,7 @@ function renderHome() {
 
   const pendBody = document.getElementById('pendCardBody');
   if (pendBody) {
-    pendBody.innerHTML = `
+    pendBody.innerHTML = `${renderLateBox(lateItems, actCtx)}
       <div class="pend-box revs" onclick="goView('revisoes')" title="Abrir Revisões">
         <div class="pend-box-top">
           <div>
@@ -7949,7 +8159,7 @@ function startExtRawCatalogReadOnly() {
         const items = snap.exists && snap.data() && snap.data().items;
         if (items) {
           _ingestRawCatalogMap(items);
-          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(items);
+          if (TEST_MODE) whenCloudReady(() => applyExtQuestionsImport(items));
         }
       }, err => { _unsubRawCatMain = null; if (typeof logCloud === 'function') logCloud('Aviso leitura rapha_questions_inbox: ' + (err && err.code || err)); });
     }
@@ -7962,7 +8172,7 @@ function startExtRawCatalogReadOnly() {
         });
         if (Object.keys(merged).length) {
           _ingestRawCatalogMap(merged);
-          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(merged);
+          if (TEST_MODE) whenCloudReady(() => applyExtQuestionsImport(merged));
         }
       }, err => { _unsubRawCatBuckets = null; if (typeof logCloud === 'function') logCloud('Aviso leitura gavetas b/: ' + (err && err.code || err)); });
     }
@@ -7971,7 +8181,7 @@ function startExtRawCatalogReadOnly() {
         const eq = snap.exists && snap.data() && snap.data().extQuestions;
         if (eq) {
           _ingestRawCatalogMap(eq);
-          if (TEST_MODE && typeof applyExtQuestionsImport === 'function') applyExtQuestionsImport(eq);
+          if (TEST_MODE) whenCloudReady(() => applyExtQuestionsImport(eq));
         }
       }, () => { _unsubRawCatInbox = null; });
     }
@@ -9521,6 +9731,7 @@ function moveTodayTaskToPlanDay(idx) {
   const byDate = document.getElementById('etMoveDate');
   if (byDate) { // concurso sem cronograma: só a data
     if (!byDate.value || byDate.value < getTodayISO()) { showToast('Escolha um dia de hoje em diante.'); return; }
+    if (!t.from) t.from = t.date || getTodayISO();
     t.date = byDate.value; t.dayNum = null;
     saveState(); closeModal(); renderHome(); if (currentView === 'plano') renderPlan();
     showToast(`Atividade movida para ${fmtDateBR(t.date)}!`);
@@ -9531,6 +9742,7 @@ function moveTodayTaskToPlanDay(idx) {
   const dst = days.find(d => d.dayNum === targetDayNum);
   if (!dst) return;
   const activeDayNum = getTodayPlanItems(examOf(t)).activeDayNum;
+  if (!t.from) t.from = t.date || getTodayISO();
   t.dayNum = targetDayNum;
   t.date = targetDayNum === activeDayNum ? getTodayISO() : planDateForDay(targetDayNum, activeDayNum);
   saveState();
@@ -9544,7 +9756,7 @@ function moveTodayTaskToPlanDay(idx) {
 function getTasksForPlanDay(dayNum, activeDayNum) {
   const list = [];
   (state.todayTasks || []).forEach((t, idx) => {
-    if (!t || !inView(t)) return;
+    if (!t || t.canceled || !inView(t)) return;
     const assigned = t.date === getTodayISO() ? activeDayNum : (Number(t.dayNum) || (t.date > getTodayISO() ? planDayForDate(t.date, activeDayNum, DEFAULT_EXAM) : activeDayNum));
     // Tarefa sem dia fixo já concluída num dia anterior não fica pendurada no dia atual do plano
     if (!t.dayNum && t.done && t.doneAt && t.doneAt !== getTodayISO()) return;
@@ -9565,12 +9777,14 @@ function renderPlanDayBlockRows(c, slot) {
   return parts.map((p, i) => {
     const multi = parts.length > 1;
     const done = isDone || (multi && Boolean(pMap[i]));
-    const min = multi ? PLAN_PART_MAX_MIN : planBlockMinutes(text);
+    const min = multi ? p.min || PLAN_PART_MAX_MIN : planBlockMinutes(text);
     const act = multi ? `togglePlanBlockDone(${c.dayNum},'${slot}',${i})` : `togglePlanBlockDone(${c.dayNum},'${slot}')`;
     const safe = String(p.text).replace(/['"\\]/g, '');
-    return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${c.isOverdue && !done ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
+    const pid = `plan_${c.dayNum}_${slot}${multi ? '_' + i : ''}`, ov = done ? null : planItemOv(pid, p.text), tdy = getTodayISO(), late = !done && (ov ? !ov.cancel && ov.date < tdy : c.isOverdue);
+    const stTxt = ov ? ` · <span class="badge ${ov.cancel ? 'neutral' : 'warn'}">${ov.cancel ? 'Cancelado' : 'Reagendado para ' + fmtDateBR(ov.date)}</span>` : '';
+    return `<div class="task-item" style="background:var(--surface-2);margin-bottom:8px;flex-wrap:wrap;${late ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
       <button class="task-check ${done ? 'done' : ''}" onclick="${act}">${done ? chk : ''}</button>
-      <div style="flex:1;min-width:200px;"><div class="task-title ${done ? 'done' : ''}">${escHtml(p.subj)} · ${escHtml(p.text)}</div><div class="task-meta">${min} min · ${when}${c.isOverdue && !done ? ' · <strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>' : ''}</div></div>
+      <div style="flex:1;min-width:200px;"><div class="task-title ${done ? 'done' : ''}">${escHtml(p.subj)} · ${escHtml(p.text)}</div><div class="task-meta">${min} min · ${when}${stTxt}${late ? ' · <strong style="color:var(--danger);">Atrasado (decida na tela Hoje)</strong>' : ''}</div></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${c.dayNum},'${slot}')" title="Muda o bloco inteiro de dia">⇄ Mudar dia</button>
         <button class="btn btn-soft btn-sm" onclick="startActivityTimer('${escHtml(p.subj)}','${safe}',${min},'plan_${c.dayNum}_${slot}${multi ? '_' + i : ''}')">▶ Iniciar</button>
@@ -9593,7 +9807,7 @@ function addPrioSuggestionToday(subj, topic, dayNum) {
 }
 /* Concurso sem cronograma: as atividades aparecem por data */
 function renderPlanAgenda(box) {
-  const today = getTodayISO(), all = (state.todayTasks || []).map((t, idx) => ({ t, idx })).filter(x => x.t && inView(x.t));
+  const today = getTodayISO(), all = (state.todayTasks || []).map((t, idx) => ({ t, idx })).filter(x => x.t && !x.t.canceled && inView(x.t));
   const dt = t => t.date || today, by = (a, b) => dt(a.t).localeCompare(dt(b.t));
   const pend = all.filter(x => !x.t.done).sort(by), done = all.filter(x => x.t.done).sort((a, b) => String(b.t.doneAt || '').localeCompare(String(a.t.doneAt || '')));
   const row = ({ t, idx }) => {
@@ -9642,14 +9856,14 @@ function renderPlan(){
         </div>
         ${migratedItems.length ? `
           <div style="margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);">
-            <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-bottom:8px;text-transform:uppercase;letter-spacing:.03em;">Atrasados de dias anteriores (no Plano de hoje)</div>
+            <div style="font-size:11.5px;font-weight:700;color:var(--danger);margin-bottom:8px;text-transform:uppercase;letter-spacing:.03em;">De outros dias</div>
             ${migratedItems.map(it => {
               const safeTop = String(it.topic || '').replace(/'/g, '').replace(/"/g, '&quot;');
               const checkAct = planItemCheckAction(it);
               const editBtn = it.kind === 'plan'
                 ? `<button class="btn btn-outline btn-sm" onclick="openMovePlanBlockModal(${it.dayNum},'${it.slot}')">⇄ Mudar dia</button>`
                 : `<button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${it.customIdx})">✎ Editar / Mover</button>`;
-              const statusTxt = it.done ? 'Concluído hoje' : '<strong style="color:var(--danger);">Atrasado (no Plano de hoje)</strong>';
+              const statusTxt = it.done ? 'Concluído hoje' : it.overdue ? '<strong style="color:var(--danger);">Atrasado (decida na tela Hoje)</strong>' : 'Reagendado para hoje';
               return `<div class="task-item" style="background:var(--surface);margin-bottom:6px;flex-wrap:wrap;${!it.done && it.overdue ? 'border-left:3px solid var(--danger);padding-left:10px;' : ''}">
                 <button class="task-check ${it.done?'done':''}" onclick="${checkAct}">${it.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
                 <div style="flex:1;min-width:200px;"><div class="task-title ${it.done?'done':''}">${escHtml(it.subj)} · ${escHtml(it.topic)}${examTag(it)}</div><div class="task-meta">${it.min || 90} min · Dia ${it.dayNum}${it.isReview ? ' · Revisão' : ''} · ${statusTxt}</div></div>
@@ -9669,7 +9883,7 @@ function renderPlan(){
             <button class="task-check ${t.done?'done':''}" onclick="toggleTask(${idx})">${t.done?'<i data-lucide="check" style="width:13px;height:13px;"></i>':''}</button>
             <div style="flex:1;min-width:200px;">
               <div class="task-title ${t.done?'done':''}">${escHtml(t.subj)} · ${escHtml(t.topic)}${examTag(t)}</div>
-              <div class="task-meta">${t.min || 60} min · Adicionada ao plano${t.isReview ? ' · Revisão' : ''}${isOv ? ' · <strong style="color:var(--danger);">Atrasada (no Plano de hoje)</strong>' : ''}</div>
+              <div class="task-meta">${t.min || 60} min · Adicionada ao plano${t.isReview ? ' · Revisão' : ''}${isOv ? ' · <strong style="color:var(--danger);">Atrasada (decida na tela Hoje)</strong>' : ''}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-outline btn-sm" onclick="openEditTodayTaskModal(${idx})">✎ Editar / Mover</button>
@@ -9713,7 +9927,7 @@ function renderPlan(){
                   <td>${d.b2}</td>
                   <td class="tabular">${d.qF?`${d.qA}/${d.qF}`:(d.qSubj||'—')}</td>
                   <td class="tabular">${fmtDateBR(d.date)}</td>
-                  <td><button class="badge ${d.done?'success':(d.isOverdue?'danger':'warn')}" style="border:none;cursor:pointer;" title="Clique para alternar" onclick="togglePlanDayDone(${d.dayNum})">${d.done?'Concluído':(d.isOverdue?'Atrasado':'Pendente')}</button></td>
+                  <td><button class="badge ${d.done?'success':planDayDecided(d)?'warn':(d.isOverdue?'danger':'neutral')}" style="border:none;cursor:pointer;" title="Clique para alternar" onclick="togglePlanDayDone(${d.dayNum})">${d.done?'Concluído':planDayDecided(d)?'Reorganizado':(d.isOverdue?'Atrasado':'Pendente')}</button></td>
                   <td style="white-space:nowrap;">
                     <button class="btn btn-outline btn-sm" style="padding:4px 8px;font-size:11px;" onclick="openEditPlanDayModal(${d.dayNum})">Editar</button>
                     <button class="btn btn-soft btn-sm" style="padding:4px 8px;font-size:11px;" onclick="openMovePlanBlockModal(${d.dayNum},'b1')">⇄ Mover</button>
@@ -9741,6 +9955,8 @@ function openAddActivityModal(targetDayNum) {
       <input class="input" type="number" id="naMin" value="60" placeholder="Minutos" />
     </div>
     <input class="input" id="naTopic" placeholder="Assunto (ex: Crase, Excel, Licitações...)" style="margin-bottom:8px;" />
+    <label for="naTipo" style="font-size:12px;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">O que fazer</label>
+    <select class="select-box" id="naTipo" style="width:100%;margin-bottom:8px;"><option value="">Escolher pelo meu desempenho</option>${ACT_TYPES.map(t => `<option>${t}</option>`).join('')}</select>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
       <span style="font-size:11px;color:var(--text-muted);align-self:center;">Atalhos:</span>
       ${(curExam() !== DEFAULT_EXAM ? [['Simulado', 180], ['Correção de simulado + erros para o caderno', 120], ['Questões da banca', 60]] : [['Simulado minhas dificuldades · ambos os cargos (40 q, 3h)', 180], ['Simulado Agente Administrativo (40 q, 3h)', 180], ['Simulado Suporte Técnico (40 q + dissertativa, 3h30)', 210], ['Correção de simulado + erros para o caderno', 120], ['Prova dissertativa: treino cronometrado + correção', 60]]).map(([t, m]) => `<button type="button" class="btn btn-soft btn-sm" style="font-size:11px;padding:4px 8px;" onclick="document.getElementById('naSubj').value='Específicos';document.getElementById('naTopic').value=${JSON.stringify(t).replace(/"/g, '&quot;')};document.getElementById('naMin').value=${m};">${escHtml(t.split(' (')[0])}</button>`).join('')}
@@ -9786,16 +10002,9 @@ function updateNaDateInfo() {
 }
 
 function saveNewPlanActivity() {
-  const { date, dayNum, isToday, exam } = readNaDate();
-  state.todayTasks.push({
-    id: 't' + Date.now(),
-    exam,
-    subj: document.getElementById('naSubj').value,
-    topic: document.getElementById('naTopic').value.trim() || 'Estudo',
-    min: Number(document.getElementById('naMin').value) || 60,
-    done: false,
-    dayNum,
-    date
+  const { date, dayNum, isToday, exam } = readNaDate(), tipo = document.getElementById('naTipo').value, subj = document.getElementById('naSubj').value, now = Date.now();
+  splitTaskTopics(document.getElementById('naTopic').value.trim() || 'Estudo', Number(document.getElementById('naMin').value) || 60).forEach((p, i) => {
+    state.todayTasks.push({ id: 't' + now + (i ? '_' + i : ''), exam, subj, topic: p.topic, min: p.min, tipo, done: false, dayNum, date });
   });
   saveState();
   closeModal();
@@ -12413,8 +12622,8 @@ function topicMapaStars(t) {
   const card = findMapaScopeForTopic(t.subj, t.name);
   return card ? (Number(card.stars) || 0) : 0;
 }
-function computeTopicPriorityIndex(examKey) {
-  const topics = (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
+function computeTopicPriorityIndex(examKey, ready) {
+  const topics = ready ? ready.filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey) : (typeof getTopicsWithNewStats === 'function' ? getTopicsWithNewStats() : [])
     .filter(t => !examKey || examKey === 'ALL' || !t.exam || t.exam === examKey);
   const errs = getAllErrors().filter(e => isErrPend(e) && inScope(e, examKey)); // sem concurso informado: os assuntos são os da SETEC
   const revs = getAllReviews().filter(r => (r.status === 'overdue' || r.status === 'today') && (!examKey || examKey === 'ALL' || inExam(r, examKey)));
@@ -13626,9 +13835,11 @@ function applyAiPlanUpdate(planObj) {
   if (!Array.isArray(state.todayPriorityIds)) state.todayPriorityIds = [];
 splitMidnightSessions();
   (planObj.tarefasHoje || []).filter(t => t.checked).forEach((t, idx) => {
-    const id = 'ai_t_' + Date.now() + '_' + idx;
-    state.todayTasks.unshift({ id, exam: curExam(), subj: t.subj, topic: t.topic, min: t.min, done: false, date: today, aiReason: t.motivo });
-    if (t.prioridade && !state.todayPriorityIds.includes(id)) state.todayPriorityIds.unshift(id);
+    splitTaskTopics(t.topic, Number(t.min) || 60).forEach((p, i) => {
+      const id = 'ai_t_' + Date.now() + '_' + idx + (i ? '_' + i : '');
+      state.todayTasks.unshift({ id, exam: curExam(), subj: t.subj, topic: p.topic, min: p.min, done: false, date: today, aiReason: t.motivo });
+      if (t.prioridade && !state.todayPriorityIds.includes(id)) state.todayPriorityIds.unshift(id);
+    });
     applied++;
   });
 
