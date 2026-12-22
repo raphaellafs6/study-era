@@ -1085,6 +1085,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           <div id="masteryTree"></div>
         </div>
         <div id="matMapaWrap" style="display:none;"></div>
+        <div id="matExamWrap" style="display:none;"></div>
       </section>
 
       <!-- ==================== VIEW 4: REVISÕES ==================== -->
@@ -2712,6 +2713,7 @@ function answerExam(q) {
 function solvedExam(id, q) { return (state.solvedExamOverrides && state.solvedExamOverrides[id]) || examOf(q); }
 function markSolved(q, ok, exam) {
   const had = !!(state.solvedQIds || (state.solvedQIds = {}))[q.id];
+  if (had && exam !== DEFAULT_EXAM && solvedExam(q.id, q) !== exam) return; // o resultado guardado é de outro concurso: não troca
   state.solvedQIds[q.id] = ok ? 'ok' : 'err';
   if (had && exam !== DEFAULT_EXAM) return; // já contava em outro concurso: continua lá (o registro do dia conta neste)
   const M = state.solvedExamOverrides || (state.solvedExamOverrides = {});
@@ -3778,7 +3780,7 @@ function goView(view) {
   updateFloatingTimer();
   if (view==='hoje') { renderHome(); setTimeout(buildHomeCharts,30); }
   if (view==='plano') renderPlan();
-  if (view==='materias') { if (matMode==='mapa') renderMapaEdital(); else renderMastery(); }
+  if (view==='materias') renderMaterias();
   if (view==='revisoes') renderReviews();
   if (view==='sessoes') renderSessions();
   if (view==='questoes') renderQSubtab();
@@ -7065,9 +7067,9 @@ function logBankAnswer(q, ok, ex) {
   state.qLog = state.qLog || [];
   const d = getTodayISO(), real = isBankReal(q), since = getNotaCfg().sinceTs || 0, cargo = q.cargo ? normCargo(q.cargo) : topicCargo(q.tid);
   if (q.savedOnly && real) q.countedInNota = true;
-  const exam = ex || curExam();
-  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && inExam(x, exam) && entryTs(x) >= since);
-  if (!e) { e = { id: 'qb_' + Date.now(), d, ts: Date.now(), subj: q.subj, tid: '', cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
+  const exam = ex || curExam(), tid = exam === DEFAULT_EXAM ? '' : questionTid(q, exam); // SETEC: o assunto já vem de solvedQIds
+  let e = state.qLog.find(x => x.src === 'banco' && x.d === d && x.subj === q.subj && x.real === real && (x.cargo || 'ambos') === cargo && (x.tid || '') === tid && inExam(x, exam) && entryTs(x) >= since);
+  if (!e) { e = { id: 'qb_' + Date.now() + (tid ? '_' + tid : ''), d, ts: Date.now(), subj: q.subj, tid, cargo, n: 0, a: 0, real, src: 'banco', exam }; state.qLog.push(e); }
   e.n++; if (ok) e.a++;
 }
 /* Recupera as questões do banco respondidas em 09/12/2026 num aparelho com versão antiga (que não registrava o dia). Fora da nota. */
@@ -7088,9 +7090,18 @@ function migrateBankLog() {
   return Object.keys(agg).length > 0;
 }
 function getRealQLog(ex) { const since = getNotaCfg().sinceTs || 0; return (state.qLog || []).filter(e => e.real && e.n > 0 && entryTs(e) >= since && inScope(e, ex)); }
+/* Questões reais da nota prevista da SETEC: as feitas nela + as feitas em outros concursos sobre um assunto igual do edital dela */
+function getNotaQLog() {
+  const since = getNotaCfg().sinceTs || 0, out = getRealQLog();
+  const others = (state.qLog || []).filter(e => e.real && e.n > 0 && e.tid && !isSetecEntry(e) && entryTs(e) >= since);
+  if (!others.length) return out;
+  const X = topicLinks(), T = {}; getTopics().forEach(t => { T[t.id] = t; });
+  others.forEach(e => { const t = T[hubTid(e.tid, X)]; if (t) out.push(Object.assign({}, e, { subj: t.subj, cargo: normCargo(t.cargo), shared: true })); });
+  return out;
+}
 function computeNota(dayISO, cargo) {
   const cfg = getNotaCfg();
-  const all = getRealQLog().filter(e => e.d <= dayISO);
+  const all = getNotaQLog().filter(e => e.d <= dayISO);
   if (!all.length) return null;
   const log = cargo ? all.filter(e => entryFitsCargo(e, cargo)) : all;
   const from = new Date(dayISO + 'T12:00:00'); from.setDate(from.getDate() - ((Number(cfg.windowDays) || 14) - 1));
@@ -7125,7 +7136,7 @@ function getNotaGeneralAcc() {
 function computeNotas(dayISO) { const adm = computeNota(dayISO, 'adm'), sup = computeNota(dayISO, 'sup'); return (adm || sup) ? { adm, sup } : null; }
 function getNotaHistory() {
   const h = {};
-  [...new Set(getRealQLog().map(e => e.d))].sort().forEach(d => { const v = computeNotas(d); if (v) h[d] = v; });
+  [...new Set(getNotaQLog().map(e => e.d))].sort().forEach(d => { const v = computeNotas(d); if (v) h[d] = v; });
   return h;
 }
 function fmtNota(v) { return v == null ? '—' : String(v).replace('.', ','); }
@@ -7133,10 +7144,11 @@ function renderNotaCfg() {
   const box = document.getElementById('notaCfgCard'); if (!box) return;
   const c = getNotaCfg();
   const tn = computeNotas(getTodayISO()) || {}; const today = tn.adm || tn.sup;
-  const realN = getRealQLog().reduce((x, e) => x + e.n, 0);
+  const notaLog = getNotaQLog(), realN = notaLog.reduce((x, e) => x + e.n, 0), sharedN = notaLog.reduce((x, e) => x + (e.shared ? e.n : 0), 0);
   const total = NOTA_GROUPS.reduce((x, g) => x + (Number(c.w[g]) || 0), 0);
   const sinceTxt = new Date(c.sinceTs || NOTA_START_TS).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   box.innerHTML = `<div class="card-header"><div class="card-title"><i data-lucide="target"></i>Nota prevista (questões reais + simulados)</div><span class="badge ${realN ? 'success' : 'warn'}">${realN} questões reais desde ${sinceTxt}</span></div>
+    ${sharedN ? `<p style="font-size:12.5px;margin-bottom:8px;">Inclui <strong>${sharedN}</strong> questão(ões) de outros concursos sobre assuntos iguais aos da SETEC.</p>` : ''}
     <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">Prova de ${total} questões valendo 100 pontos (${(100 / (total || 1)).toFixed(1).replace('.', ',')} pts cada). Uma nota para cada cargo. Nota = seu % de acerto em <strong>questões reais e simulados</strong> de cada grupo (últimos ${c.windowDays} dias), pesado pelo nº de questões do grupo. Português, Matemática e os específicos de <em>ambos</em> contam nas duas; específicos <em>só ADM</em> ou <em>só Suporte</em> contam só na nota daquele cargo. <strong>Informática conta dentro de Específicos.</strong> Grupo ainda sem questões reais entra como <strong>25% (chute)</strong>. Grupo com <strong>menos de ${NOTA_SOLID_N} questões reais</strong> aparece como <em>estimativa</em>: o acerto nas reais é combinado com o seu acerto geral naquela matéria, para 1 ou 2 questões não derrubarem (ou inflarem) a nota.</p>
     <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Grupo</th><th>Questões na prova</th>${NOTA_CARGOS.map(([k, , s]) => `<th>Acerto ${s}</th>`).join('')}</tr></thead>
       <tbody>${NOTA_GROUPS.map(g => `<tr><td><strong>${g}</strong></td>
@@ -7234,7 +7246,121 @@ function getEquivalentTopicIds(tid) {
   const custom = Object.entries(state.topicEquivOverrides || {}).filter(([, v]) => v === ck).map(([id]) => id);
   return [...new Set([tid, ...base, ...custom])];
 }
-function getTopicsWithNewStats() {
+/* ==================== ASSUNTOS IGUAIS ENTRE CONCURSOS ====================
+   - Cada questão e cada hora ficam guardadas 1 vez, no concurso em que foram feitas. Aqui só se decide em quais assuntos elas também valem.
+   - Ligação de um assunto de edital com os assuntos da SETEC (p1, m5...) ou de outro edital: 'total' (vale), 'parcial' (só aparece como
+     "parecido", não entra na conta), 'nenhuma' ou '' (a conferir). O automático só diz "igual" quando o texto inteiro do assunto é
+     reconhecido; nome parecido vira sugestão. A escolha da pessoa (state.topicLinkOverrides) sempre vence. */
+const TL_FILL = /\b(d[aeo]s?|e|ou|a|as|o|os|em|na|no|nas|nos|com|para|nocoes|conceitos?|basic[oa]s?|emprego|uso|utilizacao|estudo|geral|gerais|principais|ambos|lei|federal|n|noo?)\b/g;
+/* [texto, assuntos da SETEC, 1 = é só um pedaço daquele assunto] — ordem importa: o mais específico primeiro */
+const TL_RULES = {
+  port: [
+    [/colocacao (pronominal|dos pronomes( obliquos)?( atonos)?)/, ['p15']], [/(sinal indicativo d[ea] )?crase/, ['p14']],
+    [/concordancia (verbal e (concordancia )?nominal|nominal e (concordancia )?verbal)/, ['p10', 'p11']], [/concordancia verbal/, ['p10']], [/concordancia nominal/, ['p11']],
+    [/regencia (verbal e (regencia )?nominal|nominal e (regencia )?verbal)/, ['p12', 'p13']], [/regencia verbal/, ['p12']], [/regencia nominal/, ['p13']],
+    [/(compreensao|interpretacao|leitura)(( e|,)? (compreensao|interpretacao|analise))* de textos?( de generos variados| diversos| variados| \(?literarios e nao[- ]literarios\)?)?/, ['p1']],
+    [/ortografia( oficial| vigente)?/, ['p3']], [/acentuacao( grafica)?/, ['p4']], [/pontuacao|sinais de pontuacao/, ['p5']],
+    [/significa(cao|do) (das|de) palavras( e expressoes)?|sinonim(os|ia)( e antonim(os|ia))?|antonim(os|ia)/, ['p2']], [/sentido proprio e figurado( das palavras)?|denotacao( e conotacao)?|conotacao/, ['p2'], 1],
+    [/classes (de|das) palavras|classes gramaticais/, ['p6', 'p7', 'p8', 'p9']], [/pronomes?/, ['p7']],
+    [/(flexao verbal|vozes (do verbo|verbais)|(correlacao de )?tempos e modos verbais)/, ['p8'], 1], [/verbos?/, ['p8']],
+    [/substantivos?|adjetivos?|numera(l|is)|flexao nominal/, ['p6'], 1], [/adverbios?|preposic(ao|oes)|conjunc(ao|oes)|conectivos/, ['p9'], 1],
+    [/(periodo composto( por)? )?coordenacao e subordinacao|oracoes coordenadas e subordinadas|periodo composto/, ['pb2']], [/termos da oracao/, ['pb1']]
+  ],
+  mat: [
+    [/regra de tres (simples e composta|simples ou composta)/, ['m3', 'm4']], [/regra de tres composta/, ['m4']], [/regra de tres simples/, ['m3']], [/regra de tres/, ['m3', 'm4']],
+    [/juros simples e (juros )?compostos/, ['m6', 'm7']], [/juros compostos/, ['m7']], [/juros simples/, ['m6']], [/porcentage(m|ns)/, ['m5']],
+    [/(razao|razoes) e proporc(ao|oes)|grandezas (diretamente e inversamente )?proporcionais/, ['m2']], [/numeros inteiros e racionais( operacoes( e propriedades)?)?/, ['m1']],
+    [/numeros (inteiros|racionais|naturais|reais)|quatro operacoes/, ['m1'], 1], [/fracoes|decimais|mmc|mdc|minimo multiplo comum|maximo divisor comum|divisibilidade/, ['mb1'], 1],
+    [/(sistemas? de )?unidades? de medidas?|sistema metrico( decimal)?|sistema legal de medidas/, ['m8']], [/equac(ao|oes) d[eo] (1|primeiro) ?[ºo°]? ?grau/, ['m9']],
+    [/resolucao de (situacoes[- ]problemas?|problemas)|situacoes[- ]problemas?/, ['m10']], [/(calculo de )?areas?|perimetro/, ['m11'], 1], [/(calculo de )?volumes?/, ['m12'], 1],
+    [/(leitura e |leitura de |interpretacao de )*(tabelas e graficos|graficos e tabelas)/, ['m13']], [/raciocinio logico([- ]matematico)?/, ['m14']],
+    [/proposic(ao|oes)|estruturas logicas|logicas? de argumentacao|diagramas logicos|sequencias( logicas)?|tabelas?[- ]verdade|equivalencias? logicas?/, ['m14'], 1]
+  ],
+  info: [[/(ms|microsoft)?[- ]?word/, ['i2'], 1], [/(ms|microsoft)?[- ]?excel|planilhas eletronicas/, ['i3'], 1], [/(ms|microsoft )?windows/, ['i1'], 1], [/correio eletronico|e-?mail/, ['i4'], 1], [/internet|navegadores/, ['i5'], 1], [/seguranca da informacao/, ['a7'], 1]],
+  esp: [
+    [/principios (constitucionais )?da administracao publica/, ['e1']], [/administracao (publica )?direta e indireta/, ['e2']], [/licitacoes e contratos( administrativos)?/, ['e6']], [/14\.?133(\/20)?(21)?/, ['e6']],
+    [/lgpd|lei geral de protecao de dados( pessoais)?|13\.?709(\/20)?(18)?/, ['e7']], [/etica no servico publico/, ['e8']], [/redacao oficial/, ['e3'], 1], [/atendimento ao publico/, ['a1']],
+    [/crimes contra a administracao publica/, ['s1']], [/seguranca da informacao/, ['a7']], [/orcamento publico|administracao financeira e orcamentaria/, ['a6'], 1], [/almoxarifado|controle de estoque/, ['e5'], 1], [/arquivologia|protocolo|gestao de documentos/, ['e4'], 1]
+  ]
+};
+/* Família da matéria do edital. Raciocínio Lógico sozinho não é Matemática inteira: só liga com o assunto Raciocínio lógico */
+function edFam(nome) { const k = edKey(nome); return /portugues/.test(k) ? 'port' : /matematica|raciocinio logico/.test(k) ? 'mat' : /informatica/.test(k) ? 'info' : 'esp'; }
+const ED_FAM_SUBJ = { port: 'Português', mat: 'Matemática', info: 'Informática', esp: 'Específicos' };
+function autoTopicLink(nome, fam) {
+  let s = ' ' + edKey(nome).replace(/[–—]/g, '-').replace(/[():;,.]+(?=\s|$)|[()]/g, ' ').replace(/\s+/g, ' ') + ' ', narrow = false; const to = [];
+  (TL_RULES[fam] || []).forEach(([re, ids, part]) => {
+    const r = new RegExp('(^|[^a-z0-9])(' + re.source + ')(?=[^a-z0-9]|$)', 'g');
+    if (!r.test(s)) return; r.lastIndex = 0;
+    s = s.replace(r, '$1 '); if (part) narrow = true; ids.forEach(i => { if (!to.includes(i)) to.push(i); });
+  });
+  if (to.length) return { s: !narrow && !s.replace(TL_FILL, ' ').replace(/[^a-z0-9]/g, '') ? 'total' : 'parcial', to };
+  const g = matchEditalTid('', nome, ED_FAM_SUBJ[fam], '', '');
+  return { s: '', to: g ? [g] : [] }; // só uma sugestão: não vale até a pessoa conferir
+}
+/* Todos os assuntos de editais (menos o da SETEC, que usa os 61 de sempre): id → { t, m, ex, fam, link, twins } */
+function topicLinks() {
+  const X = {}, same = {}, ov = state.topicLinkOverrides || {};
+  (state.editais || []).forEach(d => {
+    const ex = String((d && d.id) || '').slice(3); if (!ex || ex === DEFAULT_EXAM || !examById(ex)) return;
+    (d.materias || []).forEach(m => { const fam = edFam(m.nome); (m.topics || []).forEach(t => {
+      const o = ov[t.id], link = o && o.s ? { s: o.s, to: o.to || [], man: true } : autoTopicLink(t.nome, fam);
+      X[t.id] = { t, m, ex, fam, link, twins: [] };
+      const k = (fam === 'esp' ? edKey(m.nome) : fam) + '|' + edKey(t.nome); (same[k] = same[k] || []).push(t.id);
+    }); });
+  });
+  Object.values(same).forEach(a => { if (a.length > 1) a.forEach(id => { X[id].twins = a.filter(b => b !== id && X[b].ex !== X[id].ex && X[b].link.s !== 'nenhuma' && X[id].link.s !== 'nenhuma'); }); });
+  return X;
+}
+/* Assunto da SETEC a que um registro pertence ('' se nenhum). Assunto de edital que junta vários não dá para dividir: fica de fora */
+function hubTid(tid, X) { const x = X[tid]; if (!x) return tid; return x.link.s === 'total' && x.link.to.length === 1 && !X[x.link.to[0]] ? x.link.to[0] : ''; }
+/* Assunto de uma questão respondida em um concurso: o da SETEC, se tiver; senão o do edital desse concurso com o mesmo nome */
+function questionTid(q, exam) {
+  if (q.tid) return q.tid;
+  const g = matchEditalTid('', q.topic, q.subj); if (g) return g;
+  const k = edKey(cleanTopicLabel(q.topic)), d = k && getEdital(exam); if (!d) return '';
+  for (const m of d.materias) { const t = m.topics.find(x => edKey(x.nome) === k); if (t) return t.id; }
+  return '';
+}
+/* O que já foi feito, por assunto e concurso: { ex, tid, min, n, a }. Questões da IA ficam de fora, como nos assuntos da SETEC */
+function topicEvidence() {
+  const L = getTopicsWithNewStats(true).filter(t => t.min || t.qF).map(t => ({ ex: DEFAULT_EXAM, tid: t.id, min: t.min || 0, n: t.qF || 0, a: t.qA || 0 })), O = {};
+  const at = (ex, tid) => O[ex + '|' + tid] || (O[ex + '|' + tid] = { ex, tid, min: 0, n: 0, a: 0 });
+  (state.customSessions || []).forEach(s => { if (s.tid && !isSetecEntry(s) && Number(s.min)) at(examOf(s), s.tid).min += Number(s.min); });
+  (state.qLog || []).forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { const x = at(examOf(e), e.tid); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; } });
+  return L.concat(Object.values(O));
+}
+/* Quanto o registro r vale no assunto de edital id: 2 = igual · 1 = parecido · 0 = nada */
+function evidenceFit(r, id, X) {
+  if (r.tid === id) return 2;
+  const x = X[id], y = X[r.tid], hub = hubTid(r.tid, X);
+  if (x.link.s === 'nenhuma') return 0;
+  if (x.twins.includes(r.tid)) return 2;
+  if (x.link.s === 'total' && (x.link.to.includes(r.tid) || (hub && x.link.to.includes(hub)))) return 2;
+  if (y && y.link.man && y.link.s === 'total' && y.link.to.length === 1 && y.link.to[0] === id) return 2;
+  return x.link.s === 'parcial' && (x.link.to.includes(r.tid) || (hub && x.link.to.includes(hub))) ? 1 : 0;
+}
+function sumEv(l) { return l.reduce((o, r) => ({ min: o.min + r.min, n: o.n + r.n, a: o.a + r.a }), { min: 0, n: 0, a: 0 }); }
+/* Situação de cada assunto do edital de um concurso. null = sem edital. Em cada soma, um registro entra 1 vez só */
+function examCoverage(exam) {
+  const d = getEdital(exam); if (!d || exam === DEFAULT_EXAM) return null;
+  const X = topicLinks(), E = topicEvidence(), all = new Set();
+  const mats = d.materias.map(m => {
+    const used = new Set();
+    const topics = m.topics.map(t => {
+      const own = [], her = [], sim = [];
+      E.forEach(r => { const f = evidenceFit(r, t.id, X); if (f === 2) { (r.ex === exam ? own : her).push(r); used.add(r); all.add(r); } else if (f === 1) sim.push(r); });
+      const o = sumEv(own), h = sumEv(her), n = o.n + h.n, a = o.a + h.a, p = n ? Math.round(a / n * 100) : null;
+      return { t, x: X[t.id], own: o, her: h, from: [...new Set(her.map(r => r.ex))], sim: sumEv(sim), min: o.min + h.min, n, a, p, seen: n > 0 || o.min + h.min > 0,
+        st: n >= 10 ? (p >= 80 ? 'Domínio' : p >= 60 ? 'Médio' : 'Reforçar') : n ? 'Poucas questões' : (o.min + h.min > 0 ? 'Só teoria' : 'Falta estudar') };
+    });
+    const u = [...used];
+    return { m, topics, own: sumEv(u.filter(r => r.ex === exam)), her: sumEv(u.filter(r => r.ex !== exam)), seen: topics.filter(t => t.seen).length };
+  });
+  const T = mats.flatMap(m => m.topics), u = [...all];
+  return { mats, total: T.length, seen: T.filter(t => t.seen).length, her: T.filter(t => t.seen && !t.own.n && !t.own.min).length, pend: T.filter(t => !t.x.link.s && !t.x.twins.length).length, own: sumEv(u.filter(r => r.ex === exam)), herSum: sumEv(u.filter(r => r.ex !== exam)) };
+}
+/* Domínio dos 61 assuntos da SETEC. ownOnly = só o que foi feito na SETEC; sem isso, soma também o de outros concursos em assuntos iguais */
+function getTopicsWithNewStats(ownOnly) {
   const add = {}; const g = id => add[id] || (add[id] = { min: 0, qF: 0, qA: 0, sharedQ: 0, qFia: 0, qAia: 0 });
   // Os assuntos daqui são os do edital da SETEC: só entra o que foi estudado para ela
   (state.customSessions || []).forEach(s => { if (s.tid && isSetecEntry(s)) g(s.tid).min += Number(s.min) || 0; });
@@ -7247,9 +7373,16 @@ function getTopicsWithNewStats() {
     if (isAiQuestion(q)) { g(q.tid).qFia++; if (v === 'ok') g(q.tid).qAia++; return; }
     g(q.tid).qF++; if (v === 'ok') g(q.tid).qA++;
   });
+  const oth = {};
+  if (ownOnly !== true) {
+    const X = topicLinks(), at = (e, k, v) => { const h = hubTid(e.tid, X); if (h) { const o = oth[h] || (oth[h] = { min: 0, n: 0, a: 0 }); o[k] += Number(v) || 0; } };
+    (state.customSessions || []).forEach(s => { if (s.tid && !isSetecEntry(s)) at(s, 'min', s.min); });
+    (state.qLog || []).forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { at(e, 'n', e.n); at(e, 'a', e.a); } });
+  }
   return getTopics().map(t => {
     const eqIds = getEquivalentTopicIds(t.id);
     let min = t.min || 0, qF = t.qF || 0, qA = t.qA || 0, sharedQ = 0, qFia = 0, qAia = 0;
+    if (oth[t.id]) { const o = oth[t.id]; min += o.min; qF += o.n; qA += o.a; sharedQ += o.n; }
     eqIds.forEach(eid => {
       const x = add[eid];
       if (!x) return;
@@ -7446,8 +7579,9 @@ function renderHome() {
   const examDate = getExamDate(hx);
   const dLeft = daysUntil(examDate);
   document.getElementById('heroCountdown').textContent = examDate ? dLeft + (dLeft === 1 ? ' dia' : ' dias') : 'Sem data';
-  const editalTopics = getTopics().filter(t => inExam(t, hx));
-  const studiedTopics = editalTopics.filter(t => t.studied).length;
+  const hxCov = hx === DEFAULT_EXAM ? null : examCoverage(hx);
+  const editalTopics = hxCov ? hxCov.mats.flatMap(m => m.topics) : getTopics().filter(t => inExam(t, hx));
+  const studiedTopics = hxCov ? hxCov.seen : editalTopics.filter(t => t.studied).length;
   const planDays = getPlanDays().filter(d => inExam(d, ex));
   const heroDays = hx === ex ? planDays : getPlanDays().filter(d => inExam(d, hx));
   const planDone = heroDays.filter(d => d.done).length;
@@ -7662,7 +7796,7 @@ function renderHome() {
       </div>`;
   }
 
-  document.getElementById('hojeMasteryBars').innerHTML = isC ? '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">O domínio por assunto deste concurso aparece quando o edital dele estiver ligado aos assuntos (próxima etapa).</div>' : ['Específicos','Português','Matemática','Informática'].map((s,idx)=>{
+  document.getElementById('hojeMasteryBars').innerHTML = isC ? homeExamBars(ex) : ['Específicos','Português','Matemática','Informática'].map((s,idx)=>{
     const its=getTopics().filter(t=>t.subj===s), pct=its.length?Math.round(its.filter(t=>t.nivel==='Domino'||t.nivel==='Bom').length/its.length*100):0;
     const barStyle = state.riskColors !== false ? `width:${pct}%;background:${accColor(pct)};` : `width:${pct}%;`;
     return `<div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><span style="font-weight:600;">${s}</span><span class="tabular" style="font-weight:700;${state.riskColors !== false ? `color:${accColor(pct)};` : ''}">${pct}%</span></div><div class="prog-track surface"><div class="prog-fill ${state.riskColors === false ? (idx===2?'pink':(idx<2?'green':'')) : ''}" style="${barStyle}"></div></div></div>`;
@@ -8460,6 +8594,10 @@ function deleteCustomSession(id) {
 }
 
 /* Quadro por concurso (tela "Todos"): cada número sai do mesmo cálculo usado com o concurso aberto */
+function homeExamBars(ex) {
+  const c = examCoverage(ex); if (!c) return `<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Importe o edital para ver seu avanço por matéria. <button class="btn btn-soft btn-sm" onclick="openEdital('${escHtml(ex)}')">Importar edital</button></div>`;
+  return c.mats.slice(0, 6).map(m => { const p = m.topics.length ? Math.round(m.seen / m.topics.length * 100) : 0; return `<div style="cursor:pointer;" onclick="goView('materias')"><div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin-bottom:4px;"><span>${escHtml(m.m.nome)}</span><span class="tabular">${m.seen}/${m.topics.length} vistos</span></div><div style="height:7px;border-radius:99px;background:var(--surface-2);overflow:hidden;"><div style="height:100%;width:${p}%;background:var(--primary);"></div></div></div>`; }).join('');
+}
 function anaExamsTable() {
   const from = getWeekStartISO(), rows = openExams().map(e => {
     const dm = getCombinedDayMin(e.id), q = Object.values(getCombinedSubjQ(e.id)).reduce((o, [a, n]) => ({ a: o.a + a, f: o.f + n }), { a: 0, f: 0 }), er = getAllErrors().filter(x => inScope(x, e.id) && isErrPend(x)).length;
@@ -8471,7 +8609,16 @@ function anaExamsTable() {
     ${rows.map(r => `<tr><td><button class="btn btn-soft btn-sm" onclick="selectExam('${escHtml(r.e.id)}')">${escHtml(r.e.name)}</button></td><td class="tabular">${getExamDate(r.e.id) ? fmtDateBR(getExamDate(r.e.id)) : 'sem data'}</td><td class="tabular">${fmtHM(Math.round(r.tot))}</td><td class="tabular">${fmtHM(Math.round(r.wk))}</td><td class="tabular">${fmtInt(r.q.f)}</td><td class="tabular">${r.q.f ? Math.round(r.q.a / r.q.f * 100) + '%' : '—'}</td><td class="tabular">${r.er}</td><td class="tabular">${r.sims}</td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
-/* Matriz, Questões e Domínio fora da SETEC: por matéria, sem depender dos assuntos do edital */
+/* Desempenho pelas matérias do edital, separando o que veio de outros concursos */
+function anaEditalCard(ex) {
+  const c = examCoverage(ex); if (!c) return xmNoEdital(ex);
+  const T = c.mats.flatMap(m => m.topics.map(t => Object.assign({ mat: m.m.nome }, t))).filter(t => t.n >= 5), li = l => l.map(t => `<div style="display:flex;gap:8px;justify-content:space-between;font-size:12.5px;padding:5px 0;border-top:1px solid var(--border);line-height:1.4;"><span>${escHtml(t.t.nome.slice(0, 110))}</span><span class="tabular" style="white-space:nowrap;">${covAcc(t.n, t.a)}</span></div>`).join('') || '<div style="font-size:12.5px;color:var(--text-muted);">Ainda sem assunto com 5 ou mais questões.</div>';
+  const forte = T.filter(t => t.p >= 80).sort((a, b) => b.p - a.p || b.n - a.n).slice(0, 5), fraco = T.filter(t => t.p < 80).sort((a, b) => a.p - b.p || b.n - a.n).slice(0, 5);
+  return `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div><div class="card-title">Pelo edital · ${escHtml(examName(ex))}</div><div style="font-size:12px;color:var(--text-muted);">${c.seen} de ${c.total} assuntos já vistos, contando os iguais de outros concursos</div></div><button class="btn btn-soft btn-sm" onclick="goView('materias')">Abrir mapa</button></div>
+    <div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Matéria</th><th>Vistos</th><th>Feito aqui</th><th>Aproveitado</th><th>Acerto somado</th></tr></thead><tbody>${c.mats.map(m => `<tr><td><strong>${escHtml(m.m.nome)}</strong></td><td class="tabular">${m.seen}/${m.topics.length}</td><td class="tabular">${covAcc(m.own.n, m.own.a)}</td><td class="tabular">${covAcc(m.her.n, m.her.a)}</td><td class="tabular">${covAcc(m.own.n + m.her.n, m.own.a + m.her.a)}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="grid-2" style="margin-bottom:14px;"><div class="card"><div class="card-title" style="margin-bottom:8px;">Pontos fortes</div>${li(forte)}</div><div class="card"><div class="card-title" style="margin-bottom:8px;">Precisam de reforço</div>${li(fraco)}</div></div>`;
+}
+/* Matriz, Questões e Domínio fora da SETEC: por matéria */
 function renderAnaBySubj(box, vx) {
   const g3 = s => s === 'Informática' ? 'Específicos' : (SUBJ3.some(([k]) => k === s) ? s : 'Outros'), g = {};
   const at = s => g[s] || (g[s] = { min: 0, n: 0, a: 0, rn: 0, ra: 0, er: 0 });
@@ -8482,7 +8629,7 @@ function renderAnaBySubj(box, vx) {
   const rows = Object.entries(g).sort((a, b) => b[1].n - a[1].n), pc = (a, n) => n ? `<strong style="color:${accColor(Math.round(a / n * 100))};">${Math.round(a / n * 100)}%</strong>` : '—';
   box.innerHTML = `<div class="card" style="margin-bottom:14px;"><div class="card-header"><div class="card-title">Por matéria · ${escHtml(viewAll() ? 'todos os concursos' : examName(vx))}</div></div>
     ${rows.length ? `<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>Matéria</th><th>Horas</th><th>Questões</th><th>Acerto</th><th>Só reais</th><th>Erros pendentes</th></tr></thead><tbody>${rows.map(([s, x]) => `<tr><td><strong>${escHtml(s)}</strong></td><td class="tabular">${fmtHM(Math.round(x.min))}</td><td class="tabular">${fmtInt(x.n)}</td><td class="tabular">${pc(x.a, x.n)}</td><td class="tabular">${pc(x.ra, x.rn)}${x.rn ? ` <span style="color:var(--text-muted);">(${x.rn})</span>` : ''}</td><td class="tabular">${x.er}</td></tr>`).join('')}</tbody></table></div>` : '<div style="padding:22px;text-align:center;color:var(--text-muted);font-size:13px;">Nada registrado neste concurso ainda.</div>'}
-    <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">${viewAll() ? 'Para ver por assunto do edital, escolha um concurso no alto da página.' : 'O detalhe por assunto do edital deste concurso chega na próxima etapa.'}</p></div>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">${viewAll() ? 'Para ver por assunto do edital, escolha um concurso no alto da página.' : 'Aqui entra só o que você fez neste concurso.'}</p></div>${viewAll() || anaTab === 'questoes' ? '' : anaEditalCard(vx)}
     ${anaTab === 'questoes' ? '<div class="card"><div class="card-header"><div class="card-title">Questões por dia · últimos 14 dias</div></div><div class="chart-box" style="height:240px;"><canvas id="chartAna1"></canvas></div></div>' : ''}`;
   if (anaTab !== 'questoes') return;
   setTimeout(() => {
@@ -8525,7 +8672,7 @@ function renderAnalytics() {
         <div style="border-left:1px solid var(--border);padding-left:18px;"><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Sequência</div><div class="font-display tabular" style="font-size:22px;font-weight:800;">${getStudyStreak(vx)} dias</div></div>
       </div>
       ${viewAll() ? anaExamsTable() : ''}
-      ${!isS && !viewAll() ? `<div class="card" style="margin-bottom:14px;font-size:12.5px;color:var(--text-muted);">A <strong>nota prevista</strong> e o gráfico por assunto de ${escHtml(examName(vx))} chegam em próximas etapas, com as regras do edital dele.</div>` : ''}
+      ${!isS && !viewAll() ? `<div class="card" style="margin-bottom:14px;font-size:12.5px;color:var(--text-muted);">A <strong>nota prevista</strong> de ${escHtml(examName(vx))} chega em uma próxima etapa, com as regras do edital dele.</div>` : ''}
       <div class="grid-2" style="margin-bottom:14px;${isS ? '' : 'display:none;'}">
         <div class="card">
           <div class="card-header"><div><div class="card-title">Nota prevista · questões reais + simulados</div><div style="font-size:11px;color:var(--text-muted);">Prova de 100 pts · meta 90 · tracinho vermelho = corte 50</div></div></div>
@@ -9825,7 +9972,7 @@ function renderMastery(){
             <option value="Domino" ${t.nivel==='Domino'?'selected':''}>Dominado</option>
           </select>
         </td>
-        <td class="tabular">${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}${t.qFia ? `<div style="font-size:10.5px;color:var(--text-muted);" title="Questões geradas por IA, contadas à parte">IA ${Math.round(t.qAia/t.qFia*100)}% (${t.qAia}/${t.qFia})</div>` : ''}</td>
+        <td class="tabular">${t.qF?`${Math.round(t.qA/t.qF*100)}% (${t.qA}/${t.qF})`:'—'}${t.sharedQ ? `<div style="font-size:11px;color:var(--text-muted);">inclui ${t.sharedQ} de outro concurso</div>` : ''}${t.qFia ? `<div style="font-size:10.5px;color:var(--text-muted);" title="Questões geradas por IA, contadas à parte">IA ${Math.round(t.qAia/t.qFia*100)}% (${t.qAia}/${t.qFia})</div>` : ''}</td>
         <td class="tabular">${t.min?fmtHM(t.min):'—'}</td>
         <td style="white-space:nowrap;">
           <div style="display:inline-flex;gap:4px;flex-wrap:wrap;">
@@ -9871,6 +10018,93 @@ let mapaFilterStatus = 'todos'; // todos | lacunas | completos
 let mapaSearch = '';
 let mapaShowPriorities = false;
 
+/* ---- Matérias: SETEC (e "Todos") usa a árvore e o mapa de sempre; outro concurso usa o edital importado dele ---- */
+function renderMaterias() {
+  const own = curExam() !== DEFAULT_EXAM, w = document.getElementById('matExamWrap'), bar = document.getElementById('matModeBar');
+  bar.style.display = own ? 'none' : ''; w.style.display = own ? 'block' : 'none';
+  if (!own) { setMatMode(matMode); return; }
+  ['matDomWrap', 'matMapaWrap'].forEach(i => { document.getElementById(i).style.display = 'none'; });
+  renderExamMap();
+}
+let _xmFilter = 'todos'; const _xmOpen = new Set();
+const TL_LBL = { total: ['igual', 'success'], parcial: ['em parte', 'warn'], nenhuma: ['só deste concurso', 'neutral'], '': ['a conferir', 'neutral'] };
+function tlNames(ids, X) { return ids.map(i => { const t = getTopicById(i); if (t) return 'SETEC: ' + t.name; const x = X && X[i]; return x ? examName(x.ex) + ': ' + x.t.nome : ''; }).filter(Boolean); }
+function covAcc(n, a) { return n ? `<strong style="color:${accColor(Math.round(a / n * 100))};">${Math.round(a / n * 100)}%</strong> <span style="color:var(--text-muted);">(${a}/${n})</span>` : '—'; }
+function xmNoEdital(ex) {
+  return `<div class="card" style="text-align:center;padding:28px 18px;"><div class="card-title" style="justify-content:center;margin-bottom:6px;">${escHtml(examName(ex))} ainda não tem edital</div>
+    <p style="font-size:13px;color:var(--text-muted);margin:0 0 14px;">Com o edital importado, o site mostra cada assunto dele e aproveita o que você já estudou para outros concursos.</p>
+    <button class="btn btn-primary" onclick="openEdital('${escHtml(ex)}')">Importar edital</button></div>`;
+}
+function renderExamMap() {
+  const box = document.getElementById('matExamWrap'), ex = curExam(), c = examCoverage(ex), badge = document.getElementById('matTopBadge');
+  if (!c) { box.innerHTML = xmNoEdital(ex); if (badge) badge.textContent = examName(ex); return; }
+  if (badge) badge.textContent = `${c.seen} de ${c.total} assuntos já vistos`;
+  const X = topicLinks(), F = { todos: () => true, falta: t => !t.seen, herdado: t => t.seen && !t.own.n && !t.own.min, reforcar: t => t.st === 'Reforçar', conferir: t => !t.x.link.s && !t.x.twins.length }, ok = F[_xmFilter] || F.todos;
+  const stCls = { 'Domínio': 'success', 'Médio': 'warn', 'Reforçar': 'danger', 'Falta estudar': 'neutral' };
+  const row = t => { const id = escHtml(t.t.id), [lb, cls] = TL_LBL[t.x.twins.length && !t.x.link.s ? 'total' : t.x.link.s], names = tlNames([...t.x.link.to, ...t.x.twins], X);
+    return `<div style="padding:10px 0;border-top:1px solid var(--border);">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1;min-width:180px;font-size:13px;font-weight:600;line-height:1.4;">${escHtml(t.t.nome)}</div><span class="badge ${stCls[t.st] || 'primary'}">${t.st}</span></div>
+      <div style="font-size:12.5px;margin-top:4px;line-height:1.6;">Acerto: <span class="tabular">${covAcc(t.n, t.a)}</span>${t.min ? ` · Tempo: ${fmtHM(Math.round(t.min))}` : ''}${t.from.length ? `<br><span style="color:var(--text-muted);">Aproveitado de ${escHtml(t.from.map(examName).join(', '))}: ${[t.her.n ? fmtInt(t.her.n) + ' questão(ões)' : '', t.her.min ? fmtHM(Math.round(t.her.min)) : ''].filter(Boolean).join(' e ')}</span>` : ''}${t.sim.n || t.sim.min ? `<br><span style="color:var(--text-muted);">Parecido, fora da conta: ${[t.sim.n ? fmtInt(t.sim.n) + ' questão(ões), ' + Math.round(t.sim.a / t.sim.n * 100) + '%' : '', t.sim.min ? fmtHM(Math.round(t.sim.min)) : ''].filter(Boolean).join(' e ')}</span>` : ''}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;"><button class="btn btn-outline btn-sm" onclick="openTopicLink('${id}')" title="${escHtml(names.join(' · '))}">Ligação: <span class="badge ${cls}" style="margin-left:4px;">${lb}</span></button><button class="btn btn-soft btn-sm" onclick="openTopicLog('${id}')">Registrar estudo</button></div></div>`; };
+  const mats = c.mats.map(m => { const l = m.topics.filter(ok); if (!l.length && _xmFilter !== 'todos') return '';
+    const n = m.own.n + m.her.n, a = m.own.a + m.her.a, mid = escHtml(m.m.id);
+    return `<details class="card" style="margin-bottom:10px;" ${_xmOpen.has(m.m.id) || _xmFilter !== 'todos' ? 'open' : ''} ontoggle="this.open?_xmOpen.add('${mid}'):_xmOpen.delete('${mid}')"><summary style="cursor:pointer;font-size:14px;line-height:1.5;"><strong>${escHtml(m.m.nome)}</strong> <span style="font-size:12.5px;color:var(--text-muted);">${m.seen} de ${m.topics.length} vistos · acerto <span class="tabular">${covAcc(n, a)}</span></span></summary>${l.map(row).join('') || '<div style="font-size:12.5px;color:var(--text-muted);padding-top:8px;">Sem assuntos nesta matéria.</div>'}</details>`; }).join('');
+  const tile = (v, l, s) => `<div><div class="tabular" style="font-size:24px;font-weight:800;">${v}</div><div style="font-size:12.5px;font-weight:600;">${l}</div><div style="font-size:12px;color:var(--text-muted);">${s}</div></div>`;
+  const cnt = k => c.mats.reduce((x, m) => x + m.topics.filter(F[k]).length, 0);
+  box.innerHTML = `<div class="card" style="margin-bottom:12px;"><div class="card-header"><div class="card-title">Mapa do edital · ${escHtml(examName(ex))}</div><button class="btn btn-outline btn-sm" onclick="openEdital('${escHtml(ex)}')">Ver edital</button></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;">${tile(c.seen + '/' + c.total, 'Assuntos já vistos', c.her + ' só com o que você fez em outro concurso')}${tile(c.total - c.seen, 'Falta estudar', 'sem questão nem tempo registrado')}${tile(c.pend, 'Ligações a conferir', 'não valem até você confirmar')}</div>
+      <p style="font-size:12.5px;color:var(--text-muted);margin:12px 0 0;line-height:1.5;">Questões e horas de assuntos <strong>iguais</strong> valem para todos os concursos que cobram o assunto. Assunto <strong>em parte</strong> aparece como parecido e não entra no acerto.</p></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${[['todos', 'Todos'], ['falta', 'Falta estudar'], ['reforcar', 'Reforçar'], ['herdado', 'Aproveitados'], ['conferir', 'A conferir']].map(([k, l]) => `<button class="sim-chip ${_xmFilter === k ? 'active' : ''}" onclick="_xmFilter='${k}';renderExamMap()">${l} (${cnt(k)})</button>`).join('')}</div>
+    ${mats || '<div class="card" style="text-align:center;color:var(--text-muted);font-size:13px;">Nenhum assunto neste filtro.</div>'}`;
+}
+/* ---- Conferir a ligação de um assunto ---- */
+function openTopicLink(id) {
+  const X = topicLinks(), x = X[id]; if (!x) return;
+  const cur = x.link.s || (x.twins.length ? 'total' : ''), sel = new Set([...x.link.to, ...x.twins]);
+  const opt = (v, n) => `<label class="tl-opt" data-n="${escHtml(edKey(n))}" style="display:flex;gap:8px;align-items:flex-start;padding:6px 4px;font-size:13px;line-height:1.4;"><input type="checkbox" value="${escHtml(v)}" ${sel.has(v) ? 'checked' : ''} style="margin-top:2px;" /><span>${escHtml(n)}</span></label>`;
+  const items = [...getTopics().map(t => [t.id, 'SETEC · ' + t.subj + ' · ' + t.name]), ...Object.values(X).filter(y => y.ex !== x.ex && isExamActive(y.ex)).map(y => [y.t.id, examName(y.ex) + ' · ' + y.m.nome + ' · ' + y.t.nome])].sort((a, b) => (sel.has(b[0]) ? 1 : 0) - (sel.has(a[0]) ? 1 : 0));
+  const st = (v, l, d) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:12px;font-size:13px;line-height:1.4;"><input type="radio" name="tlS" value="${v}" ${cur === v ? 'checked' : ''} style="margin-top:2px;" /><span><strong>${l}</strong><br><span style="color:var(--text-muted);font-size:12.5px;">${d}</span></span></label>`;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Este assunto cai em outro concurso?</h3>
+    <p style="font-size:13px;margin:0 0 12px;line-height:1.5;"><strong>${escHtml(x.t.nome)}</strong><br><span style="color:var(--text-muted);">${escHtml(examName(x.ex))} · ${escHtml(x.m.nome)}${x.link.man ? ' · você já conferiu' : ''}</span></p>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px;">${st('total', 'É igual', 'O que você fez lá vale aqui.')}${st('parcial', 'Só em parte', 'Aparece como parecido, sem entrar no acerto.')}${st('nenhuma', 'Não, é só deste concurso', 'Só conta o que for feito para ele.')}</div>
+    <label style="font-size:12.5px;font-weight:700;" for="tlFind">Assunto(s) correspondente(s)</label>
+    <input class="input" id="tlFind" placeholder="Procurar assunto" style="margin:4px 0 6px;" oninput="const k=edKey(this.value);document.querySelectorAll('.tl-opt').forEach(e=>{e.style.display=e.dataset.n.includes(k)?'flex':'none';})" />
+    <div id="tlList" style="max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:12px;padding:4px 8px;">${items.map(([v, n]) => opt(v, n)).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px;">${x.link.man ? `<button class="btn btn-outline" style="margin-right:auto;" onclick="saveTopicLink('${escHtml(id)}',true)">Voltar ao automático</button>` : ''}<button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveTopicLink('${escHtml(id)}')">Salvar</button></div>`);
+}
+function saveTopicLink(id, auto) {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  const M = state.topicLinkOverrides || (state.topicLinkOverrides = {});
+  if (auto) M[id] = { s: '', to: [] };
+  else {
+    const s = document.querySelector('input[name="tlS"]:checked')?.value, to = [...document.querySelectorAll('#tlList input:checked')].map(i => i.value);
+    if (!s) { showToast('Escolha uma das três opções.'); return; }
+    if (s !== 'nenhuma' && !to.length) { showToast('Marque o assunto correspondente.'); return; }
+    M[id] = { s, to: s === 'nenhuma' ? [] : to };
+  }
+  saveState(); closeModal(); goView(currentView); showToast('Ligação salva.');
+}
+/* ---- Registrar tempo e questões direto num assunto do edital ---- */
+function openTopicLog(id) {
+  const x = topicLinks()[id]; if (!x) return;
+  const num = (i, l) => `<div><label style="font-size:12.5px;font-weight:600;" for="${i}">${l}</label><input class="input" type="number" min="0" inputmode="numeric" id="${i}" style="margin-top:3px;" /></div>`;
+  openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Registrar estudo · ${escHtml(examName(x.ex))}</h3>
+    <p style="font-size:13px;margin:0 0 12px;line-height:1.5;">${escHtml(x.t.nome)}</p>
+    <div class="grid-2" style="gap:8px;">${num('tgMin', 'Minutos')}<div><label style="font-size:12.5px;font-weight:600;" for="tgDate">Data</label><input class="input" type="date" id="tgDate" value="${getTodayISO()}" max="${getTodayISO()}" style="margin-top:3px;" /></div>${num('tgN', 'Questões feitas')}${num('tgA', 'Acertos')}</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:12px 0;"><input type="checkbox" id="tgReal" checked /> São questões reais de prova</label>
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveTopicLog('${escHtml(id)}')">Salvar</button></div>`);
+}
+function saveTopicLog(id) {
+  const x = topicLinks()[id]; if (!x) return;
+  const v = i => Math.max(0, Math.round(Number(document.getElementById(i).value) || 0)), min = v('tgMin'), n = v('tgN'), a = v('tgA'), date = document.getElementById('tgDate').value || getTodayISO(), real = document.getElementById('tgReal').checked;
+  if (!min && !n) { showToast('Informe os minutos ou as questões.'); return; }
+  if (a > n) { showToast('Acertos não podem passar do número de questões.'); return; }
+  if (min > 960) { showToast('Confira os minutos: passou de 16 horas.'); return; }
+  const sid = 'tg' + Date.now(), subj = ED_FAM_SUBJ[x.fam], type = real ? 'real' : 'treino';
+  state.customSessions.unshift({ id: sid, ts: Date.now(), date, subj, topic: x.t.nome.slice(0, 160), tid: id, min, exam: x.ex, n, a, src: 'manual', qType: type, cargo: 'ambos' });
+  if (n) state.qLog.push({ id: sid, d: date, ts: Date.now(), subj, tid: id, cargo: 'ambos', n, a, real, type, src: 'sessao', exam: x.ex });
+  saveState(); closeModal(); goView(currentView); showToast('Registrado em ' + examName(x.ex) + '.');
+}
 function setMatMode(m, btn) {
   matMode = m;
   document.querySelectorAll('#matModeBar .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.matmode === m));
@@ -10772,7 +11006,8 @@ function finishCustomSimExam(force) {
     if (chosen !== undefined) {
       // Português e Matemática são comuns: contam para os dois cargos
       const qc = (q.subj === 'Português' || q.subj === 'Matemática') ? 'ambos' : (q.cargo ? normCargo(q.cargo) : (q.tid ? topicCargo(q.tid) : normCargo(simExam.cargo)));
-      const lk = q.subj + '|' + qc, lg = byLog[lk] || (byLog[lk] = { subj: q.subj, cargo: qc, n: 0, a: 0 });
+      const qt = simEx === DEFAULT_EXAM ? '' : questionTid(q, simEx);
+      const lk = q.subj + '|' + qc + '|' + qt, lg = byLog[lk] || (byLog[lk] = { subj: q.subj, cargo: qc, tid: qt, n: 0, a: 0 });
       lg.n++; if (chosen === q.ans) lg.a++;
     }
     if (chosen === undefined) {
@@ -10815,11 +11050,11 @@ function finishCustomSimExam(force) {
   // Registra em qLog por matéria e cargo: TODO simulado conta na Nota Prevista
   Object.values(byLog).forEach(lg => {
     state.qLog.push({
-      id: 'qs_' + Date.now() + '_' + lg.subj.slice(0, 3) + '_' + lg.cargo,
+      id: 'qs_' + Date.now() + '_' + lg.subj.slice(0, 3) + '_' + lg.cargo + (lg.tid ? '_' + lg.tid : ''),
       d: todayISO,
       ts: Date.now(),
       subj: lg.subj,
-      tid: '',
+      tid: lg.tid,
       cargo: lg.cargo,
       n: lg.n,
       a: lg.a,
