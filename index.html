@@ -1873,7 +1873,18 @@ function syncListKeys(arr) {
   for (const x of arr) { const k = syncItemKey(x); if (k == null || seen.has(k)) return null; seen.add(k); out.push(k); }
   return out;
 }
-function syncSame(a, b) { return a === b || JSON.stringify(a) === JSON.stringify(b); }
+/* Mesmo conteúdo? A ordem dos campos não conta: contava, e a lista de apagados na ordem de cada aparelho fazia um responder ao outro sem parar.
+   Campo undefined vale como campo que não existe (some ao gravar) */
+function syncSame(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return (a == null && b == null) || (a !== a && b !== b);
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => syncSame(x, b[i]));
+  const ka = Object.keys(a).filter(k => a[k] !== undefined), kb = Object.keys(b).filter(k => b[k] !== undefined);
+  return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined && syncSame(a[k], b[k]));
+}
+/* O que mudou de verdade, fora hora, número da versão e concurso aberto (que é de cada aparelho) */
+const SYNC_NOISE_KEYS = new Set(['updatedAt', 'syncRev', 'activeExam']);
+function syncChangedKeys(a, b) { return [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter(k => !SYNC_NOISE_KEYS.has(k) && !SHARD_KEYS.includes(k) && !syncSame((a || {})[k], (b || {})[k])); }
 function syncBuildIndex(o) {
   const idx = {};
   Object.keys(o || {}).forEach(k => {
@@ -2007,6 +2018,7 @@ function applyRemoteDoc(docData, fromRealtime, manual, replaceAll) {
     } catch (e) { merged = null; logCloud('Aviso: junção falhou, usando a versão da nuvem (' + (e && e.message) + ')'); }
   }
   syncSaveBase(rem);
+  const novo = merged || rem, mudou = Object.keys(novo).filter(k => !SYNC_META_KEYS.has(k) && !syncSame(state[k], novo[k]));
 
   _lastAppliedKey = key;
   _isApplyingRemote = true;
@@ -2045,16 +2057,18 @@ if (!state.timerState) state.timerState = null;
 
 
     writeLocalState();
-    applyTheme(state.theme || 'lavanda-clean', true);
-    applyLayout(state.layout || 'editorial-bento', true);
-    renderExamSelectors();
-    if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); }
-    else goView(currentView);
-    if (window.lucide) lucide.createIcons();
+    if (mudou.length || !fromRealtime || manual || replaceAll) { // nada mudou: não redesenha a tela
+      applyTheme(state.theme || 'lavanda-clean', true);
+      applyLayout(state.layout || 'editorial-bento', true);
+      renderExamSelectors();
+      if (currentView === 'hoje') { renderHome(); setTimeout(buildHomeCharts, 30); }
+      else goView(currentView);
+      if (window.lucide) lucide.createIcons();
+    }
     setCloudUI(true, 'Firestore: Sincronizado');
     logCloud(`Recebido da nuvem (rev #${state.syncRev})`);
     if (manual) showToast('Dados baixados do Firestore!');
-    else if (fromRealtime) showToast('Sincronizado de outro aparelho!');
+    else if (fromRealtime && mudou.some(k => !SYNC_ATOMIC_KEYS.has(k))) showToast('Sincronizado de outro aparelho!'); // só quando chegou algo seu; o cronômetro não avisa
   } finally {
     _isApplyingRemote = false;
   }
@@ -2371,6 +2385,7 @@ function importExternalQuestions(itemsMap) {
       }
       ql.n++;
       if (raw.correct) ql.a++;
+      const qk = safeId.replace(/^(tec|gran)_/, ''); (ql.qs = ql.qs || {})[qk] = raw.correct ? 1 : 0; // quais questões estão aqui: ver tirarQuestoesRepetidas
       ql.ts = Math.max(Number(ql.ts) || 0, ts);
 
       // 2) Sessão diária agrupada por plataforma/matéria/assunto
@@ -2383,6 +2398,7 @@ function importExternalQuestions(itemsMap) {
       }
       sess.n++;
       if (raw.correct) sess.a++;
+      (sess.qs = sess.qs || {})[qk] = raw.correct ? 1 : 0;
       sess.ts = Math.max(Number(sess.ts) || 0, ts);
 
       res.added++;
@@ -3621,9 +3637,42 @@ function classifyMeta(subj, topic, header) {
 }
 /* Arruma sozinho, sem apagar nada: (1) questões/erros sem matéria, (2) questão do Tec/Gran contada duas vezes,
    (3) erro do Tec/Gran que você acertou depois lá e continuava pendente aqui */
+/* A mesma questão do Tec/Gran não conta duas vezes. Aparelhos com versões diferentes do site podem dar assuntos diferentes à mesma questão:
+   cada um cria o seu registro e a sincronização somava os dois.
+   (1) "qs" diz quais questões estão em cada registro: a que aparece em dois sai de um deles (fica o que tem assunto). Guardado por 14 dias.
+   (2) Registros sem "qs" (antes de 23/12/2026): só mexe se o dia tem mais questões no contador que no histórico E o registro sem assunto é da
+       mesma matéria e do mesmo milissegundo de outro com assunto, ou seja, a mesma resposta. O que saiu fica anotado em "repetida". */
+function tirarQuestoesRepetidas(st, hoje) {
+  let mudou = false; const lim = new Date(Date.parse(hoje + 'T12:00:00Z') - 14 * 86400000).toISOString().slice(0, 10), ex = e => e.exam || 'SETEC';
+  const plat = (id, pre) => (new RegExp('^' + pre + '_[\\d-]+_([a-z]+)_').exec(id || '') || [])[1] || '';
+  const tira = (lista, x, n, a) => { x.n -= n; x.a -= a; mudou = true; if (x.n <= 0 && !(Number(x.min) > 0)) lista.splice(lista.indexOf(x), 1); };
+  const L = st.qLog || [], S = st.customSessions || [];
+  [[L, 'extql', 'd'], [S, 'extqs', 'date']].forEach(([lista, pre, dia]) => {
+    const dono = {}, sem = e => (e.tid ? 0 : 1);
+    lista.filter(e => e && e.qs && plat(e.id, pre)).sort((a, b) => sem(a) - sem(b) || (a.id < b.id ? -1 : 1)).forEach(e => {
+      Object.keys(e.qs).forEach(q => {
+        const k = e[dia] + '|' + plat(e.id, pre) + '|' + ex(e) + '|' + q; if (!dono[k]) { dono[k] = e; return; }
+        const a = e.qs[q] ? 1 : 0; delete e.qs[q]; if (e.n > 0 && e.a >= a && e.n - 1 >= e.a - a) tira(lista, e, 1, a);
+      });
+      if (e[dia] < lim) { delete e.qs; mudou = true; }
+    });
+  });
+  const G = {}, g = k => G[k] || (G[k] = { log: [], n: 0, a: 0, ses: 0 });
+  L.forEach(e => { const p = e && plat(e.id, 'extql'); if (p) { const x = g(e.d + '|' + p + '|' + ex(e)); x.log.push(e); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; } });
+  S.forEach(s => { const p = s && plat(s.id, 'extqs'); if (p) { const x = g(s.date + '|' + p + '|' + ex(s)); x.ses++; x.n -= Number(s.n) || 0; x.a -= Number(s.a) || 0; } });
+  Object.values(G).forEach(x => {
+    if (!x.ses || !(x.n > 0) || x.a < 0 || x.a > x.n) return;
+    x.log.filter(e => !e.tid && !e.qs).some(e => {
+      const par = x.log.find(o => o.tid && o.subj === e.subj && Number(o.ts) > 0 && o.ts === e.ts);
+      if (!par || par.repetida || e.n < x.n || par.n < x.n || e.a < x.a || par.a < x.a || e.n - x.n < e.a - x.a) return false;
+      par.repetida = { de: e.id, n: x.n, a: x.a }; tira(L, e, x.n, x.a); return true;
+    });
+  });
+  return mudou;
+}
 function runErrorHousekeeping() {
   if (!cloudReadyForAuto()) return false;
-  let changed = false;
+  let changed = tirarQuestoesRepetidas(state, getTodayISO());
   [state.customQuestions, state.customErrors].forEach(arr => (arr || []).forEach(x => {
     if (!x || MAIN_SUBJS.includes(x.subj)) return;
     const c = classifyMeta(x.subj === 'A classificar' ? '' : x.subj, x.topic);
@@ -3763,6 +3812,9 @@ async function pushMainDoc() {
     if (d && d.payload && d.writerId !== CLIENT_ID && !_seenRemoteKeys.has(remoteDocKey(d))) { unseen = d; return; }
     const payload = JSON.stringify(mainOnlyState());
     sent = { ts: state.updatedAt || Date.now(), rev: Number(state.syncRev || 1), payload };
+    // A nuvem já tem exatamente isto: não regrava, senão os outros aparelhos recebem um aviso à toa e respondem
+    let igual = false; try { igual = !!(d && d.payload && Number(d.shardsV) === SHARDS_V) && !syncChangedKeys(JSON.parse(payload), JSON.parse(d.payload)).length; } catch (e) {}
+    if (igual) { sent.payload = d.payload; return; }
     tx.set(ref, { updatedAt: sent.ts, syncRev: sent.rev, writerId: CLIENT_ID, shardsV: SHARDS_V, payload }, { merge: true });
   });
   if (sent) {
