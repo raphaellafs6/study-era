@@ -1,0 +1,20 @@
+// Confere as contas do Resumo com exemplos feitos à mão. Rodar: node tests/test-resumo.js
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r/g, '');
+const fn = n => { const a = html.indexOf('\nfunction ' + n + '('); assert(a >= 0, 'não achei ' + n); return html.slice(a + 1, html.indexOf('\n}\n', a) + 2); };
+const { P, T, C, A } = new Function(`${fn('resumoPeriodo')}\n${fn('resumoTrend')}\n${fn('resumoCausa')}\n${fn('resumoAtencao')}\nreturn { P: resumoPeriodo, T: resumoTrend, C: resumoCausa, A: resumoAtencao };`)();
+let n = 0; const t = (nome, f) => { f(); n++; console.log('ok  ' + nome); };
+t('hoje compara com os 7 dias antes', () => assert.deepEqual(P('hoje', '2026-12-22'), { de: '2026-12-22', ate: '2026-12-22', dias: 1, pde: '2026-12-15', pate: '2026-12-21', pdias: 7 }));
+t('7 dias inclui hoje e não repete dia no período anterior', () => assert.deepEqual(P(7, '2026-12-22'), { de: '2026-12-16', ate: '2026-12-22', dias: 7, pde: '2026-12-09', pate: '2026-12-15', pdias: 7 }));
+t('30 dias atravessa o mês; 7 dias atravessa o ano', () => { assert.equal(P(30, '2026-12-22').de, '2026-11-23'); assert.equal(P(7, '2027-01-03').de, '2026-12-28'); });
+t('datas invertidas são trocadas e o futuro é cortado', () => { const r = P('datas', '2026-12-22', '2026-12-30', '2026-12-20'); assert.equal(r.de, '2026-12-20'); assert.equal(r.ate, '2026-12-22'); assert.equal(r.dias, 3); assert.equal(P('datas', '2026-12-22', '2026-12-25', '2026-12-28').dias, 1); });
+t('subiu, caiu, estável', () => { assert.deepEqual(T([16, 20], [14, 20], 10, 5), { dir: 'sobe', pts: 10 }); assert.equal(T([10, 20], [14, 20], 10, 5).dir, 'cai'); assert.equal(T([72, 100], [70, 100], 10, 5).dir, 'igual'); });
+t('poucas questões: não diz nada', () => { assert.equal(T([2, 2], [10, 20], 10, 5).dir, null); assert.equal(T([10, 20], undefined, 10, 5).dir, null); assert.equal(T([10, 20], [0, 0], 10, 5).dir, null); });
+t('motivo que o site pôs sozinho não conta como marcado', () => { assert.equal(C('Falta de conhecimento', false), ''); assert.equal(C('Falta de conhecimento', true), 'conceito'); assert.equal(C('Causa ainda não identificada', true), ''); });
+t('desatenção e leitura do enunciado são atenção', () => ['Desatenção', 'Interpretação do enunciado', 'Interpretação das alternativas'].forEach(m => assert.equal(C(m, false), 'atencao')));
+const g = x => A(Object.assign({ minN: 5 }, x)).m.map(m => m[0]);
+t('atenção: caiu 10 pontos ou mais aparece; caiu 9 não', () => { assert.deepEqual(g({ v: [7, 10], antes: [8, 10], tudo: [15, 20] }), ['cai']); assert.deepEqual(g({ v: [71, 100], antes: [80, 100], tudo: [151, 200] }), []); });
+t('atenção: acerto abaixo de 70% usa o período; sem 5 questões nele, usa tudo', () => { assert.deepEqual(g({ v: [6, 10], tudo: [90, 100] }), ['baixo']); assert.deepEqual(g({ v: [0, 1], tudo: [9, 10] }), []); assert.deepEqual(g({ v: [0, 4], tudo: [0, 4] }), []); assert.deepEqual(g({ v: [7, 10], tudo: [7, 10] }), []); });
+t('atenção: parado a partir de 7 dias, revisão a partir de 3, e "nunca" não repete com "parado"', () => { assert.deepEqual(g({ dias: 6, rev: 2 }), []); assert.deepEqual(g({ dias: 7, rev: 3 }), ['parado', 'rev']); assert.deepEqual(g({ nunca: true, dias: 20 }), ['nunca']); assert.deepEqual(g({ dias: null }), []); });
+t('atenção: quem caiu vem antes de quem só está parado, mesmo com peso maior', () => { const a = A({ minN: 5, v: [7, 10], antes: [9, 10] }).score, b = A({ minN: 5, dias: 30, rev: 30, peso: 15 }).score; assert(a > b); assert.equal(A({ minN: 5, peso: 15 }).score, 0); });
+console.log(`\n${n} exemplos conferidos.`);

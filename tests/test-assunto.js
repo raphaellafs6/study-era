@@ -1,0 +1,33 @@
+// Confere se o assunto que o Tec/Gran informa cai no assunto certo do edital, e se a recuperação não muda nenhum total. Rodar: node tests/test-assunto.js
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r/g, '');
+const fn = n => { const a = html.indexOf('\nfunction ' + n + '('); assert(a >= 0, 'não achei ' + n); const l = html.slice(a + 1, html.indexOf('\n', a + 1)); return l.endsWith('}') && !l.endsWith('{}') && l.split('{').length === l.split('}').length ? l : html.slice(a + 1, html.indexOf('\n}\n', a) + 2); };
+const linha = ini => { const a = html.indexOf('\n' + ini); assert(a >= 0, 'não achei ' + ini); return html.slice(a + 1, html.indexOf('\n', a + 1)); };
+const real = fs.readFileSync(path.join(__dirname, '..', 'data', 'real.js'), 'utf8');
+const base = ['pb1', 'pb2', 'mb1'].map(id => `{id:'${id}',subj:'${id[0] === 'p' ? 'Português' : 'Matemática'}',name:'Base ${id}'}`).join();
+const app = new Function(`${real}
+const DEFAULT_EXAM='SETEC'; let _editalIdx=null, state={}, _extRawCatalog={}, _rawCatVer=0;
+[${base}].forEach(b => { if (!REAL.topics.some(t => t.id === b.id)) REAL.topics.push(b); });
+const getTopics=()=>REAL.topics, getTopicById=id=>REAL.topics.find(t=>t.id===id)||null, classFromValue=()=>null, getClassRule=()=>null, examOf=e=>e.exam||'SETEC', extExam=r=>r.exam||'SETEC';
+const isGenericTopic=t=>/^(portugu[eê]s|matem[aá]tica|inform[aá]tica|espec[ií]ficos)$/i.test(cleanTopicLabel(t));
+${linha('const TOPIC_STOP')}\n${linha('const RE_DOC_OFICIAL')}\nlet _qla = { k: '' };
+${['normTxt', 'topicScore', 'cleanTopicLabel', 'normExtSubj', 'resolveTopicByName', 'editalIdx', 'splitRawSubj', 'docOficialTid', 'matchEditalTid', 'entryTs', 'qLogAssuntos'].map(fn).join('\n')}
+return { m: (s, t, h, q) => matchEditalTid('', t || '', s, h || '', q || ''), log: (st, cat) => { state = st; _extRawCatalog = cat || {}; _rawCatVer++; return qLogAssuntos(); } };`)();
+let n = 0; const t = (nome, f) => { f(); n++; console.log('ok  ' + nome); };
+const P = 'Língua Portuguesa (Português)', caso = (s, l) => Object.entries(l).forEach(([a, id]) => assert.equal(app.m(s, a), id, `${s} · ${a}`));
+t('Português do Tec', () => caso(P, { 'Acentuação': 'p4', 'Conjugação. Reconhecimento e Emprego dos Modos e Tempos Verbais': 'p8', 'Fatos da Língua Portuguesa (Porque, Por Que, Porquê e Por Quê; Onde, Aonde...)': 'p3', 'Inicial Maiúscula': 'p3', 'Ortografia - Casos Gerais e Emprego das Letras': 'p3', 'Frase, Oração e Período': 'pb1', 'Crase': 'p14', 'Concordância Verbal': 'p10', 'Regência Verbal': 'p12' }));
+t('Gran junta matéria e assunto: separa os dois', () => { const g = { 'Há/a': 'p3', 'Onde/aonde': 'p3', 'Linguagem verbal e não verbal': 'p1', 'Sentidos do texto': 'p1', 'Tempos compostos': 'p8', 'Sinônimos': 'p2', 'Uso da Vírgula': 'p5', 'Regência verbal': 'p12' }; Object.entries(g).forEach(([a, id]) => assert.equal(app.m('Língua Portuguesa ' + a), id, a)); assert.equal(app.m('Informática Safari'), 'i5'); assert.equal(app.m('Informática Gmail'), 'i4'); });
+t('Matemática', () => caso('Matemática', { 'Equações de Primeiro Grau': 'm9', 'Frações e Dízimas Periódicas': 'mb1', 'Prismas': 'm12', 'Progressão Aritmética': '' }));
+t('Informática', () => caso('Informática', { 'Windows 11': 'i1', 'Word 2024 e Word 365': 'i2', 'Conceitos de Internet': 'i5' }));
+t('Específicos', () => { caso('Específicos', { 'Reuniões': 'a4', 'Noções de Logística': 's3', 'Peculato (art. 312 do CP)': 's1', 'Do Âmbito de Aplicação (arts. 1º a 4º da Lei nº 14.133/2021)': 'e6', 'Comunicação na Gestão Pública e Gestão de Redes Organizacionais': 'e9' }); assert.equal(app.m('Medicina', 'Organização do Trabalho'), ''); });
+t('o cabeçalho da prova não muda o assunto', () => { assert.equal(app.m(P, 'Assunto desconhecido', 'Fundação Municipal, autarquia, administração indireta'), ''); assert.equal(app.m(P, 'Crase', 'Fundação VUNESP'), 'p14'); });
+t('ofício, memorando, mensagem e ata saem de redação oficial', () => { ['O Padrão Ofício', 'Memorando', 'Mensagem', 'Ata', 'Exposição de Motivos'].forEach(a => assert.equal(app.m('Redação Oficial', a), 'a3', a)); assert.equal(app.m('Redação Oficial', 'Definição e Atributos da Redação Oficial'), 'e3'); assert.equal(app.m(P, 'Pronomes de Tratamento (Redação Oficial)'), 'e3'); });
+t('assunto genérico de redação oficial: o enunciado decide', () => { assert.equal(app.m('Redação Oficial', 'Redação Oficial', '', 'No ofício, o fecho correto é'), 'a3'); assert.equal(app.m('Redação Oficial', 'Redação Oficial', '', 'A concisão e a data do texto'), 'e3'); });
+const soma = l => l.reduce((s, e) => [s[0] + e.a, s[1] + e.n], [0, 0]);
+const log = () => [{ id: 'extql_2026-12-20_tec_portugues_none', d: '2026-12-20', extPlatform: 'tec', subj: 'Português', tid: '', n: 5, a: 3, real: true, src: 'sessao' }];
+const ses = (top, n, a) => ({ id: 'extqs_2026-12-20_tec_portugues_' + top, date: '2026-12-20', subj: 'Português', topic: top + ' (Tec Concursos)', tid: '', n, a, src: 'ext_questoes' });
+t('recupera pelas sessões, sem mudar o total nem o original', () => { const st = { qLog: log(), customSessions: [ses('Crase', 3, 1), ses('Acentuação', 2, 2)] }, antes = JSON.stringify(st), r = app.log(st); assert.deepEqual(r.map(e => [e.tid, e.a, e.n]).sort(), [['p14', 1, 3], ['p4', 2, 2]]); assert.deepEqual(soma(r), [3, 5]); assert.equal(JSON.stringify(st), antes); });
+t('se a soma das sessões não bate, deixa como estava', () => { const st = { qLog: log(), customSessions: [ses('Crase', 3, 1)] }; assert.deepEqual(app.log(st), st.qLog); });
+t('catálogo incompleto: o que falta continua contando, sem assunto', () => { const r = app.log({ qLog: log(), customSessions: [] }, { a: { id: 'a', date: '2026-12-20', platform: 'tec', rawSubj: P, rawTopic: 'Crase', correct: true }, b: { id: 'b', date: '2026-12-20', platform: 'tec', rawSubj: P, rawTopic: 'Crase', correct: false } }); assert.deepEqual(soma(r), [3, 5]); assert.deepEqual(r.map(e => [e.tid, e.a, e.n]).sort(), [['', 2, 3], ['p14', 1, 2]]); });
+t('no percentual, o enunciado não decide (só as erradas têm enunciado)', () => { const r = app.log({ qLog: [Object.assign(log()[0], { subj: 'Específicos', tid: 'e3', n: 2, a: 1 })], customSessions: [] }, { a: { id: 'a', date: '2026-12-20', platform: 'tec', rawSubj: 'Redação Oficial', rawTopic: 'Redação Oficial', correct: true }, b: { id: 'b', date: '2026-12-20', platform: 'tec', rawSubj: 'Redação Oficial', rawTopic: 'Redação Oficial', correct: false, q: 'No ofício' } }); assert.deepEqual(r.map(e => [e.tid, e.a, e.n]), [['e3', 1, 2]]); });
+console.log(`\n${n} exemplos conferidos.`);

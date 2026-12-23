@@ -358,6 +358,8 @@ globalThis.state = { extImported: {}, customSessions: [], customQuestions: [], c
 globalThis.normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 globalThis.getTodayISO = () => "2026-12-09";
 globalThis.getTopics = () => [{ id: "tp_crase", name: "Crase", subj: "Português", cargo: "Ambos", exam: "SETEC" }];
+globalThis.getTopicById = (id) => getTopics().find((t) => t.id === id) || null;
+globalThis.matchEditalTid = () => ""; // o reconhecimento do assunto tem teste próprio: tests/test-assunto.js
 globalThis.detectSessionMeta = (txt) => {
   const t = txt.toLowerCase();
   if (t.includes("crase")) return { subj: "Português", topic: { id: "tp_crase", name: "Crase", subj: "Português", cargo: "Ambos" }, cargo: "ambos" };

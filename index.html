@@ -474,6 +474,17 @@ textarea { resize: vertical; }
 .pend-mini-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 540px) { .pend-err-subjs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hero-card.tint-2 { background: var(--tint-2); }
+.ht-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.ht-info { flex: 1 1 130px; min-width: 0; }
+.ht-q { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 14px; }
+.ht-ce { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+.ht-ce > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ht-ce i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.ht-acts { flex: 0 1 164px; min-width: 150px; display: flex; flex-direction: column; gap: 8px; }
+.ht-acts .btn { width: 100%; justify-content: center; white-space: nowrap; font-size: 14px; }
+.ht-acts .btn-primary { min-height: 44px; font-weight: 700; }
+.ht-acts .btn-outline { min-height: 36px; font-size: 13px; }
+@media (max-width: 480px) { .ht-acts { flex: 1 1 100%; flex-direction: row; } .ht-acts .btn { min-height: 44px; } .ht-acts .btn-primary { flex: 2; } .ht-acts .btn-outline { flex: 1; } }
 .hero-card.tint-3 { background: var(--tint-3); }
 .hero-card.tint-4 { background: var(--surface); border-color: var(--border); flex-direction: column; align-items: stretch; justify-content: space-between; }
 .hero-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text); opacity: 0.85; margin-bottom: 5px; }
@@ -593,6 +604,24 @@ textarea { resize: vertical; }
 .act-crit { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); margin-top: 3px; }
 .act-subj { font-size: 13px; font-weight: 800; color: var(--primary); margin: 14px 0 2px; }
 .act-subj:first-child { margin-top: 0; }
+.rs-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.rs-tile { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.rs-b { font-size: 13px; }
+.rs-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.rs-tags .badge { white-space: normal; }
+.rs-pri { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.45; }
+.rs-pri > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rs-n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.rs-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.5; }
+.rs-row > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rs-row .btn, .rs-row > .badge { flex: none; }
+.rs-at { align-items: flex-start; }
+.rs-at .btn { margin-top: 2px; }
+.rs-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 0 32px; }
+.rs-dica { font-size: 14px; margin-top: 7px; }
+.rs-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.rs-chips .btn { font-size: 13px; padding: 7px 12px; }
+#rsDia:not(:empty) { margin-bottom: 14px; }
 .act-item { align-items: flex-start; flex-wrap: wrap; row-gap: 6px; }
 .act-btns { display: flex; gap: 8px; flex-basis: 100%; padding-left: 34px; }
 .late-box { padding: 12px; border-radius: 14px; border: 1px solid var(--danger); }
@@ -986,6 +1015,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
 
       <!-- ==================== VIEW 1: HOJE ==================== -->
       <section class="page-view active" id="view-hoje">
+        <div id="hojeResumo"></div>
         <!-- Linha 1: Próxima prova + Estudado hoje -->
         <div class="hoje-row-2">
           <div class="hero-card tint-1 clickable" onclick="goView('plano')">
@@ -1012,16 +1042,19 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
           <div class="hero-card tint-2 clickable" onclick="goView('sessoes')">
             <div style="width:100%;">
               <div class="hero-label"><i data-lucide="clock" style="width:14px;height:14px;"></i>Estudado hoje</div>
-              <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
-              <div class="hero-sub">Meta diária: 6h 00m</div>
-              <div id="heroTodayQ" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px;"></div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <button class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openAddTimeModal()">+ Adicionar tempo</button>
-                <button class="btn btn-primary btn-sm" style="padding:3px 9px;font-size:11px;" onclick="event.stopPropagation();openSessionForm()">+ Registrar questões</button>
+              <div class="ht-row">
+                <div class="ht-info">
+                  <div class="hero-value tabular" id="heroTodayHours">0h 49m</div>
+                  <div class="ht-q" id="heroTodayQ"></div>
+                </div>
+                <div class="ht-acts">
+                  <button class="btn btn-primary" onclick="event.stopPropagation();openResumo('hoje')">Ver meu resumo</button>
+                  <button class="btn btn-outline" onclick="event.stopPropagation();openAddTimeModal()">+ Tempo</button>
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+              <div style="display:flex;align-items:center;gap:10px;margin-top:12px;">
                 <div class="prog-track"><div class="prog-fill green" id="heroGoalBar" style="width:14%;"></div></div>
-                <span class="tabular" id="heroGoalPct" style="font-size:12px;font-weight:700;">14%</span>
+                <span class="tabular" id="heroGoalPct" style="font-size:13px;font-weight:700;white-space:nowrap;">14% de 6h</span>
               </div>
             </div>
           </div>
@@ -1340,6 +1373,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, summary:fo
       <section class="page-view" id="view-desempenho">
         <div class="tab-bar" id="anaTabBar">
           <button class="tab-btn active" onclick="setAnaTab('geral',this)">Visão geral</button>
+          <button class="tab-btn" id="anaTabResumo" onclick="setAnaTab('resumo',this)">Resumo</button>
           <button class="tab-btn" onclick="setAnaTab('matriz',this)">Matriz</button>
           <button class="tab-btn" onclick="setAnaTab('tempo',this)">Tempo de estudo</button>
           <button class="tab-btn" onclick="setAnaTab('questoes',this)">Questões</button>
@@ -2206,9 +2240,11 @@ function resolveExtQuestionMeta(raw) {
       || normExtSubj(raw.rawHeader)
       || 'A classificar';
   }
-  let topicObj = det.topic && det.topic.subj === subj ? det.topic : null;
-  let tid = topicObj ? topicObj.id : '';
-  let topic = topicObj ? topicObj.name : (String(raw.rawTopic || '').trim().slice(0, 120) || (subj === 'A classificar' ? 'Sem assunto identificado' : subj));
+  // O nome do assunto que o Tec/Gran informou vem primeiro; a busca por palavras parecidas é só reserva
+  const topicObj = det.topic && det.topic.subj === subj ? det.topic : null, certo = getTopicById(matchEditalTid('', raw.rawTopic, raw.rawSubj)); // sem o enunciado: a extensão só o guarda nas erradas, e olhar por ele deixaria o % só com erros
+  if (certo && /^(e3|a3)$/.test(certo.id) && !raw.subjOverride) subj = certo.subj;
+  let tid = certo && (certo.subj === subj || subj === 'A classificar') ? certo.id : topicObj ? topicObj.id : '';
+  let topic = topicObj && topicObj.id === tid ? topicObj.name : (String(raw.rawTopic || '').trim().slice(0, 120) || (tid ? certo.name : subj === 'A classificar' ? 'Sem assunto identificado' : subj));
   // Sua classificação manual vale também para as próximas questões do mesmo assunto; sem ela, tenta pelo edital antes de deixar "A classificar"
   const cls = (getClassRule(raw.rawSubj, raw.rawTopic) || subj === 'A classificar') ? classifyMeta(raw.rawSubj, raw.rawTopic, raw.rawHeader) : null;
   if (cls) { subj = cls.subj; tid = cls.tid; if (cls.byRule && cls.topic) topic = cls.topic; }
@@ -2217,7 +2253,8 @@ function resolveExtQuestionMeta(raw) {
     const mt = getTopicById(matchEditalTid('', raw.rawTopic, '', '', ''));
     if (mt && mt.subj === subj) tid = mt.id;
   }
-  const cargo = raw.cargoOverride || det.cargo || 'ambos';
+  // Ofício e documentos (a3) também fazem parte da redação oficial (e3), que cai nos dois cargos
+  const cargo = raw.cargoOverride || (/^(e3|a3)$/.test(tid) ? 'ambos' : det.cargo) || 'ambos';
   return { subj, topic, tid, cargo };
 }
 function importRecapturedQuestion(raw, baseId, key, prev, isErrOrDoubt, res) {
@@ -2891,6 +2928,7 @@ let state = {
   ],
   planOverrides: {},
   qDayOverrides: {}, // divisão de questões do dia: "data|concurso|assunto" → { n, ok, ... }
+  resumoOverrides: {}, // resumo de domingo que a pessoa já fechou: data → true
   topicOverrides: {},
   backupSnapshot: null,
   customReviews: [],
@@ -3591,6 +3629,17 @@ function runErrorHousekeeping() {
     const c = classifyMeta(x.subj === 'A classificar' ? '' : x.subj, x.topic);
     if (!c) return;
     x.subj = c.subj; if (c.tid) x.tid = c.tid; if (c.byRule && c.topic) x.topic = c.topic;
+    changed = true;
+  }));
+  // Questões e erros do Tec/Gran sem assunto, com assunto de outra matéria ou de ofício dentro de "Redação oficial". O que você escolheu à mão não muda
+  const qs = {}; (state.customQuestions || []).forEach(q => { if (q) qs[q.id] = q; });
+  [state.customQuestions, state.customErrors].forEach(arr => (arr || []).forEach(x => {
+    const qid = x && String(x.qid || x.id || ''); if (!/^extq_/.test(qid) || examOf(x) !== DEFAULT_EXAM || x.metaManual || (qs[qid] || {}).metaManual || (state.errorMetaOverrides || {})[x.id]) return;
+    const r = (_extRawCatalog || {})[qid.slice(5)], q = x.q || (qs[qid] || {}).q || '', velho = x.tid ? getTopicById(x.tid) : null;
+    const novo = getTopicById(r ? matchEditalTid('', r.rawTopic, r.rawSubj, '', q) : matchEditalTid('', x.topic, x.subj, '', q)); if (!novo || novo.id === x.tid) return;
+    const doc = novo.id === 'a3' && x.tid === 'e3', fora = !!velho && velho.subj !== x.subj && novo.subj === x.subj;
+    if (!(!x.tid && (novo.subj === x.subj || /^(e3|a3)$/.test(novo.id))) && !doc && !fora) return;
+    if (x.tid) x.tidAnt = x.tid; x.tid = novo.id; x.subj = novo.subj; if (doc || fora) x.topic = novo.name;
     changed = true;
   }));
   const bySrc = {};
@@ -6700,7 +6749,7 @@ const GLOBAL_FEATURES = [
   { title:'Aparência, layouts e temas', sub:'Trocar estrutura, cores, modo escuro e semáforo', icon:'palette', kw:'aparencia temas cores layout visual modo escuro pop tactile lavanda', act:`closeModal();goView('temas');` },
   { title:'Configurações e nuvem', sub:'Firebase Firestore, nota prevista e backup JSON', icon:'settings', kw:'configuracoes ajustes nuvem firebase backup exportar importar', act:`closeModal();goView('config');` },
   { title:'Lei Seca (Leitura & Lacunas)', sub:'Estudo ativo de legislação e artigos', icon:'scale', kw:'lei seca legislacao artigos lacunas', act:`closeModal();goView('questoes');setQSubtab('leiseca');` },
-  { title:'Registrar sessão / colar texto', sub:'Importar questões feitas e erros automaticamente', icon:'sparkles', kw:'registrar sessao colar texto erros importar', act:`closeModal();openSessionForm();` },
+  { title:'Registrar sessão / colar texto', sub:'Importar questões feitas e erros automaticamente', icon:'sparkles', kw:'registrar questoes registrar sessao colar texto erros importar', act:`closeModal();openSessionForm();` },
   { title:'Adicionar tempo de estudo', sub:'Lançar horas/minutos manualmente em uma matéria', icon:'plus-circle', kw:'adicionar tempo horas minutos registrar estudo', act:`closeModal();openAddTimeModal();` },
   { title:'Expandir cronômetro / Modo Foco', sub:'Abrir cronômetro em tela cheia para estudar', icon:'timer', kw:'cronometro modo foco timer expandir gravar', act:`closeModal();openExpandedTimerModal();` }
 ];
@@ -7563,6 +7612,43 @@ function migrateBankLog() {
   return Object.keys(agg).length > 0;
 }
 function getRealQLog(ex) { const since = getNotaCfg().sinceTs || 0; return (state.qLog || []).filter(e => e.real && e.n > 0 && entryTs(e) >= since && inScope(e, ex)); }
+/* O mesmo registro de questões, com o assunto recuperado. Não grava nada: o histórico e a nota usam sempre o state.qLog.
+   A extensão soma no qLog as questões sem assunto reconhecido num registro só por matéria; aqui elas voltam a ser separadas pelo que o
+   Tec/Gran informou (catálogo, questão a questão) ou pelas sessões do dia. Só troca quando a soma de feitas e certas é igual à original. */
+let _qla = { k: '' };
+function qLogAssuntos() {
+  const L = state.qLog || [], S = state.customSessions || [], cat = Object.values(_extRawCatalog || {}), k = [L.length, L.reduce((s, e) => s + (e.n || 0) * 7 + (e.a || 0), 0), S.length, S.reduce((s, x) => s + (Number(x.n) || 0) * 7 + (Number(x.a) || 0), 0), cat.length, _rawCatVer, JSON.stringify(state.topicClassOverrides || 0), L.map(e => e.tid || '').join(), S.map(x => x.n > 0 ? (x.tid || '') + (x.topic || '') : '').join()].join('|');
+  if (_qla.k === k && _qla.src === L) return _qla.out;
+  const G = {}, g = key => G[key] || (G[key] = { log: [], ses: [], cat: [] }), out = [], sid = {}, memo = {};
+  const tidDe = (topic, subj) => { const m = subj + '|' + topic; return m in memo ? memo[m] : (memo[m] = matchEditalTid('', topic, subj)); };
+  S.forEach(s => { if (s.src === 'ext_questoes' && s.n > 0) g(s.date + '|' + (/^extqs_[\d-]+_([a-z]+)_/.exec(s.id) || [])[1] + '|' + examOf(s)).ses.push(s); else if (s.id) sid[s.id] = s; });
+  cat.forEach(r => { if (r && r.id && !r.savedOnly && !r.recapture) g(r.date + '|' + r.platform + '|' + extExam(r)).cat.push(r); });
+  L.forEach(e => {
+    if (/^extql_/.test(e.id || '') && e.extPlatform) { g(e.d + '|' + e.extPlatform + '|' + examOf(e)).log.push(e); return; }
+    const s = !e.tid && !e.tt && e.src === 'sessao' && sid[e.id], t = s && s.topic && !isGenericTopic(s.topic) ? tidDe(s.topic, e.subj) : '';
+    out.push(t ? Object.assign({}, e, { tid: t }) : e);
+  });
+  const junta = (x, base) => { const m = {}; x.forEach(i => { const id = i.subj + '|' + i.tid, v = m[id] || (m[id] = Object.assign({}, base, { id: base.id + '~' + id, subj: i.subj, tid: i.tid, cargo: i.cargo || 'ambos', n: 0, a: 0 })); v.n += i.n; v.a += i.a; }); return Object.values(m); };
+  const com = l => l.reduce((s, e) => s + (e.tid ? e.n : 0), 0), soma = l => l.reduce((s, e) => [s[0] + e.a, s[1] + e.n], [0, 0]);
+  Object.values(G).forEach(x => {
+    if (!x.log.length) return; const [a, n] = soma(x.log), base = Object.assign({}, x.log[0], { ts: Math.max(...x.log.map(entryTs)) }), op = [x.log];
+    const ses = soma(x.ses.map(s => ({ a: Number(s.a) || 0, n: Number(s.n) || 0 }))); if (x.ses.length && ses[0] === a && ses[1] === n) op.push(junta(x.ses.map(s => { const t = s.tid || tidDe(s.topic, s.subj), T = t && getTopicById(t); return { subj: T ? T.subj : s.subj, tid: t || '', cargo: s.cargo, n: Number(s.n), a: Number(s.a) || 0 }; }), base));
+    const ca = x.cat.filter(r => r.correct).length, cn = x.cat.length, fn = n - cn, fa = a - ca; // o que faltar no catálogo continua contando, sem assunto
+    if (cn && fn >= 0 && fa >= 0 && fa <= fn) { const L2 = x.cat.map(r => { const t = tidDe(r.rawTopic || '', r.rawSubj || ''), T = t && getTopicById(t); return { subj: T ? T.subj : r.subjOverride || normExtSubj(r.rawSubj) || normExtSubj(r.rawTopic) || 'A classificar', tid: t || '', n: 1, a: r.correct ? 1 : 0 }; }); if (fn) L2.push({ subj: base.subj, tid: '', n: fn, a: fa }); op.push(junta(L2, base)); }
+    out.push(...op.reduce((m, o) => com(o) >= com(m) ? o : m));
+  });
+  _qla = { k, src: L, out }; return out;
+}
+/* Simulados feitos no site guardam só o total da matéria: aqui abre pelo assunto de cada questão respondida */
+function qLogSimAssuntos() {
+  const pool = {}, tot = {}, qm = {}; if (!(state.customSims || []).length) return qLogAssuntos(); getAllQuestions().forEach(q => { qm[q.id] = q; });
+  (state.customSims || []).forEach(sm => { if (sm && sm.date) (sm.items || []).forEach(it => { const q = it && it.chosen != null && qm[it.qid]; if (q) { const k = sm.date + '|' + q.subj + '|' + examOf(sm); (pool[k] = pool[k] || []).push([q.tid || matchEditalTid('', q.topic, q.subj, '', q.q), it.chosen === q.ans ? 1 : 0]); } }); });
+  const L = qLogAssuntos(), key = e => e.d + '|' + e.subj + '|' + examOf(e); L.forEach(e => { if (e.src === 'simulado' && !e.tid) { const x = tot[key(e)] || (tot[key(e)] = [0, 0]); x[0] += e.a; x[1] += e.n; } });
+  const ok = k => pool[k] && tot[k] && pool[k].length === tot[k][1] && pool[k].reduce((s, p) => s + p[1], 0) === tot[k][0], feito = new Set(), out = [];
+  L.forEach(e => { const k = key(e); if (e.src !== 'simulado' || e.tid || !ok(k)) { out.push(e); return; } if (feito.has(k)) return; feito.add(k); const m = {}; pool[k].forEach(([t, a]) => { const v = m[t] || (m[t] = Object.assign({}, e, { id: e.id + '~' + t, tid: t || '', n: 0, a: 0 })); v.n++; v.a += a; }); out.push(...Object.values(m)); });
+  return out;
+}
+function getRealQLogAssuntos(ex) { const since = getNotaCfg().sinceTs || 0; return qLogSimAssuntos().filter(e => e.real && e.n > 0 && entryTs(e) >= since && inScope(e, ex)); }
 /* Questões reais da nota prevista da SETEC: as feitas nela + as feitas em outros concursos sobre um assunto igual do edital dela */
 function getNotaQLog() {
   const since = getNotaCfg().sinceTs || 0, out = getRealQLog();
@@ -7652,7 +7738,7 @@ function calcNotaEdital(c, rows) {
 function notaRowsEdital(exam, c) {
   const d = getEdital(exam), X = topicLinks(), E = topicEvidence(), chute = c.alts >= 2 ? 1 / c.alts : 0.2, zero = () => ({ n: 0, a: 0 }), R = {}, IA = {};
   const put = (o, k, n, a) => { const x = o[k] || (o[k] = zero()); x.n += Number(n) || 0; x.a += Number(a) || 0; }, isSim = e => /^simulado/.test(e.src || '');
-  (state.qLog || []).forEach(e => { if (!e.tid || !(e.n > 0)) return; const k = examOf(e) + '|' + e.tid; if (e.src === 'ia_revisao') put(IA, k, e.n, e.a); else if (e.real) put(R, k + (isSim(e) ? '|s' : '|r'), e.n, e.a); });
+  qLogAssuntos().forEach(e => { if (!e.tid || !(e.n > 0)) return; const k = examOf(e) + '|' + e.tid; if (e.src === 'ia_revisao') put(IA, k, e.n, e.a); else if (e.real) put(R, k + (isSim(e) ? '|s' : '|r'), e.n, e.a); });
   getTopicsWithNewStats(true).forEach(t => { if (t.qFia) put(IA, DEFAULT_EXAM + '|' + t.id, t.qFia, t.qAia); });
   const EI = E.concat(Object.keys(IA).filter(k => !E.some(r => r.ex + '|' + r.tid === k)).map(k => ({ ex: k.split('|')[0], tid: k.slice(k.indexOf('|') + 1), min: 0, n: 0, a: 0 })));
   const mats = r => (r.materias.length ? r.materias : [r.nome]).map(n => d.materias.find(m => edKey(m.nome) === edKey(n))).filter(Boolean), famS = r => [...new Set(mats(r).map(m => ED_FAM_SUBJ[edFam(m.nome)]))];
@@ -7661,7 +7747,7 @@ function notaRowsEdital(exam, c) {
   // a mesma matéria. Se servir para mais de uma linha, fica de fora
   const comum = r => { const M = mats(r).map(m => edKey(m.nome)); return M.length !== 1 ? '' : /portugues/.test(M[0]) ? 'Português' : /^(nocoes de )?matematica/.test(M[0]) ? 'Matemática' : /^(nocoes (basicas )?de )?informatica/.test(M[0]) ? 'Informática' : ''; };
   let fora = 0; const dono = new Map();
-  (state.qLog || []).forEach(e => { if (e.tid || !e.real || !(e.n > 0)) return; const own = examOf(e) === exam, l = c.dist.filter(r => e.mat && own ? edKey(r.nome) === edKey(e.mat) : own ? famS(r).length === 1 && famS(r)[0] === e.subj : comum(r) === e.subj); if (l.length === 1) dono.set(e, l[0]); else if (own) fora += e.n; });
+  qLogAssuntos().forEach(e => { if (e.tid || !e.real || !(e.n > 0)) return; const own = examOf(e) === exam, l = c.dist.filter(r => e.mat && own ? edKey(r.nome) === edKey(e.mat) : own ? famS(r).length === 1 && famS(r)[0] === e.subj : comum(r) === e.subj); if (l.length === 1) dono.set(e, l[0]); else if (own) fora += e.n; });
   // Já contadas como reais ou de simulado: saem do treino, para a mesma questão não valer duas vezes
   const qm = {}, simQ = new Set((state.customSims || []).flatMap(s => (s.items || []).map(i => i.qid))), ja = {}; getAllQuestions().forEach(q => { qm[q.id] = q; });
   Object.entries(state.solvedQIds || {}).forEach(([id, v]) => { const q = qm[id]; if (q && q.tid && !isAiQuestion(q) && solvedExam(id, q) === DEFAULT_EXAM && (q.real || simQ.has(id))) put(ja, DEFAULT_EXAM + '|' + q.tid, 1, v === 'ok' ? 1 : 0); });
@@ -7799,9 +7885,9 @@ function renderTodayQ() {
   if (!n) { el.innerHTML = '<span style="color:var(--text-muted);">0 questões</span>'; return; }
   const pa = Math.round(a / n * 100);
   el.innerHTML = '<strong class="tabular">' + n + (n === 1 ? ' questão' : ' questões') + '</strong>'
-    + '<span style="color:var(--success);font-weight:600;" class="tabular">' + a + ' certas</span>'
-    + '<span style="color:var(--danger);font-weight:600;" class="tabular">' + (n - a) + ' erradas</span>'
-    + '<span class="badge ' + (pa >= 80 ? 'success' : (pa >= 60 ? 'warn' : 'danger')) + ' tabular">' + pa + '%</span>';
+    + '<span class="badge ' + (pa >= 80 ? 'success' : (pa >= 60 ? 'warn' : 'danger')) + ' tabular" style="font-size:13px;">' + pa + '%</span>'
+    + '<span class="ht-ce tabular"><span><i style="background:var(--success);"></i><b>' + a + '</b> ' + (a === 1 ? 'certa' : 'certas') + '</span>'
+    + '<span><i style="background:var(--danger);"></i><b>' + (n - a) + '</b> ' + (n - a === 1 ? 'errada' : 'erradas') + '</span></span>';
 }
 function getCombinedDayQ(ex) {
   const m = {}; Object.entries((scopeHasSetec(ex) && REAL.dayQ) || {}).forEach(([d, v]) => { m[d] = [v[0], v[1]]; });
@@ -7930,7 +8016,7 @@ function topicEvidence() {
   const L = getTopicsWithNewStats(true).filter(t => t.min || t.qF).map(t => ({ ex: DEFAULT_EXAM, tid: t.id, min: t.min || 0, n: t.qF || 0, a: t.qA || 0 })), O = {};
   const at = (ex, tid) => O[ex + '|' + tid] || (O[ex + '|' + tid] = { ex, tid, min: 0, n: 0, a: 0 });
   (state.customSessions || []).forEach(s => { if (s.tid && !isSetecEntry(s) && Number(s.min)) at(examOf(s), s.tid).min += Number(s.min); });
-  (state.qLog || []).forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { const x = at(examOf(e), e.tid); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; } });
+  qLogAssuntos().forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { const x = at(examOf(e), e.tid); x.n += Number(e.n) || 0; x.a += Number(e.a) || 0; } });
   return L.concat(Object.values(O));
 }
 /* Quanto o registro r vale no assunto de edital id: 2 = igual · 1 = parecido · 0 = nada */
@@ -8063,7 +8149,7 @@ function getTopicsWithNewStats(ownOnly) {
   const add = {}; const g = id => add[id] || (add[id] = { min: 0, qF: 0, qA: 0, sharedQ: 0, qFia: 0, qAia: 0 });
   // Os assuntos daqui são os do edital da SETEC: só entra o que foi estudado para ela
   (state.customSessions || []).forEach(s => { if (s.tid && isSetecEntry(s)) g(s.tid).min += Number(s.min) || 0; });
-  (state.qLog || []).forEach(e => { if (e.tid && e.src === 'sessao' && isSetecEntry(e)) { g(e.tid).qF += e.n; g(e.tid).qA += e.a; } });
+  qLogAssuntos().forEach(e => { if (e.tid && e.src === 'sessao' && isSetecEntry(e)) { g(e.tid).qF += e.n; g(e.tid).qA += e.a; } });
   const qmap = {}; getAllQuestions().forEach(q => { qmap[q.id] = q; });
   // Questões da IA contam à parte (qFia/qAia): costumam ser mais fáceis que as da banca e inflariam o acerto do assunto
   Object.entries(state.solvedQIds || {}).forEach(([id, v]) => {
@@ -8076,7 +8162,7 @@ function getTopicsWithNewStats(ownOnly) {
   if (ownOnly !== true) {
     const X = topicLinks(), at = (e, k, v) => { const h = hubTid(e.tid, X); if (h) { const o = oth[h] || (oth[h] = { min: 0, n: 0, a: 0 }); o[k] += Number(v) || 0; } };
     (state.customSessions || []).forEach(s => { if (s.tid && !isSetecEntry(s)) at(s, 'min', s.min); });
-    (state.qLog || []).forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { at(e, 'n', e.n); at(e, 'a', e.a); } });
+    qLogAssuntos().forEach(e => { if (e.tid && !isSetecEntry(e) && (e.real || e.src === 'sessao')) { at(e, 'n', e.n); at(e, 'a', e.a); } });
   }
   return getTopics().map(t => {
     const eqIds = getEquivalentTopicIds(t.id);
@@ -8212,8 +8298,9 @@ function renderHome() {
   document.getElementById('heroDonutArc').setAttribute('stroke-dashoffset', String(194.8 * (1 - pp / 100)));
   document.getElementById('heroTodayHours').textContent = fmtHM(todayMin);
   renderTodayQ();
+  renderHomeResumo();
   document.getElementById('heroGoalBar').style.width = goalPct+'%';
-  document.getElementById('heroGoalPct').textContent = goalPct+'%';
+  document.getElementById('heroGoalPct').textContent = goalPct+'% de 6h';
   const qs = renderHomeLiveNumbers(isC);
   document.getElementById('heroAcc').textContent = qs.f ? fmtPct(qs.pct) : '—';
   document.getElementById('heroQTotal').textContent = qs.f ? `${fmtInt(qs.a)} / ${fmtInt(qs.f)} questões` : '0 questões';
@@ -8478,7 +8565,7 @@ function _normMatrixSubj(s) {
 }
 var realCovSubj = realCovSubj || 'Todas';
 var realCovFilter = realCovFilter || 'todos';
-var _extRawCatalog = _extRawCatalog || {};
+var _extRawCatalog = _extRawCatalog || {}, _rawCatVer = 0;
 var _unsubRawCatMain = _unsubRawCatMain || null, _unsubRawCatBuckets = _unsubRawCatBuckets || null, _unsubRawCatInbox = _unsubRawCatInbox || null, _rawCatRenderTimer = _rawCatRenderTimer || null;
 function _ingestRawCatalogMap(map) {
   if (!map || typeof map !== 'object') return;
@@ -8491,7 +8578,7 @@ function _ingestRawCatalogMap(map) {
     const prev = _extRawCatalog[safeId];
     if (!prev || (Number(raw.ts) || 0) >= (Number(prev.ts) || 0)) {
       if (!prev) changed = true;
-      _extRawCatalog[safeId] = raw;
+      _extRawCatalog[safeId] = raw; _rawCatVer++;
     }
   });
   if (changed) {
@@ -8608,25 +8695,39 @@ let _editalIdx = null;
 function editalIdx() {
   if (_editalIdx) return _editalIdx;
   const byTid = {}, nameIdx = {};
-  getTopics().forEach(t => { byTid[t.id] = 1; nameIdx[normTxt(t.name)] = t.id; });
+  getTopics().forEach(t => { byTid[t.id] = 1; nameIdx[normTxt(t.name)] = t.id; if (t.nameBase) nameIdx[normTxt(t.nameBase)] = t.id; });
   return (_editalIdx = { byTid, nameIdx });
 }
 /* Reconhece o assunto do edital pelo nome que o Tec/Gran/IA usa. Usada nos gráficos, na importação e no Caderno de erros. */
+/* O Gran manda matéria e assunto juntos ("Língua Portuguesa Crase"): separa os dois */
+function splitRawSubj(rawSubj, rawTopic) {
+  const s = String(rawSubj || '').trim(), t = String(rawTopic || '').trim(); if (t) return [s, t];
+  const m = s.match(/^(Língua Portuguesa|Português|Informática|Tecnologia da Informação|Matemática|Raciocínio Lógico|Arquivologia|Direito Administrativo|Direito Constitucional|Direito Penal|Administração Pública|Administração Geral|Redação Oficial)\s+(?!e\s)([^\s(].*)$/i);
+  return m ? [m[1], m[2]] : [s, t];
+}
+const RE_DOC_OFICIAL = /\boficios?\b|memorando|\batas?\b|\bcertid(?:ao|oes)\b|\batestados?\b/;
+/* Redação oficial tem dois assuntos no edital: as regras gerais (e3) e os documentos, como ofício, memorando e ata (a3) */
+function docOficialTid(rt, rq) { return RE_DOC_OFICIAL.test(rt) || /mensagem|exposicao de motivos|\bavisos?\b|declarac(?:ao|oes)\b/.test(rt) || RE_DOC_OFICIAL.test(rq) ? 'a3' : 'e3'; }
 function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
   const { byTid, nameIdx } = editalIdx();
   const manual = classFromValue(getClassRule(rawSubj, rawTopic));
   if (manual && manual.tid) return manual.tid;
-  const cleanT = String(rawTopic || '').replace(/\s*\((?:Tec Concursos|Gran Questões|Extensão|Revisão IA)\)\s*$/i, '').trim();
-  const rs = normTxt(String(rawSubj || ''));
+  const [subjTxt, topicTxt] = splitRawSubj(rawSubj, cleanTopicLabel(rawTopic)), cleanT = topicTxt;
+  const rs = normTxt(subjTxt);
   const rt = normTxt(cleanT);
-  const rh = normTxt(String(rawHeader || ''));
   const rq = normTxt(String(rawQ || '').slice(0, 500));
-  const pool = [rs, rt, rh].filter(Boolean).join(' ');
+  // O cabeçalho fica de fora: traz o nome do órgão e da banca ("Fundação...") e jogava questões de Português em Administração indireta
+  const pool = [rs, rt].filter(Boolean).join(' ');
   const pick = id => byTid[id] ? id : '';
+  const oficial = nameIdx[rt]; if (oficial) return oficial === 'e3' ? pick(docOficialTid('', rq)) : oficial;
+  // Redação oficial aparece dentro de Português no Tec, mas no edital é dos Específicos
+  if (/redacao oficial|manual de redacao|padrao oficio|pronomes? de tratamento|correspondencia oficial|comunicac(?:ao|oes) oficia/.test(rs + ' ' + rt)) return pick(docOficialTid(rt, rq));
 
   // 1) PORTUGUÊS (p1..p15) — mapeia nomenclaturas do Tec Concursos por palavras-chave
   if (/portugues|lingua portuguesa/.test(rs) || rawSubj === 'Português') {
     if (/crase/.test(rt)) return pick('p14');
+    if (/fatos da lingua|\bha\s*\/\s*a\b|onde\s*\/\s*aonde|mal\s*\/\s*mau|tras\s*\/\s*traz|a medida que|por ?que|maiuscula|grafia/.test(rt) && !/acentua/.test(rt)) return pick('p3');
+    if (/nao verbal|sentidos do texto|ideias? do texto|reescrita|referenciac/.test(rt)) return pick('p1');
     if (/colocacao pronominal|proclise|enclise|mesoclise/.test(rt)) return pick('p15');
     if (/concordancia verbal/.test(rt)) return pick('p10');
     if (/concordancia nominal/.test(rt)) return pick('p11');
@@ -8636,10 +8737,12 @@ function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
     if (/pontuacao|virgula/.test(rt)) return pick('p5');
     if (/acentuacao/.test(rt)) return pick('p4');
     if (/ortografia|emprego das letras|hifen|porques/.test(rt)) return pick('p3');
-    if (/semantica|sinonimo|antonimo|paronimo|homonimo|polissemia|denotac|conotac|significac|sentido/.test(rt)) return pick('p2');
+    if (/semantica|sinonimo|antonimo|paronimo|homonimo|polissemia|denotat|denotac|conotat|conotac|significac|sentido|substituicao de palavras/.test(rt)) return pick('p2');
     if (/pronome/.test(rt)) return pick('p7');
-    if (/verbo|vozes verbais|tempos e modos/.test(rt)) return pick('p8');
-    if (/adverbio|preposicao|conjunc|conectiv|coordenac|subordinac|oracoes|periodo composto/.test(rt)) return pick('p9');
+    if (/\bverbos?\b|vozes verbais|tempos e modos|conjugac|flex(?:ao|oes) verba|tempos (?:compostos|verbais)|modos verbais/.test(rt)) return pick('p8');
+    if (/periodo composto|coordenac|subordinac|oracoes (?:coordenadas|subordinadas|reduzidas)/.test(rt)) return pick('pb2') || pick('p9');
+    if (/frase, oracao|sujeito|predica|termos da oracao|objeto direto|objeto indireto|adjunto|aposto|vocativo|analise sintatica/.test(rt)) return pick('pb1');
+    if (/adverbio|preposicao|conjunc|conectiv|oracoes/.test(rt)) return pick('p9');
     if (/substantivo|adjetivo|numeral|artigo|morfologia|classes de palavras|formacao de palavras/.test(rt)) return pick('p6');
     if (/interpretacao|compreensao|tipologia|genero|reescrita|coerencia|coesao|texto/.test(rt)) return pick('p1');
   }
@@ -8657,7 +8760,9 @@ function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
     if (/unidade.*medida|sistema metrico|conversao de unidades|comprimento|massa|capacidade|tempo/.test(rt)) return pick('m8');
     if (/volume|solidos|paralelepipedo|cubo|cilindro|geometria espacial|prisma/.test(rt)) return pick('m12');
     if (/area|perimetro|geometria plana|triangulo|quadrilatero|retangulo|circulo|circunferencia|poligono|pitagoras/.test(rt)) return pick('m11');
+    if (/progressao/.test(rt)) return ''; // PA e PG não estão no edital
     if (/estatistica|media|moda|mediana|grafico|tabela/.test(rt)) return pick('m13');
+    if (/fracao|fracoes|dizima|decima|\bmmc\b|\bmdc\b|divisibilidade|divisor|numeros primos/.test(rt)) return pick('mb1') || pick('m1');
     if (/inteiro|numeros naturais|adicao|subtracao|multiplicacao|divisao de|divisor|multiplo|primos|dizima|raciona|fracao|fracoes|decima|mmc|mdc|divisibilidade|operacoes fundamentais|conjuntos numericos|aritmetica|potenciac|radiciac/.test(rt)) return pick('m1');
     if (/problema/.test(rt)) return pick('m10');
   }
@@ -8666,11 +8771,14 @@ function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
   if (/informatica/.test(rs) || rawSubj === 'Informática') {
     if (/seguranca da informacao|malware|virus|worm|trojan|ransomware|phishing|backup|firewall|antivirus|criptografia/.test(rt)) return pick('a7');
     if (/excel|planilha|calc\b/.test(rt)) return pick('i3');
-    if (/word|editor de texto|writer/.test(rt)) return pick('i2');
-    if (/windows|sistema operacional|explorador de arquivos|atalhos do windows/.test(rt)) return pick('i1');
-    if (/correio eletronico|e-?mail|outlook|webmail|smtp|imap|pop3/.test(rt)) return pick('i4');
-    if (/internet|navegador|browser|chrome|edge|firefox|intranet|url|http|cloud|nuvem|busca/.test(rt)) return pick('i5');
+    if (/word|editor(?:es)? de textos?|writer|controlar alteracoes/.test(rt)) return pick('i2');
+    if (/windows|sistemas? operaciona|area de trabalho|explorador de arquivos|atalhos do windows/.test(rt)) return pick('i1');
+    if (/correio eletronico|e-?mail|outlook|gmail|webmail|smtp|imap|pop3|componentes da mensagem/.test(rt)) return pick('i4');
+    if (/internet|navegador|browser|chrome|edge|firefox|safari|intranet|\burl\b|http|cloud|nuvem|busca/.test(rt)) return pick('i5');
   }
+
+  // Matéria conhecida e assunto não reconhecido: melhor ficar sem assunto do que cair num assunto de outra matéria
+  if (/portugues|matematica|raciocinio logico|informatica|tecnologia da informacao/.test(rs)) return rawTid && byTid[rawTid] ? rawTid : '';
 
   // 4) ESPECÍFICOS (e1..e9, a1..a7, s1..s8) — regras de alta precisão por matéria/assunto do Tec Concursos
   if (/\bafo\b|orcament|direito financeiro|contabilidade publica|funcoes de governo|\bppa\b|\bldo\b|\bloa\b|empenho|liquidacao|restos a pagar|credito adicional|4\.?320|\blrf\b|receita publica|despesa publica|ciclo orcamentario/.test(pool)) return pick('a6');
@@ -8689,10 +8797,10 @@ function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
   if (/planta|croqui|escala|corte|fachada|projeto|desenho tecnico|manual tecnico/.test(pool)) return pick('s5');
   if (/manutencao|preventiva|corretiva|preditiva|ordem de servico|predial/.test(pool)) return pick('s4');
   if (/agenda|reuni(?:ao|oes)|evento|cerimonial|precedencia/.test(pool)) return pick('a4');
-  if (/oficio|memorando|ata\b|declaracao|certidao|atestado/.test(rt) && !/manual de redacao/.test(rt)) return pick('a3') || pick('e3');
-  if (/redacao oficial|manual de redacao|padrao oficio|pronome de tratamento|comunicacao administrativa|correspondencia/.test(pool)) return pick('e3');
+  if (/oficio|memorando|\batas?\b|declaracao|certidao|atestado/.test(rt)) return pick('a3') || pick('e3');
+  if (/comunicacao administrativa|correspondencia/.test(pool)) return pick(docOficialTid(rt, rq));
   if (/atendimento|13\.?460|ouvidoria|carta de servicos|qualidade no atendimento/.test(pool)) return pick('a1');
-  if (/relacoes interpessoais|trabalho em equipe|conflito|empatia|feedback|comunicacao verbal|escuta ativa/.test(pool)) return pick('e9');
+  if (/relacoes interpessoais|trabalho em equipe|conflito|empatia|feedback|comunicacao verbal|comunicacao na gestao|escuta ativa/.test(pool)) return pick('e9');
   if (/processo administrativo|9\.?784|fluxograma|mapeamento de processos|pdca|gestao de processos/.test(pool)) return pick('a2');
   if (/indicador|relatorio tecnico|planilha de controle|eficiencia.*eficacia.*efetividade/.test(pool)) return pick('s2');
   if (/direta e indireta|autarquia|fundacao|empresa publica|sociedade de economia mista|desconcentracao|descentralizacao|organizacao administrativa|orgaos publicos/.test(pool)) return pick('e2');
@@ -8702,8 +8810,9 @@ function matchEditalTid(rawTid, rawTopic, rawSubj, rawHeader, rawQ) {
   if (!cleanT) return '';
   if (nameIdx[rt]) return nameIdx[rt];
   if (typeof resolveTopicByName === 'function') {
-    const r = resolveTopicByName(cleanT, rawSubj || '');
-    if (r && r.topic && byTid[r.topic.id]) return r.topic.id;
+    // Só vale na mesma matéria: por palavra parecida, "Organização do Trabalho" virava Correio eletrônico
+    const r = resolveTopicByName(cleanT, rawSubj || ''), fam = normExtSubj(subjTxt) || 'Específicos';
+    if (r && r.topic && byTid[r.topic.id] && (!rs || r.topic.subj === fam)) return r.topic.id;
   }
   return '';
 }
@@ -8985,7 +9094,7 @@ const SUBJ_COLORS = { 'Português': '#7C3AED', 'Matemática': '#2563EB', 'Espec�
 function fmtHShort(min) { min = Math.round(min || 0); const h = Math.floor(min / 60), m = min % 60; return h ? (m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`) : `${m}min`; }
 /* Escreve o valor em cima de cada barra/ponto (dataset.labelFmt formata; noLabels desliga) */
 const VALUE_LABELS = { id: 'valueLabels', afterDatasetsDraw(chart, args, opts) {
-  const ctx = chart.ctx; ctx.save(); ctx.font = '600 10.5px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  const ctx = chart.ctx; ctx.save(); ctx.font = opts.font || '600 10.5px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
   chart.data.datasets.forEach((ds, i) => {
     if (ds.noLabels) return; const meta = chart.getDatasetMeta(i); if (meta.hidden) return;
     ctx.fillStyle = opts.color || '#666';
@@ -9230,8 +9339,9 @@ function renderAnalytics() {
     startExtRawCatalogReadOnly();
   }
   const box=document.getElementById('anaContent'), c1=getCss('--chart-1'), c2=getCss('--chart-2'), c3=getCss('--chart-3'), c4=getCss('--chart-4'), c5=getCss('--chart-5'), txt=getCss('--text-muted'), grid=getCss('--border');
-  ['ana1','ana2'].forEach(destroyChart);
+  ['ana1','ana2','rs1','rs2'].forEach(destroyChart);
   const vx = viewEx(), isS = vx === DEFAULT_EXAM; // tudo abaixo é do concurso escolhido no alto da página
+  if (anaTab === 'resumo') { renderResumo(box); return; }
   if (!isS && ['matriz', 'questoes', 'dominio'].includes(anaTab)) { renderAnaBySubj(box, vx); if (window.lucide) lucide.createIcons(); return; }
 
   if (anaTab==='geral') {
@@ -10251,7 +10361,7 @@ function adaptCandidates() {
   const lastQ = {}, bumpQ = (t, d) => { if (t && d && d <= today && !(lastQ[t] > d)) lastQ[t] = d; };
   const Q = {}, addQ = (t, ts, n, a) => { if (t && n > 0) (Q[t] = Q[t] || []).push([ts, n, a]); };
   (state.customSessions || []).forEach(s => bump(s.tid, s.date));
-  (state.qLog || []).forEach(e => { bump(e.tid, e.d); if (e.tid && (e.real || e.src === 'sessao')) addQ(e.tid, entryTs(e), e.n, e.a); if (e.n > 0) bumpQ(e.tid, e.d); Object.entries(e.tt || {}).forEach(([t, v]) => { bump(t, e.d); bumpQ(t, e.d); if (e.real && !e.tid) addQ(t, entryTs(e), v[0], v[1]); }); });
+  qLogSimAssuntos().forEach(e => { bump(e.tid, e.d); if (e.tid && (e.real || e.src === 'sessao')) addQ(e.tid, entryTs(e), e.n, e.a); if (e.n > 0) bumpQ(e.tid, e.d); Object.entries(e.tt || {}).forEach(([t, v]) => { bump(t, e.d); bumpQ(t, e.d); if (e.real && !e.tid) addQ(t, entryTs(e), v[0], v[1]); }); });
   const names = {}; errs.concat(revs).forEach(r => { if (!r.tid) (names[normTxt(r.topic)] = names[normTxt(r.topic)] || []).push(r); });
   exs.forEach(ex => {
     const T = examMats(ex) ? examTopicList(ex) : ex === DEFAULT_EXAM ? stats.filter(t => inExam(t, ex)) : [], P = {}; if (!T.length) return;
@@ -10285,7 +10395,7 @@ function adaptPlanned(ate) {
 }
 let _ad = null;
 /* Monta a proposta. dias: 1 (hoje) ou 7; min: tempo livre de hoje que a pessoa informou; troca: refazer as sugestões anteriores que ainda não foram feitas */
-function buildAdaptivePlan(dias, min, troca) {
+function buildAdaptivePlan(dias, min, troca, keys) { // keys: só estes assuntos (vem do Resumo)
   const today = getTodayISO(), ate = addDaysISO(today, dias - 1), C = activityContext(), cands = adaptCandidates(), byKey = {}, goal = dailyGoalMin();
   cands.forEach(c => { byKey[c.key] = c; });
   const planned = adaptPlanned(ate).map(x => { const d = describeActivity(x.it, C); return Object.assign(x, { d, key: d.tid || (d.ct && d.ct.t.id) ? adaptKey(d.tid || d.ct.t.id) : '' }); });
@@ -10293,18 +10403,21 @@ function buildAdaptivePlan(dias, min, troca) {
   const busy = new Set(planned.filter(x => x.key && !sai.has(x.it.id)).map(x => x.key)), solta = date => antigas.reduce((s, x) => s + (troca && x.date === date && !x.late ? Number(x.it.min) || 0 : 0), 0);
   const used = Math.round(getCombinedDayMin('ALL')[today] || 0), livre = Math.max(0, goal - used - plannedMinOn(today) + solta(today)), hojeMin = min == null ? Math.floor(livre / 5) * 5 : Math.max(0, min);
   const days = []; for (let i = 0; i < dias; i++) { const date = addDaysISO(today, i); days.push({ date, free: i ? Math.max(0, goal - plannedMinOn(date) + solta(date)) : hojeMin }); }
-  const abertos = cands.filter(c => !c.learned && !busy.has(c.key)), list = adaptFill(abertos, days);
+  const abertos = cands.filter(c => !c.learned && !busy.has(c.key) && (!keys || keys.includes(c.key))), list = adaptFill(abertos, days);
+  if (keys && list.length) abertos.filter(c => !list.some(l => l.key === c.key)).forEach(c => list.push(Object.assign({}, c, { date: today, extra: true, fora: true })));
   // Dia cheio: mostra o que mais ajudaria, desmarcado, para a pessoa decidir
   if (!list.length && days.every(d => d.free < 20)) list.push(...abertos.sort((a, b) => b.score - a.score).slice(0, 3).map(c => Object.assign({}, c, { date: today, extra: true })));
-  const tirar = planned.filter(x => !x.it.done && !sai.has(x.it.id) && x.key && byKey[x.key] && byKey[x.key].learned && ['Teoria', 'Treinamento'].includes(x.d.tipo) && x.d.status !== 'Em andamento').map(x => Object.assign(x, { why: byKey[x.key].why }));
-  return { dias, troca: !!troca, hojeMin, days, list, tirar, antigas, learned: cands.filter(c => c.learned), total: cands.length, livre, goal, left: cands.map(c => c.left).filter(v => v != null).sort((a, b) => a - b)[0] };
+  const tirar = keys ? [] : planned.filter(x => !x.it.done && !sai.has(x.it.id) && x.key && byKey[x.key] && byKey[x.key].learned && ['Teoria', 'Treinamento'].includes(x.d.tipo) && x.d.status !== 'Em andamento').map(x => Object.assign(x, { why: byKey[x.key].why }));
+  return { cands, busy, dias, troca: !!troca, hojeMin, days, list, tirar, antigas, learned: cands.filter(c => c.learned), total: cands.length, livre, goal, left: cands.map(c => c.left).filter(v => v != null).sort((a, b) => a - b)[0] };
 }
-function openAdaptivePlan(dias, min, troca) {
+let _adKeys = null;
+function openAdaptivePlan(dias, min, troca, keys) { // keys: lista de assuntos, ou 1 para manter a lista anterior
+  _adKeys = keys === 1 ? _adKeys : keys || null;
   if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
-  const A = _ad = buildAdaptivePlan(dias || 1, min, troca), today = getTodayISO(), re = (d, m, t) => `openAdaptivePlan(${d},${m},${t})`, mv = "Number(document.getElementById('adMin').value)||0";
+  const A = _ad = buildAdaptivePlan(dias || 1, min, troca, _adKeys), today = getTodayISO(), re = (d, m, t) => `openAdaptivePlan(${d},${m},${t},1)`, mv = "Number(document.getElementById('adMin').value)||0";
   if (!A.total) { openModal(`<h3 style="font-size:17px;margin-bottom:8px;">Montar meu plano</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px;">Para sugerir o que estudar, preciso dos assuntos do edital de ${escHtml(examName(curExam()))}${examMats(curExam()) ? ' e de uma prova que ainda não passou' : ''}.</p><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn btn-outline" onclick="closeModal()">Fechar</button><button class="btn btn-primary" onclick="closeModal();goView('materias')">Abrir matérias</button></div>`); return; }
   let ld = '';
-  const rows = A.list.map((c, i) => { const h = c.date === ld ? '' : `<div class="act-subj">${c.date === today ? 'Hoje' : `${getWeekdayShortBR(c.date)}, ${fmtDateBR(c.date).slice(0, 5)}`}</div>`; ld = c.date;
+  const rows = A.list.map((c, i) => { const h = c.fora ? (ld === 'fora' ? '' : '<div class="act-subj">Não coube no tempo livre (marque se quiser pôr hoje)</div>') : c.date === ld ? '' : `<div class="act-subj">${c.date === today ? 'Hoje' : `${getWeekdayShortBR(c.date)}, ${fmtDateBR(c.date).slice(0, 5)}`}</div>`; ld = c.fora ? 'fora' : c.date;
     return `${h}<label class="ad-row"><input type="checkbox" data-ad="${i}" ${c.extra ? '' : 'checked'} onchange="adSum()" /><span><strong>${escHtml(c.topic)}</strong><span class="ad-meta">${escHtml(c.subj)} · ${c.tipo} · ${c.min} min${examTag({ exam: c.exam })}</span><span class="ad-why">Por quê: ${escHtml(c.why)}</span></span></label>`; }).join('');
   const vazio = A.days.every(d => d.free < 20) ? `Seu tempo ${A.dias > 1 ? 'dos próximos dias' : 'de hoje'} já está ocupado com o que você planejou. Se sobrar tempo, isto é o que mais ajuda agora:` : 'Nada novo para sugerir: os assuntos já estão no seu plano ou você já aprendeu.';
   openModal(`<h3 style="font-size:17px;margin-bottom:4px;">Montar meu plano</h3>
@@ -10319,6 +10432,177 @@ function openAdaptivePlan(dias, min, troca) {
     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal()">Não mudar nada</button><button class="btn btn-primary" id="adOk" onclick="applyAdaptivePlan()">Confirmar</button></div>`);
   adSum();
 }
+/* ==================== RESUMO DO DESEMPENHO ====================
+   Só lê os dados: compara o período escolhido com o anterior e termina no que estudar. Contas fixas, sem IA. */
+/* p: 'hoje', um número de dias ou 'datas'. "Hoje" compara com os 7 dias antes, porque ontem sozinho engana */
+function resumoPeriodo(p, today, de, ate) {
+  const add = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  if (p === 'hoje') return { de: today, ate: today, dias: 1, pde: add(today, -7), pate: add(today, -1), pdias: 7 };
+  if (p === 'datas') { de = de || today; ate = ate || today; if (de > ate) [de, ate] = [ate, de]; if (ate > today) ate = today; if (de > ate) de = ate; } else { ate = today; de = add(today, 1 - p); }
+  const dias = Math.round((new Date(ate + 'T12:00:00Z') - new Date(de + 'T12:00:00Z')) / 86400000) + 1;
+  return { de, ate, dias, pde: add(de, -dias), pate: add(de, -1), pdias: dias };
+}
+/* v e antes: [certas, feitas]. Com poucas questões não diz que subiu nem que caiu */
+function resumoTrend(v, antes, minN, minPts) {
+  if (!v || !antes || v[1] < minN || antes[1] < minN) return { dir: null };
+  const pts = Math.round(v[0] / v[1] * 100) - Math.round(antes[0] / antes[1] * 100);
+  return { dir: pts >= minPts ? 'sobe' : pts <= -minPts ? 'cai' : 'igual', pts };
+}
+/* Motivo do erro → grupo. "Falta de conhecimento" é o que o site põe sozinho ao importar: só vale se a pessoa marcou */
+function resumoCausa(mot, marcou) {
+  if (/^(Desatenção|Interpretação d)/.test(mot)) return 'atencao';
+  if (/^Falha de memorização/.test(mot)) return 'memoria';
+  if (/^Erro de cálculo/.test(mot)) return 'conta';
+  if (/^Acertei com dúvida/.test(mot)) return 'duvida';
+  if (/^Confusão/.test(mot) || (marcou && /^Falta de conhecimento/.test(mot))) return 'conceito';
+  return '';
+}
+/* Por que um assunto (ou matéria) pede atenção. x: { v: [certas, feitas] no período, antes: [certas, feitas], tudo: idem, minN, rep: erros repetidos, dias: sem questão real, rev: dias da revisão atrasada, nunca, peso }
+   Só fala de acerto com pelo menos minN questões reais */
+function resumoAtencao(x) {
+  const m = [], pc = v => Math.round(v[0] / v[1] * 100), ok = v => !!v && v[1] >= x.minN, base = ok(x.v) ? x.v : ok(x.tudo) ? x.tudo : null; let s = 0;
+  if (ok(x.v) && ok(x.antes)) { const d = pc(x.antes) - pc(x.v); if (d >= 10) { m.push(['cai', `▼ caiu de ${pc(x.antes)}% para ${pc(x.v)}%`, 'danger']); s += 50 + d; } }
+  if (base && pc(base) < 70) { m.push(['baixo', `acerto de ${pc(base)}% em ${base[1]} questões reais`, pc(base) < 60 ? 'danger' : 'warn']); s += 40 + (70 - pc(base)); }
+  if (x.rep) { m.push(['erros', x.rep === 1 ? '1 erro repetido' : `${x.rep} erros repetidos`, 'danger']); s += 20 + Math.min(20, x.rep * 4); }
+  if (x.nunca) { m.push(['nunca', 'nenhuma questão real registrada', 'warn']); s += 18; }
+  else if (x.dias >= 7) { m.push(['parado', `há ${x.dias} dias sem questão real`, 'warn']); s += 10 + Math.min(20, x.dias); }
+  if (x.rev >= 3) { m.push(['rev', `revisão atrasada há ${x.rev} dias`, 'warn']); s += 8 + Math.min(12, x.rev); }
+  return { m, score: m.length ? s + (x.peso || 0) : 0 };
+}
+const RS_GRUPOS = [['cai', 'Caindo', 'Releia a teoria e refaça os erros antes de fazer questões novas.'], ['baixo', 'Acerto baixo', 'Volte ao ponto que você mais erra e faça poucas questões, com calma.'], ['erros', 'Erros repetidos', 'Refaça esses erros explicando o motivo da resposta certa.'], ['parado', 'Muito tempo sem questões', 'Faça de 5 a 10 questões reais para não esquecer.'], ['rev', 'Revisão atrasada', 'Faça a revisão antes de seguir para assunto novo.'], ['nunca', 'Sem questão real', 'Comece com 5 questões reais para saber como você está.']];
+const RS_CAUSA = {
+  atencao: ['atenção ou leitura do enunciado', 'Leia a pergunta duas vezes e marque palavras como "exceto" e "incorreta" antes de responder.'],
+  conceito: ['não saber ou confundir o conceito', 'Volte à teoria desses assuntos antes de fazer mais questões.'],
+  memoria: ['esquecimento', 'Faça revisões curtas em dias diferentes, tentando lembrar antes de olhar.'],
+  conta: ['erro de conta', 'Refaça a conta no papel, sem pressa, e confira o resultado.'],
+  duvida: ['dúvida ou chute', 'Refaça essas questões explicando por que cada alternativa está errada.']
+};
+let _rs = { p: 7, de: '', ate: '' }, _rsKeys = [], _rsG = '', _rsAt = [], _rsPts = [], _rsDia = '';
+function setResumo(p) { _rsDia = ''; if (p === 'datas' && !_rs.de) { const R = resumoPeriodo(_rs.p, getTodayISO()); _rs.de = R.de; _rs.ate = R.ate; } _rs.p = p; renderAnalytics(); }
+function setResumoData(k, v) { if (v) { _rsDia = ''; _rs[k] = v; renderAnalytics(); } }
+function openResumo(p) { _rsDia = ''; _rs.p = p; goView('desempenho'); const b = document.getElementById('anaTabResumo'); if (b) setAnaTab('resumo', b); }
+/* Tudo aqui conta só questões reais, as mesmas da aba Questões e da nota prevista */
+function resumoDias(vx) { const m = {}; getRealQLog(vx).forEach(e => { const v = m[e.d] || (m[e.d] = [0, 0]); v[0] += e.a; v[1] += e.n; }); return m; }
+function resumoSoma(m, de, ate) { return Object.entries(m).reduce((s, [d, v]) => { if (d >= de && d <= ate) { s[0] += v[0]; s[1] += v[1]; } return s; }, [0, 0]); }
+function resumoMat(e, vx) { return e.mat || (scopeHasSetec(vx) && e.subj === 'Informática' ? 'Específicos' : e.subj) || 'Sem matéria'; }
+/* Acertos por matéria e por assunto entre duas datas; "solto" = matérias com questões que não guardaram o assunto */
+function resumoPartes(de, ate, vx) {
+  const S = {}, T = {}, solto = new Set(), add = (M, k, a, n) => { const v = M[k] || (M[k] = [0, 0]); v[0] += a; v[1] += n; };
+  getRealQLog(vx).forEach(e => { if (e.d >= de && e.d <= ate) add(S, resumoMat(e, vx), e.a, e.n); });
+  getRealQLogAssuntos('ALL').forEach(e => {
+    if (e.d < de || e.d > ate) return; const tt = Object.entries(e.tt || {});
+    if (e.tid) add(T, adaptKey(e.tid), e.a, e.n); else tt.forEach(([t, v]) => add(T, adaptKey(t), v[1], v[0]));
+    if (!inScope(e, vx)) return;
+    if (!e.tid && tt.reduce((s, [, v]) => s + v[0], 0) < e.n) solto.add(e.subj);
+  });
+  return { S, T, solto };
+}
+function resumoGeral(R, vx) {
+  const Q = resumoDias(vx), ini = Object.keys(Q).sort()[0], cheio = !!ini && R.pde >= ini; // sem o período anterior inteiro registrado, não compara
+  const v = resumoSoma(Q, R.de, R.ate), antes = resumoSoma(Q, R.pde, R.pate), t = cheio ? resumoTrend(v, antes, 10, 5) : { dir: null }, pct = v[1] ? Math.round(v[0] / v[1] * 100) : null;
+  const quando = R.ate !== getTodayISO() ? 'no período' : R.dias === 1 ? 'hoje' : `nos últimos ${R.dias} dias`, ref = R.dias === R.pdias ? (R.dias === 1 ? 'no dia anterior' : `nos ${R.dias} dias anteriores`) : 'nos 7 dias anteriores', pts = Math.abs(t.pts || 0);
+  const frase = !v[1] ? `Nenhuma questão real registrada ${quando}.` : `${t.dir === 'sobe' ? 'Você está subindo' : t.dir === 'cai' ? 'Seu acerto caiu' : t.dir === 'igual' ? 'Você está estável' : 'Seu acerto'}: ${pct}% ${quando}${t.dir === 'sobe' || t.dir === 'cai' ? `, ${pts} pontos a ${t.dir === 'sobe' ? 'mais' : 'menos'} que ${ref}` : ''}.`;
+  return { Q, v, antes, cheio, t, pct, frase, ref, quando };
+}
+/* Barras por matéria. todas: mostra também as do edital que estão sem questões */
+function resumoMats(S, antes, vx, todas) {
+  const M = !viewAll() && examMats(vx), base = M ? M.map(x => [x.nome, x.curto, x.col]) : scopeHasSetec(vx) ? SUBJ3.map(([s, c]) => [s, s, c]) : [], extra = Object.keys(S).filter(s => !base.some(b => b[0] === s)).map(s => [s, s, '#94A3B8']);
+  return base.concat(extra).filter(b => todas || S[b[0]]).map(([s, lbl, col]) => { const v = S[s] || [0, 0], p = v[1] ? Math.round(v[0] / v[1] * 100) : 0;
+    return matBar({ col, lbl }, v[1] ? `${resumoSeta(resumoTrend(v, antes[s], 5, 5))} <strong style="font-size:18px;color:${accColor(p)};">${p}%</strong>` : '<span class="badge danger rs-b">sem questões</span>', p, accColor(p), v[1] ? `<div class="tabular" style="font-size:13px;color:var(--text-muted);margin-top:4px;">${v[0]} certas de ${v[1]} questões reais</div>` : ''); }).join('');
+}
+/* Lista de pontos de atenção: matérias e assuntos, do mais grave para o menos */
+function resumoPontos(R, vx, cands, cur, oldS, F, errs) {
+  const hoje = getTodayISO(), desde = d => Math.round((new Date(hoje + 'T12:00:00Z') - new Date(d + 'T12:00:00Z')) / 86400000), A = resumoPartes('0000', R.pate, vx), Z = resumoPartes('0000', R.ate, vx), ult = {}, ultS = {}, max = (M, k, d) => { if (!(M[k] >= d)) M[k] = d; };
+  getRealQLogAssuntos('ALL').forEach(e => { (e.tid ? [e.tid] : Object.keys(e.tt || {}).filter(t => e.tt[t][0] > 0)).forEach(t => max(ult, adaptKey(t), e.d)); if (inScope(e, vx)) max(ultS, resumoMat(e, vx), e.d); });
+  const rev = {}, nomes = {}; cands.forEach(c => { nomes[normTxt(c.topic)] = c.key; });
+  const chave = r => r.tid ? adaptKey(r.tid) : nomes[normTxt(r.topic)];
+  getAllReviews().forEach(r => { if (r.status !== 'overdue' || !r.due) return; const k = chave(r), n = desde(r.due); if (k && !(rev[k] >= n)) rev[k] = n; });
+  const rep = {}; errs.forEach(e => { if (isErrPend(e) && getErrorAttempts(e) >= 2) { const k = chave(e); if (k) rep[k] = (rep[k] || 0) + 1; } });
+  const nunca = new Set(F.nunca.map(c => c.key)), out = [];
+  Object.keys(Z.S).forEach(s => { const r = resumoAtencao({ v: cur.S[s], antes: oldS[s], tudo: Z.S[s], minN: 10, dias: desde(ultS[s]), peso: 15 }); if (r.m.length) out.push(Object.assign(r, { nome: s, sub: 'Matéria toda' })); });
+  cands.filter(c => !c.disc).forEach(c => { const k = c.key, r = resumoAtencao({ v: cur.T[k], antes: A.T[k], tudo: Z.T[k], minN: 5, rep: rep[k] || 0, dias: ult[k] ? desde(ult[k]) : null, rev: rev[k] || 0, nunca: nunca.has(k), peso: Math.max(0, Math.min(15, (c.score || 0) / 6)) }); if (r.m.length) out.push(Object.assign(r, { nome: c.topic, sub: c.mat || c.subj, tid: c.tid, exam: c.exam })); });
+  const sobe = cands.map(c => ({ c, v: cur.T[c.key], a: A.T[c.key] })).filter(x => resumoTrend(x.v, x.a, 5, 10).dir === 'sobe').map(x => `${qdNome(x.c.topic)} (de ${Math.round(x.a[0] / x.a[1] * 100)}% para ${Math.round(x.v[0] / x.v[1] * 100)}%)`);
+  return { L: out.sort((a, b) => b.score - a.score), sobe, temAntes: Object.keys(A.S).length > 0 };
+}
+function resumoPontosHtml() {
+  const L = _rsAt.filter(x => !_rsG || x.m.some(m => m[0] === _rsG)), n = g => _rsAt.filter(x => x.m.some(m => m[0] === g)).length, chip = (g, t, q) => `<button class="btn ${_rsG === g ? 'btn-primary' : 'btn-outline'}" aria-pressed="${_rsG === g}" onclick="setResumoGrupo('${g}')">${t} <strong class="tabular">${q}</strong></button>`;
+  const row = x => { const p = _rsG || x.m[0][0], d = (RS_GRUPOS.find(g => g[0] === p) || [])[2]; return `<div class="rs-row rs-at"><div><strong>${escHtml(qdNome(x.nome))}</strong>${x.tid ? examTag({ exam: x.exam }) : ''}<div style="font-size:13px;color:var(--text-muted);">${escHtml(x.sub)}</div><div class="rs-tags">${x.m.map(m => `<span class="badge ${m[2]} rs-b">${m[1]}</span>`).join('')}</div><div class="rs-dica">→ ${d}</div></div>${x.tid ? `<button class="btn btn-soft btn-sm" style="font-size:13px;" aria-label="Abrir ${escHtml(x.nome)}" onclick="openTopicActionModal('${x.tid}')">Abrir</button>` : ''}</div>`; };
+  return `<div class="rs-chips">${chip('', 'Todos', _rsAt.length)}${RS_GRUPOS.filter(g => g[0] === 'cai' || n(g[0])).map(g => chip(g[0], g[1], n(g[0]))).join('')}</div>${L.length ? `<div class="rs-list">${L.slice(0, 6).map(row).join('')}</div>` : '<div style="font-size:15px;line-height:1.5;">Nada caindo 10 pontos ou mais neste período. Só dá para dizer quando há pelo menos 5 questões reais do assunto agora e 5 antes.</div>'}${L.length > 6 ? `<details style="margin-top:4px;"><summary style="cursor:pointer;font-size:14px;font-weight:700;padding:8px 0;">Ver os outros ${L.length - 6}</summary><div class="rs-list">${L.slice(6).map(row).join('')}</div></details>` : ''}`;
+}
+function setResumoGrupo(g) { _rsG = g; const el = document.getElementById('rsPontos'); if (el) el.innerHTML = resumoPontosHtml(); }
+/* Clique num dia dos gráficos: acerto por matéria só daquele dia. Clicar de novo fecha */
+function resumoDia(i) {
+  const el = document.getElementById('rsDia'), b = _rsPts[i]; if (!el) return; const k = b ? b.ini + '|' + b.fim : ''; _rsDia = !b || _rsDia === k ? '' : k;
+  const c = charts.rs2, c1 = getCss('--chart-1'); if (c) { c.data.datasets[0].backgroundColor = _rsPts.map(p => !_rsDia || p.ini + '|' + p.fim === _rsDia ? c1 : c1 + '55'); c.update('none'); }
+  if (!_rsDia) { el.innerHTML = ''; return; }
+  const vx = viewEx(), P = resumoPartes(b.ini, b.fim, vx), um = b.ini === b.fim, nome = um ? fmtDateBR(b.ini) : `${fmtDateBR(b.ini)} a ${fmtDateBR(b.fim)}`, nm = {}; adaptCandidates().forEach(c => { nm[c.key] = c.topic; });
+  const T = Object.entries(P.T).filter(([k, v]) => nm[k] && v[1]).sort((x, y) => x[1][0] / x[1][1] - y[1][0] / y[1][1] || y[1][1] - x[1][1]);
+  el.innerHTML = `<div class="card"><div class="card-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;"><div><div class="card-title">${nome}</div><div style="font-size:14px;">${b.v[1] ? `${b.v[1]} ${b.v[1] === 1 ? 'questão real' : 'questões reais'} · <strong>${Math.round(b.v[0] / b.v[1] * 100)}%</strong> de acerto` : 'Nenhuma questão real registrada.'}</div></div><div class="xm-row">${b.v[1] ? `<button class="btn btn-soft btn-sm" onclick="_rs.de='${b.ini}';_rs.ate='${b.fim}';setResumo('datas')">Ver o resumo só ${um ? 'deste dia' : 'destes dias'}</button>` : ''}<button class="btn btn-outline btn-sm" onclick="resumoDia(-1)">Fechar</button></div></div>${resumoMats(P.S, {}, vx, false)}${T.length ? `<div style="font-size:14px;font-weight:700;margin-top:6px;">Assuntos registrados</div><div class="rs-tags">${T.map(([k, v]) => `<span class="badge ${v[0] / v[1] >= 0.8 ? 'success' : v[0] / v[1] >= 0.6 ? 'warn' : 'danger'} rs-b">${escHtml(qdNome(nm[k]))}: ${v[0]} de ${v[1]}</span>`).join('')}</div>` : ''}</div>`;
+}
+function resumoSeta(t) { return !t.dir ? '' : t.dir === 'igual' ? '<span class="badge neutral rs-b">estável</span>' : `<span class="badge ${t.dir === 'sobe' ? 'success' : 'danger'} rs-b">${t.dir === 'sobe' ? '▲ subiu' : '▼ caiu'} ${Math.abs(t.pts)} pontos</span>`; }
+/* Assuntos do edital sem nenhuma questão real até hoje */
+function resumoFaltam(cands, vx) {
+  const P = resumoPartes('0000', '9999', vx), ja = new Set(Object.keys(P.T)); let semAssunto = P.solto;
+  if (scopeHasSetec(vx)) { const C = getRealTopicCoverage(); C.rows.forEach(r => { if (r.n > 0) ja.add(adaptKey(r.t.id)); }); semAssunto = new Set(Object.keys(C.unlinkedBySubj).filter(s => C.unlinkedBySubj[s].n > 0)); }
+  const L = cands.filter(c => !c.disc).sort((a, b) => (b.score || 0) - (a.score || 0));
+  return { total: L.length, solto: [...semAssunto], nunca: L.filter(c => !ja.has(c.key)) };
+}
+function renderResumo(box) {
+  const today = getTodayISO(), vx = viewEx(), R = resumoPeriodo(_rs.p, today, _rs.de, _rs.ate), G = resumoGeral(R, vx), A = buildAdaptivePlan(7), pl = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+  const cur = resumoPartes(R.de, R.ate, vx), old = G.cheio ? resumoPartes(R.pde, R.pate, vx) : { S: {}, T: {} }, tudo = resumoPartes('0000', '9999', vx).T, F = resumoFaltam(A.cands, vx);
+  const card = (t, sub, h) => `<div class="card"><div class="card-header" style="margin-bottom:8px;"><div><div class="card-title">${t}</div>${sub ? `<div style="font-size:13px;color:var(--text-muted);line-height:1.45;">${sub}</div>` : ''}</div></div>${h}</div>`, bdg = (t, c) => `<span class="badge ${c} rs-b">${t}</span>`;
+  const tile = (l, v, sub, col) => `<div class="rs-tile"><div style="font-size:13px;font-weight:700;color:var(--text-muted);">${l}</div><div class="font-display tabular" style="font-size:30px;font-weight:800;line-height:1.25;${col ? `color:${col};` : ''}">${v}</div><div style="font-size:13px;line-height:1.6;">${sub}</div></div>`;
+  // Gráficos: por dia até 14 dias, depois em grupos de 7 dias ou mais. Em "Hoje", mostra a última semana
+  const bde = R.dias === 1 ? addDaysISO(R.ate, -6) : R.de, bn = R.dias === 1 ? 7 : R.dias, passo = bn <= 15 ? 1 : Math.max(7, Math.ceil(bn / 12)), pts = [];
+  for (let fim = R.ate; fim >= bde; fim = addDaysISO(fim, -passo)) { const x = addDaysISO(fim, 1 - passo), ini = x < bde ? bde : x; pts.unshift({ ini, fim, v: resumoSoma(G.Q, ini, fim) }); }
+  while (pts.length > 1 && passo > 1 && !pts[0].v[1]) pts.shift(); // semanas de antes do primeiro registro
+  const por = passo === 1 ? 'por dia' : `a cada ${passo} dias`;
+  // Por matéria: todas do edital aparecem, até as que estão sem questões
+  const mats = resumoMats(cur.S, old.S, vx, true);
+  // Prioridades: mesma conta do "Montar meu dia"; os motivos viram etiquetas e o acerto mostrado é só de questões reais
+  const top = A.cands.filter(c => !c.learned && !c.disc).sort((a, b) => b.score - a.score).slice(0, 3); _rsKeys = top.filter(c => !A.busy.has(c.key)).map(c => c.key);
+  const prox = top.map((c, i) => { const v = tudo[c.key], w = String(c.why || '').split(' · ').filter(x => x && !(/%/.test(x) && /quest/.test(x)));
+    return `<div class="rs-pri"><span class="rs-n">${i + 1}</span><div><strong>${escHtml(qdNome(c.topic))}</strong>${examTag({ exam: c.exam })}<div style="font-size:13px;color:var(--text-muted);">${escHtml(c.mat || c.subj)} · ${c.tipo}</div><div class="rs-tags">${v ? bdg(`${Math.round(v[0] / v[1] * 100)}% em ${pl(v[1], 'questão real', 'questões reais')}`, v[0] / v[1] >= 0.8 ? 'success' : v[0] / v[1] >= 0.6 ? 'warn' : 'danger') : ''}${w.map(x => bdg(escHtml(x), /erro/.test(x) ? 'danger' : 'neutral')).join('')}${A.busy.has(c.key) ? bdg('✓ já está no plano', 'success') : ''}</div></div></div>`; }).join('');
+  // Atenção: por matéria e por assunto, só com questões reais
+  const real = {}; getAllQuestions().forEach(q => { if (q.real === true) real[q.id] = 1; });
+  const errs = getAllErrors().filter(e => inScope(e, vx) && real[e.qid]), by = {}; let com = 0, sem = 0;
+  errs.filter(e => e.date >= R.de && e.date <= R.ate).forEach(e => { const g = resumoCausa(String(e.mot || ''), !!(state.errorMotOverrides || {})[e.id]); if (g) { by[g] = (by[g] || 0) + 1; com++; } else sem++; });
+  const P = resumoPontos(R, vx, A.cands, cur, old.S, F, errs); _rsAt = P.L; if (_rsG && _rsG !== 'cai' && !_rsAt.some(x => x.m.some(m => m[0] === _rsG))) _rsG = '';
+  const linha = (h, b) => `<div class="rs-row"><div>${h}</div>${b || ''}</div>`, at = P.sobe.length ? [linha(`<strong>Melhorando:</strong> ${escHtml(P.sobe.slice(0, 3).join(', '))}`, bdg('▲ subindo', 'success'))] : [];
+  const cs = Object.entries(by).sort((a, b) => b[1] - a[1])[0]; if (cs) at.push(linha(`<strong>Motivo mais comum: ${RS_CAUSA[cs[0]][0]}</strong><div style="font-size:14px;">${RS_CAUSA[cs[0]][1]}</div>`, bdg(`${cs[1]} de ${pl(com, 'erro', 'erros')}`, 'warn')));
+  const ver = '<button class="btn btn-soft btn-sm" style="font-size:13px;" onclick="goView(\'erros\')">Ver erros</button>';
+  if (sem) at.push(linha(`<strong>${pl(sem, 'erro novo', 'erros novos')}</strong> sem o motivo marcado`, ver));
+  const avisos = [!P.temAntes ? 'Neste período não há questões de antes para comparar. Para ver o que está caindo, escolha menos dias.' : '', F.solto.length ? `Parte das suas questões de ${escHtml(F.solto.join(', '))} não guardou o assunto. Elas contam na matéria, mas não no assunto: você pode já ter feito algum que aparece como parado ou sem questão.` : ''].filter(Boolean).map(t => `<div style="font-size:13px;line-height:1.5;margin-top:10px;color:var(--text-muted);">${t}</div>`).join('');
+  const chip = (p, t) => `<button class="btn ${_rs.p === p ? 'btn-primary' : 'btn-outline'} btn-sm" aria-pressed="${_rs.p === p}" onclick="setResumo(${typeof p === 'number' ? p : `'${p}'`})">${t}</button>`, dt = (k, l) => `<label class="xm-lab" style="font-size:14px;">${l} <input class="input" type="date" max="${today}" value="${R[k]}" style="width:auto;" onchange="setResumoData('${k}',this.value)" /></label>`;
+  const antesQ = !G.cheio ? 'ainda sem período anterior' : R.dias === 1 && R.pdias === 7 ? `média antes: ${Math.round(G.antes[1] / 7)} por dia` : `antes: ${G.antes[1]}`;
+  box.innerHTML = `<div class="xm-row" style="margin-bottom:14px;">${chip('hoje', 'Hoje')}${chip(7, '7 dias')}${chip(15, '15 dias')}${chip(30, '30 dias')}${chip('datas', 'Escolher datas')}${_rs.p === 'datas' ? dt('de', 'De') + dt('ate', 'até') : ''}</div>
+    <div class="card" style="margin-bottom:14px;"><div style="font-size:18px;font-weight:700;line-height:1.45;margin-bottom:12px;">${G.frase}</div>
+      <div class="rs-tiles">${tile('Questões reais', fmtInt(G.v[1]), antesQ)}${tile('Acerto', G.pct == null ? '—' : G.pct + '%', resumoSeta(G.t) || (G.v[1] ? 'sem comparação ainda' : ''), G.pct == null ? '' : accColor(G.pct))}${F.total ? tile('Assuntos sem questão real registrada', F.nunca.length, `de ${F.total} do edital`, F.nunca.length ? 'var(--danger)' : 'var(--success)') : ''}</div></div>
+    <div class="grid-2" style="margin-bottom:14px;">${card('Acerto em questões reais', `${por} · linha verde = meta de 90%${pts.some(b => b.v[1] && b.v[1] < 5) ? ' · com menos de 5 questões não entra na linha' : ''}`, '<div class="chart-box" style="height:220px;"><canvas id="chartRs1"></canvas></div>')}${card('Questões reais feitas', `${por} · toque numa barra para ver as matérias`, '<div class="chart-box" style="height:220px;"><canvas id="chartRs2"></canvas></div>')}</div>
+    <div id="rsDia"></div>
+    <div class="grid-2" style="margin-bottom:14px;align-items:start;">${prox ? card('O que estudar agora', 'Do mais urgente para o menos urgente', prox + (_rsKeys.length ? '<button class="btn btn-primary" style="margin-top:12px;" onclick="openAdaptivePlan(7,null,false,_rsKeys)">Colocar no meu plano</button>' : '')) : ''}${mats ? card('Por matéria', `Questões reais ${G.quando}`, mats) : ''}</div>
+    ${card('Pontos de atenção', 'Só questões reais, do mais grave para o menos. Toque num grupo para filtrar.', (_rsAt.length ? `<div id="rsPontos">${resumoPontosHtml()}</div><button class="btn btn-soft" style="margin:12px 0;" onclick="openQDay()">Dividir questões de hoje</button>` : '<div style="font-size:15px;line-height:1.5;">Nenhum ponto de atenção agora.</div>') + at.join('') + avisos)}`;
+  if (typeof Chart === 'undefined') return;
+  const c1 = getCss('--chart-1'), txt = getCss('--text'), mut = getCss('--text-muted'), grid = getCss('--border'), d5 = d => fmtDateBR(d).slice(0, 5), lb = pts.map(b => b.ini === b.fim ? d5(b.ini) : [d5(b.ini), 'a ' + d5(b.fim)]), pc = pts.map(b => b.v[1] >= 5 ? Math.round(b.v[0] / b.v[1] * 100) : null), muitos = pts.length > 8 && innerWidth < 700;
+  _rsPts = pts; const noDia = (ev, ch) => (ch.getElementsAtEventForMode(ev, 'index', { intersect: false }, true)[0] || {}).index;
+  const opt = (y, tip) => ({ responsive: true, maintainAspectRatio: false, onClick: (ev, els, ch) => { const i = noDia(ev, ch); if (i != null) resumoDia(i); }, onHover: ev => { if (ev.native) ev.native.target.style.cursor = 'pointer'; }, layout: { padding: { top: 18, right: 10 } }, plugins: { legend: { display: false }, valueLabels: { color: txt, font: '700 13px Inter, system-ui, sans-serif' }, tooltip: { callbacks: { label: tip } } }, scales: { x: { grid: { display: false }, ticks: { color: mut, font: { size: 12 }, maxRotation: 0, autoSkipPadding: 8 } }, y: Object.assign({ beginAtZero: true, grid: { color: grid }, ticks: { color: mut, font: { size: 12 }, precision: 0, maxTicksLimit: 6 } }, y) } });
+  const pctY = { min: 0, max: 100, ticks: { color: mut, font: { size: 12 }, stepSize: 25, callback: v => v + '%' } };
+  charts.rs1 = new Chart(document.getElementById('chartRs1'), { type: 'line', data: { labels: lb, datasets: [{ label: 'Acerto', data: pc, clip: false, borderColor: c1, backgroundColor: c1 + '22', fill: true, tension: 0.25, spanGaps: true, borderWidth: 2.5, pointRadius: 5, pointBackgroundColor: pc.map(p => p == null ? c1 : accColor(p)), labelFmt: v => v + '%', lastOnly: muitos }, { label: 'Meta', data: lb.map(() => 90), borderColor: '#16A34A', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, noLabels: true }] }, plugins: [VALUE_LABELS],
+    options: opt(pctY, c => c.datasetIndex ? 'Meta: 90%' : `${c.raw}% · ${pts[c.dataIndex].v[0]} certas de ${pts[c.dataIndex].v[1]}`) });
+  charts.rs2 = new Chart(document.getElementById('chartRs2'), { type: 'bar', data: { labels: lb, datasets: [{ label: 'Questões reais', data: pts.map(b => b.v[1]), backgroundColor: c1, borderRadius: 6, maxBarThickness: 46 }] }, plugins: [VALUE_LABELS], options: opt({}, c => `${c.raw} questões reais · ${pts[c.dataIndex].v[0]} certas`) });
+  const ab = _rsDia ? pts.findIndex(p => p.ini + '|' + p.fim === _rsDia) : -1; _rsDia = ''; if (ab >= 0) resumoDia(ab); // a tela se redesenha com a sincronização: mantém o dia aberto
+}
+/* Domingo: o geral da semana aparece em Hoje, até a pessoa fechar */
+function renderHomeResumo() {
+  const el = document.getElementById('hojeResumo'); if (!el) return; el.innerHTML = '';
+  const d = getTodayISO(); if (new Date(d + 'T12:00:00').getDay() !== 0 || (state.resumoOverrides || {})[d]) return;
+  const G = resumoGeral(resumoPeriodo(7, d), viewEx()); if (!G.v[1]) return;
+  el.innerHTML = `<div class="card" style="margin-bottom:14px;"><div class="rs-row" style="border:0;padding:0;flex-wrap:wrap;"><div style="flex:1 1 220px;"><strong>Resumo da sua semana</strong><br>${G.frase} Você fez ${G.v[1]} ${G.v[1] === 1 ? 'questão real' : 'questões reais'}.</div><div class="xm-row"><button class="btn btn-primary btn-sm" onclick="openResumo(7)">Ver resumo</button><button class="btn btn-outline btn-sm" onclick="closeHomeResumo()">Fechar</button></div></div></div>`;
+}
+function closeHomeResumo() {
+  if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
+  (state.resumoOverrides || (state.resumoOverrides = {}))[getTodayISO()] = true; saveState(); renderHomeResumo();
+}
 /* ==================== QUESTÕES DE HOJE ====================
    O site sugere quantas questões reais fazer de cada assunto e a pessoa muda como quiser. O que foi feito aqui, no Tec ou no Gran conta sozinho. */
 let _qd = null;
@@ -10331,7 +10615,7 @@ function qDayRows() {
 /* Questões reais feitas hoje num assunto */
 function qDayDone(r) {
   const same = aiSameTids(r.tid), d = getTodayISO(), is = t => !!t && (same.has(t) || adaptKey(t) === r.key); let n = 0;
-  (state.qLog || []).forEach(e => { if (e.d !== d) return; if (e.src === 'banco') Object.entries(e.tt || {}).forEach(([t, v]) => { if (is(t)) n += v[2] || 0; }); else if (e.real && is(e.tid)) n += Number(e.n) || 0; });
+  qLogAssuntos().forEach(e => { if (e.d !== d) return; if (e.src === 'banco') Object.entries(e.tt || {}).forEach(([t, v]) => { if (is(t)) n += v[2] || 0; }); else if (e.real && is(e.tid)) n += Number(e.n) || 0; });
   return n;
 }
 /* Questões reais ainda não feitas do assunto que estão no banco */
@@ -13460,7 +13744,7 @@ function computeTopicPriorityIndex(examKey, ready) {
   const lastByTid = {};
   const bump = (tid, d) => { if (tid && d && (!lastByTid[tid] || d > lastByTid[tid])) lastByTid[tid] = String(d).slice(0, 10); };
   (state.customSessions || []).forEach(s => { if (inScope(s, examKey)) bump(s.tid, s.date); });
-  (state.qLog || []).forEach(e => { if (inScope(e, examKey)) bump(e.tid, e.d); });
+  qLogAssuntos().forEach(e => { if (inScope(e, examKey)) bump(e.tid, e.d); });
 
   return topics.map(t => {
     const qF = Number(t.qF) || 0, qA = Number(t.qA) || 0;
