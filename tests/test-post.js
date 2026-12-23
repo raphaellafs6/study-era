@@ -1,0 +1,21 @@
+// Confere as contas do "Criar post" com exemplos feitos à mão. Rodar: node tests/test-post.js
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r/g, '');
+const fn = n => { const a = html.indexOf('\nfunction ' + n + '('); assert(a >= 0, 'não achei ' + n); const l = html.slice(a + 1, html.indexOf('\n', a + 1)); return l.endsWith('}') ? l : html.slice(a + 1, html.indexOf('\n}\n', a) + 2); };
+const { conta, mats, esc, seg, cart, curto, cont, leg } = new Function(`${['postConta', 'postMats', 'postEscolhidas', 'postSeguidos', 'postCartela', 'postCurto', 'postRgb', 'postHex', 'postContraste', 'postLegivel'].map(fn).join('\n')}\nreturn { conta: postConta, mats: postMats, esc: postEscolhidas, seg: postSeguidos, cart: postCartela, curto: postCurto, cont: (a, b) => postContraste(postRgb(a), postRgb(b)), leg: postLegivel };`)();
+let n = 0; const t = (nome, f) => { f(); n++; console.log('ok  ' + nome); }, id = x => x;
+const L = [{ d: '2026-12-22', a: 5, n: 9 }, { d: '2026-12-23', a: 24, n: 32 }];
+const LA = [{ d: '2026-12-22', tid: 'p5', a: 5, n: 9 }, { d: '2026-12-23', tid: 'p12', a: 4, n: 7 }, { d: '2026-12-23', tt: { p12: [2, 1], p5: [6, 5] }, a: 8, n: 10 }, { d: '2026-12-23', tid: '', a: 12, n: 15 }];
+t('soma só o período e separa por assunto', () => { const r = conta(L, LA, '2026-12-23', '2026-12-23', id); assert.deepEqual([r.a, r.n], [24, 32]); assert.deepEqual(r.T, { p12: [5, 9], p5: [5, 6] }); });
+t('o que não tem assunto fecha a conta com o total', () => { const r = conta(L, LA, '2026-12-23', '2026-12-23', id), s = Object.values(r.T).reduce((x, v) => [x[0] + v[0], x[1] + v[1]], [0, 0]); assert.deepEqual([s[0] + r.sem[0], s[1] + r.sem[1]], [24, 32]); });
+t('dia sem questão dá zero', () => { const r = conta(L, LA, '2026-12-01', '2026-12-02', id); assert.deepEqual([r.a, r.n, r.sem], [0, 0, [0, 0]]); });
+t('cartela até 100: um quadrado por questão', () => { assert.deepEqual(cart(24, 32), { k: 1, total: 32, certas: 24 }); assert.deepEqual(cart(100, 100), { k: 1, total: 100, certas: 100 }); assert.deepEqual(cart(0, 5), { k: 1, total: 5, certas: 0 }); });
+t('cartela grande: agrupa e nunca esconde os erros nem os acertos', () => { assert.deepEqual(cart(344, 452), { k: 5, total: 90, certas: 69 }); const a = cart(499, 500), b = cart(1, 500); assert.equal(a.certas, a.total - 1); assert.equal(b.certas, 1); });
+t('nome curto do assunto', () => { assert.equal(curto('Windows 10+: área de trabalho, pastas'), 'Windows 10+'); assert.equal(curto('LGPD – Lei 13.709/2018'), 'LGPD'); assert(curto('Um nome de assunto muito comprido que não cabe na imagem').length <= 34); });
+t('texto colorido sempre fica legível no fundo', () => [['#FF2E7E', '#FFD6E7', '#16122B'], ['#8E7BFF', '#0C0E16', '#F2F4FC'], ['#6A6685', '#F2F3FB', '#24203B']].forEach(([c, f, x]) => assert(cont(leg(c, f, x), f) >= 4.5)));
+const LM = [{ d: '2026-12-23', subj: 'Português', tid: 'p5', a: 4, n: 5 }, { d: '2026-12-23', subj: 'Português', tid: '', a: 1, n: 3 }, { d: '2026-12-23', subj: 'Específicos', tt: { e3: [2, 1] }, a: 2, n: 4 }, { d: '2026-12-20', subj: 'Português', tid: 'p5', a: 9, n: 9 }];
+t('matéria soma tudo dela, com e sem assunto', () => assert.deepEqual(mats(LM, '2026-12-23', '2026-12-23', id, e => e.subj), { 'Português': { a: 5, n: 8, T: { p5: [4, 5] } }, 'Específicos': { a: 2, n: 4, T: { e3: [1, 2] } } }));
+const MM = [{ nome: 'Português', tops: [{ k: 'p5' }, { k: 'p12' }] }, { nome: 'Matemática', tops: [{ k: 'm5' }] }, { nome: 'Específicos', tops: [{ k: 'e3' }, { k: 'p5' }] }], ks = s => esc(MM, s).map(x => (x.sub ? '  ' : '') + (x.k || x.nome));
+t('escolha: só matérias, matéria aberta e assunto sem a matéria', () => { assert.deepEqual(ks({ 'm|Português': 1, 'm|Matemática': 1 }), ['Português', 'Matemática']); assert.deepEqual(ks({ 'm|Matemática': 1, 'm|Específicos': 1, 't|Específicos|e3': 1 }), ['Matemática', 'Específicos', '  e3']); assert.deepEqual(ks({ 't|Português|p5': 1 }), ['p5']); assert.deepEqual(ks({}), []); });
+t('maior sequência de dias', () => { assert.equal(seg([1, 1, 0, 5, 5, 5, 0]), 3); assert.equal(seg([0, 0]), 0); assert.equal(seg([]), 0); });
+console.log(`\n${n} exemplos conferidos.`);

@@ -60,6 +60,15 @@
       </label>
     </section>
 
+    <section class="print-box">
+      <button class="btn print-btn" id="btnPrint" title="Copia a questão que está na tela como imagem, para colar na IA">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>
+        <span id="btnPrintTxt">Copiar print da questão</span>
+      </button>
+      <div class="print-msg" id="printMsg" role="status"></div>
+      <img class="print-img hidden" id="printImg" alt="Print copiado" />
+    </section>
+
     <section class="card live-card hidden" id="liveCard">
       <div class="live-body hidden" id="liveBody"></div>
       <div class="page-map hidden" id="pageMap"></div>

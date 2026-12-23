@@ -429,7 +429,50 @@
     return findVisibleQuestionCard(false);
   }
 
-  // Mensagens vindas exclusivamente do popup da extensão
+  /* Onde a questão está na tela. Só mede: não rola, não clica e não muda nada na página. */
+  function measurePrintArea() {
+    const card = findVisibleQuestionCard(false);
+    if (!card) return { ok: false, error: "Não encontrei uma questão na tela agora." };
+    const r = card.getBoundingClientRect();
+    let bottom = 0;
+    card.querySelectorAll(
+      ".ds-question__body__options, .ds-question__body__actions__feedback, .questao-enunciado-alternativa, .questao-enunciado-resolucao"
+    ).forEach((el) => {
+      const b = el.getBoundingClientRect();
+      if (b.height > 0) bottom = Math.max(bottom, b.bottom);
+    });
+    // Comentários e fórum abaixo da questão ficam de fora
+    bottom = bottom > r.top ? Math.min(r.bottom, bottom + 6) : r.bottom;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(0, r.left);
+    const right = Math.min(document.documentElement.clientWidth || vw, r.right);
+    // Cabeçalho fixo do site por cima da questão não conta como parte visível
+    const livre = (y) => {
+      let n = 0;
+      [0.2, 0.5, 0.8].forEach((f) => {
+        const el = document.elementFromPoint(left + (right - left) * f, y);
+        if (el && card.contains(el)) n++;
+      });
+      return n >= 2;
+    };
+    let a = Math.max(0, r.top);
+    let b = Math.min(vh, bottom);
+    const a0 = a;
+    const b0 = b;
+    while (a < b && !livre(Math.min(a + 1, vh - 1))) a += 3;
+    while (b > a && !livre(Math.max(b - 2, 0))) b -= 3;
+    if (b - a < 40) { a = a0; b = b0; }
+    if (b - a < 40 || right - left < 80) return { ok: false, error: "Deixe a questão aparecendo na tela e tente de novo." };
+    const info = inspectCard(card) || {};
+    return {
+      ok: true,
+      key: `${platform}:${info.sourceId || info.stemHash || location.href}`,
+      left, width: right - left, top: r.top, height: bottom - r.top, from: a, to: b, vw, vh
+    };
+  }
+
+  // Mensagens vindas exclusivamente da extensão
   try {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg || typeof msg !== "object") return;
@@ -458,6 +501,20 @@
         } else {
           sendResponse({ ok: false, error: "Não encontrei uma questão com alternativas visível na tela agora." });
         }
+        return true;
+      }
+      if (msg.type === "PRINT_AREA") {
+        sendResponse(measurePrintArea());
+        return true;
+      }
+      if (msg.type === "PRINT_COPY") {
+        // Atalho do teclado: o foco está na página, então a cópia sai daqui (nada é colocado na página)
+        (async () => {
+          const bin = atob(String(msg.png).split(",")[1]);
+          const buf = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([buf], { type: "image/png" }) })]);
+        })().then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: String(e && e.message) }));
         return true;
       }
       if (msg.type === "GET_DIAGNOSTIC") {

@@ -421,6 +421,58 @@ els.btnDoubt.addEventListener("click", async () => {
   await loadState();
 });
 
+/* ==================== PRINT DA QUESTÃO ==================== */
+const printEls = { btn: document.getElementById("btnPrint"), txt: document.getElementById("btnPrintTxt"), msg: document.getElementById("printMsg"), img: document.getElementById("printImg") };
+let printTecla = "";
+function printAviso(r) {
+  const onde = r.falta === "cima" ? "para cima" : r.falta === "ambos" ? "para ver o resto" : "para baixo";
+  printEls.btn.classList.toggle("falta", Boolean(r.ok && r.falta));
+  printEls.txt.textContent = r.ok && r.falta ? "Juntar o resto da questão" : "Copiar print da questão";
+  if (!r.ok) printEls.msg.textContent = r.liberar ? `O Chrome ainda não liberou o print nesta aba. Clique na página${printTecla ? ` e aperte ${printTecla}` : " e depois no ícone da extensão"} uma vez. Depois o botão funciona.` : r.error || "Não deu certo.";
+  else if (r.copiou === false) printEls.msg.textContent = "Print pronto, mas não deu para copiar. Clique no botão para tentar de novo.";
+  else printEls.msg.textContent = r.falta ? `Copiei a parte que aparece. Falta um pedaço: role a página ${onde} e clique de novo que eu junto.` : "Print copiado! Agora é só colar na IA.";
+}
+function printInicio() { printEls.btn.classList.remove("falta"); printEls.txt.textContent = "Copiar print da questão"; printEls.msg.textContent = printTecla ? `Ou aperte ${printTecla} na página da questão.` : ""; }
+chrome.commands.getAll().then((l) => { printTecla = ((l || []).find((c) => c.name === "print-questao") || {}).shortcut || ""; if (!printEls.msg.textContent) printInicio(); }).catch(() => {});
+/* No painel e no popup vale a aba que está na frente; na janela solta, a aba de questões vista por último */
+async function abaDoPrint() {
+  if (uiMode !== "popout") return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+  const { currentView } = await chrome.storage.local.get(["currentView"]);
+  const abas = (await chrome.tabs.query({ active: true, windowType: "normal" })).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  return abas.find((t) => currentView && t.id === currentView.tabId) || abas[0];
+}
+printEls.btn.addEventListener("click", async () => {
+  const tab = await abaDoPrint();
+  if (!tab) return printAviso({ ok: false, error: "Abra uma questão no Gran Questões ou Tec Concursos." });
+  printEls.btn.disabled = true;
+  try {
+    const r = await chrome.runtime.sendMessage({ type: "PRINT_FAZER", tabId: tab.id });
+    if (r && r.ok) {
+      printEls.img.src = r.png;
+      printEls.img.classList.remove("hidden");
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": await (await fetch(r.png)).blob() })]);
+      } catch (_) {
+        r.copiou = false;
+      }
+    }
+    printAviso(r || { ok: false });
+  } catch (_) {
+    printAviso({ ok: false, error: "Não deu certo. Recarregue a página da questão e tente de novo." });
+  } finally {
+    printEls.btn.disabled = false;
+  }
+});
+async function printDoAtalho(r) {
+  const p = r.ok ? (await chrome.storage.session.get(["print"])).print : null;
+  if (p) { printEls.img.src = p.png; printEls.img.classList.remove("hidden"); }
+  printAviso(r);
+}
+// Sem "async" aqui: senão esta janela responderia, vazia, às mensagens das outras
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "PRINT_ATALHO" && msg.r) printDoAtalho(msg.r);
+});
+
 els.btnCaptureNow.addEventListener("click", async () => {
   const store = await chrome.storage.local.get(["currentView"]);
   const tab = await getTargetStudyTab(store.currentView);

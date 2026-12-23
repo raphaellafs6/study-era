@@ -22,6 +22,7 @@ assertEqual(manifest.manifest_version, 3, "manifest_version");
 assertEqual(manifest.content_scripts[0].world, "ISOLATED", "content script ISOLATED world");
 assert(manifest.host_permissions.includes("https://firestore.googleapis.com/*"), "firestore host_permission");
 assert(!manifest.host_permissions.some((h) => h.includes("tecconcursos") || h.includes("grancursos")), "no gran/tec host_permissions");
+assert(!JSON.stringify([manifest.permissions, manifest.host_permissions]).includes("all_urls") && !manifest.permissions.includes("tabs"), "print sem permissão ampla");
 print("   OK manifest.json");
 
 /* ==================== 2. MINI DOM SIMULADO ==================== */

@@ -621,6 +621,25 @@ textarea { resize: vertical; }
 .rs-dica { font-size: 14px; margin-top: 7px; }
 .rs-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .rs-chips .btn { font-size: 13px; padding: 7px 12px; }
+.modal-box:has(.po) { max-width: 1120px; }
+.po-g { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.po-prev canvas { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; }
+.po-vazio { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 16px; line-height: 1.5; background: var(--surface-2); border: 1px dashed var(--border); border-radius: 12px; }
+.po-acts { margin: 14px 0; }
+.po-sec { margin-bottom: 12px; }
+.po-lab { font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+.po .input { font-size: 15px; max-width: 100%; }
+.po select.input, .po textarea.input { width: 100%; }
+.po-chk { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+.po-chk input { width: 18px; height: 18px; flex-shrink: 0; }
+.po-esc { border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; }
+.po-mat { padding: 8px 0; } .po-mat + .po-mat { border-top: 1px solid var(--border); }
+.po-mh { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
+.po-mh .btn { font-size: 13px; padding: 6px 12px; flex-shrink: 0; }
+.po-tops { padding: 6px 0 4px 26px; display: grid; gap: 10px; }
+.po .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* No celular a imagem fica presa no alto enquanto a pessoa escolhe; os botões vêm depois das opções */
+@media (max-width: 860px) { .po-g { display: flex; flex-direction: column; align-items: stretch; gap: 12px; } .po-prev { display: contents; } .po-prev canvas, .po-vazio { position: sticky; top: -22px; z-index: 2; } .po-acts, .po-prev .po-sec { order: 2; margin: 0; } }
 #rsDia:not(:empty) { margin-bottom: 14px; }
 .act-item { align-items: flex-start; flex-wrap: wrap; row-gap: 6px; }
 .act-btns { display: flex; gap: 8px; flex-basis: 100%; padding-left: 34px; }
@@ -5883,13 +5902,13 @@ function renderInlineImgHtml(rawUrl, sourceUrl, compact) {
   const safeUrl = escHtml(u);
   const maxH = compact ? '160px' : '420px';
   const fallbackLink = sourceUrl
-    ? ` <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;">Abrir questão original ↗</a>`
+    ? ` <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:underline;">Abrir questão original ↗</a>`
     : '';
   const onErr = `this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='block';`;
   if (compact) {
     return `<span style="display:inline-block;vertical-align:middle;margin:4px 0;"><img src="${safeUrl}" alt="Imagem da alternativa" referrerpolicy="no-referrer" loading="lazy" style="max-width:100%;max-height:${maxH};border-radius:6px;border:1px solid var(--border);vertical-align:middle;" onerror="${onErr}" /><span style="display:none;font-size:11.5px;color:var(--text-muted);">[Imagem indisponível${fallbackLink}]</span></span>`;
   }
-  return `<div style="margin:8px 0;text-align:center;"><img src="${safeUrl}" alt="Imagem da questão" referrerpolicy="no-referrer" loading="lazy" title="Clique para abrir imagem em nova aba" style="max-width:100%;max-height:${maxH};border-radius:8px;border:1px solid var(--border);background:#fff;cursor:zoom-in;display:inline-block;" onclick="window.open(this.src,'_blank','noopener')" onerror="${onErr}" /><div style="display:none;font-size:12px;color:var(--text-muted);padding:6px;border:1px dashed var(--border);border-radius:8px;">Imagem indisponível.${fallbackLink}</div></div>`;
+  return `<div style="margin:8px 0;text-align:center;"><img src="${safeUrl}" alt="Imagem da questão" referrerpolicy="no-referrer" loading="lazy" title="Clique para abrir imagem em nova aba" style="max-width:100%;max-height:${maxH};border-radius:8px;border:1px solid var(--border);background:#fff;cursor:zoom-in;display:inline-block;" onclick="window.open(this.src,'_blank','noopener,noreferrer')" onerror="${onErr}" /><div style="display:none;font-size:12px;color:var(--text-muted);padding:6px;border:1px dashed var(--border);border-radius:8px;">Imagem indisponível.${fallbackLink}</div></div>`;
 }
 
 function renderRichTableHtml(rows) {
@@ -6143,7 +6162,7 @@ function renderSolverCardOnly() {
             <div style="font-weight:700;margin-bottom:8px;">Você marcou <strong>${String.fromCharCode(65 + solverAnswered)}</strong>. Esta questão foi salva antes de ver o gabarito — clique no gabarito oficial para corrigir:</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               ${(q.opts || []).map((_, k) => `<button class="btn btn-primary btn-sm" onclick="setSavedQuestionAnswer('${q.id}',${k})">Gabarito ${String.fromCharCode(65 + k)}</button>`).join('')}
-              ${q.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${q.sourceUrl}" target="_blank" rel="noopener">Abrir questão original ↗</a>` : ''}
+              ${q.sourceUrl ? `<a class="btn btn-outline btn-sm" href="${q.sourceUrl}" target="_blank" rel="noopener noreferrer">Abrir questão original ↗</a>` : ''}
             </div>
           </div>` : ''}
       </div>
@@ -6179,6 +6198,7 @@ function renderSolverCardOnly() {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:8px;">
         <div class="rd-small" style="color:var(--text-muted);">Use a <strong>tesourinha</strong> para eliminar alternativas · o tempo vai automático para <strong>${q.subj}</strong>.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${printBtn('b', q.id)}
           ${list.length > 1 ? `<button class="btn btn-outline" onclick="prevSolverQ()" title="Voltar para a questão anterior">← Anterior</button>` : ''}
           ${solverAnswered === null ? `<button class="btn btn-outline" onclick="nextSolverQ(true)"><i data-lucide="skip-forward" style="width:14px;height:14px;"></i>Pular questão</button>` : `<button class="btn btn-primary" onclick="nextSolverQ(false)">Próxima questão →</button>`}
         </div>
@@ -6797,6 +6817,7 @@ const GLOBAL_FEATURES = [
   { title:'Matérias e mapa de domínio', sub:'Edital hierárquico, domínio e progresso por assunto', icon:'layers', kw:'materias dominio mapa edital assuntos topicos', act:`closeModal();goView('materias');` },
   { title:'Central de revisões', sub:'Revisões atrasadas, de hoje e próximas (SRS)', icon:'rotate-ccw', kw:'revisoes revisao atrasadas pendencias srs', act:`closeModal();goView('revisoes');` },
   { title:'Plano de estudos', sub:'Visão diária, semanal e geral do cronograma', icon:'book-open', kw:'plano estudos cronograma diaria semanal atividades', act:`closeModal();goView('plano');` },
+  { title:'Criar post', sub:'Imagem do seu desempenho para postar', icon:'image', kw:'criar post imagem twitter instagram postar exportar compartilhar foto print', act:`closeModal();openPost();` },
   { title:'Calendário e histórico', sub:'Inspecionar horas e questões por dia do mês', icon:'calendar', kw:'calendario mes dias historico', act:`closeModal();goView('calendario');` },
   { title:'Aparência, layouts e temas', sub:'Trocar estrutura, cores, modo escuro e semáforo', icon:'palette', kw:'aparencia temas cores layout visual modo escuro pop tactile lavanda', act:`closeModal();goView('temas');` },
   { title:'Configurações e nuvem', sub:'Firebase Firestore, nota prevista e backup JSON', icon:'settings', kw:'configuracoes ajustes nuvem firebase backup exportar importar', act:`closeModal();goView('config');` },
@@ -10627,7 +10648,7 @@ function renderResumo(box) {
   const avisos = [!P.temAntes ? 'Neste período não há questões de antes para comparar. Para ver o que está caindo, escolha menos dias.' : '', F.solto.length ? `Parte das suas questões de ${escHtml(F.solto.join(', '))} não guardou o assunto. Elas contam na matéria, mas não no assunto: você pode já ter feito algum que aparece como parado ou sem questão.` : ''].filter(Boolean).map(t => `<div style="font-size:13px;line-height:1.5;margin-top:10px;color:var(--text-muted);">${t}</div>`).join('');
   const chip = (p, t) => `<button class="btn ${_rs.p === p ? 'btn-primary' : 'btn-outline'} btn-sm" aria-pressed="${_rs.p === p}" onclick="setResumo(${typeof p === 'number' ? p : `'${p}'`})">${t}</button>`, dt = (k, l) => `<label class="xm-lab" style="font-size:14px;">${l} <input class="input" type="date" max="${today}" value="${R[k]}" style="width:auto;" onchange="setResumoData('${k}',this.value)" /></label>`;
   const antesQ = !G.cheio ? 'ainda sem período anterior' : R.dias === 1 && R.pdias === 7 ? `média antes: ${Math.round(G.antes[1] / 7)} por dia` : `antes: ${G.antes[1]}`;
-  box.innerHTML = `<div class="xm-row" style="margin-bottom:14px;">${chip('hoje', 'Hoje')}${chip(7, '7 dias')}${chip(15, '15 dias')}${chip(30, '30 dias')}${chip('datas', 'Escolher datas')}${_rs.p === 'datas' ? dt('de', 'De') + dt('ate', 'até') : ''}</div>
+  box.innerHTML = `<div class="xm-row" style="margin-bottom:14px;">${chip('hoje', 'Hoje')}${chip(7, '7 dias')}${chip(15, '15 dias')}${chip(30, '30 dias')}${chip('datas', 'Escolher datas')}${_rs.p === 'datas' ? dt('de', 'De') + dt('ate', 'até') : ''}<button class="btn btn-soft btn-sm" style="margin-left:auto;" onclick="openPost()"><i data-lucide="image" style="width:16px;height:16px;"></i> Criar post</button></div>
     <div class="card" style="margin-bottom:14px;"><div style="font-size:18px;font-weight:700;line-height:1.45;margin-bottom:12px;">${G.frase}</div>
       <div class="rs-tiles">${tile('Questões reais', fmtInt(G.v[1]), antesQ)}${tile('Acerto', G.pct == null ? '—' : G.pct + '%', resumoSeta(G.t) || (G.v[1] ? 'sem comparação ainda' : ''), G.pct == null ? '' : accColor(G.pct))}${F.total ? tile('Assuntos sem questão real registrada', F.nunca.length, `de ${F.total} do edital`, F.nunca.length ? 'var(--danger)' : 'var(--success)') : ''}</div></div>
     <div class="grid-2" style="margin-bottom:14px;">${card('Acerto em questões reais', `${por} · linha verde = meta de 90%${pts.some(b => b.v[1] && b.v[1] < 5) ? ' · com menos de 5 questões não entra na linha' : ''}`, '<div class="chart-box" style="height:220px;"><canvas id="chartRs1"></canvas></div>')}${card('Questões reais feitas', `${por} · toque numa barra para ver as matérias`, '<div class="chart-box" style="height:220px;"><canvas id="chartRs2"></canvas></div>')}</div>
@@ -10655,6 +10676,444 @@ function closeHomeResumo() {
   if (!cloudReadyForAuto()) { showToast('Ainda carregando seus dados da nuvem. Tente de novo em instantes.'); return; }
   (state.resumoOverrides || (state.resumoOverrides = {}))[getTodayISO()] = true; saveState(); renderHomeResumo();
 }
+/* ==================== CRIAR POST ====================
+   Imagem do desempenho para postar, desenhada no próprio aparelho: nada é enviado e nenhum dado é gravado. Só questões reais. */
+const POST_MODELOS = [['numero', 'Número gigante'], ['assuntos', 'Matérias e assuntos'], ['certas', 'Certas x erradas'], ['cartela', 'Cartela'], ['erros', 'Onde eu errei'], ['estudei', 'O que eu estudei'], ['semana', 'Minha semana'], ['mes', 'Meu mês'], ['evol', 'Evolução'], ['eux', 'Eu x assunto'], ['expec', 'Expectativa x realidade'], ['fut', 'Placar de futebol'], ['nota', 'Nota fiscal']];
+const POST_ZOEIRA = 9; // deste em diante são os de brincadeira
+const POST_NOMES = { p1: 'Interpretação de texto', p2: 'Sentido das palavras', p3: 'Ortografia', p4: 'Acentuação', p6: 'Substantivo e adjetivo', p9: 'Conjunção e preposição', pb1: 'Termos da oração', pb2: 'Período composto', m1: 'Operações com números', mb1: 'Base de matemática', m2: 'Grandezas proporcionais', m3: 'Regra de três simples', m4: 'Regra de três composta', m10: 'Situações-problema', m11: 'Área', m12: 'Volume', e1: 'Princípios da adm. pública', e2: 'Administração direta e indireta', e3: 'Redação oficial', e4: 'Gestão de documentos', e5: 'Materiais e patrimônio', e6: 'Licitações e contratos', e7: 'LGPD', e8: 'Ética no serviço público', e9: 'Relações interpessoais', a1: 'Atendimento ao público', a2: 'Processos administrativos', a3: 'Ofícios, atas e relatórios', a4: 'Agendas e reuniões', a5: 'Compras públicas', a6: 'Orçamento público', a7: 'Segurança da informação', s1: 'Crimes contra a adm.', s2: 'Planilhas e indicadores', s3: 'Controle de estoque', s4: 'Manutenção', s5: 'Leitura de plantas', s6: 'Fiscalização de serviços', s7: 'Segurança do trabalho', s8: 'Redação', i1: 'Windows', i2: 'Word', i3: 'Excel', i4: 'E-mail', i5: 'Internet' };
+const POST_CORES = { claro: { nome: 'Verde e vermelho', bg: '#FFFFFF', card: '#F3F5F7', text: '#1D1D1F', mut: '#55585F', ok: '#00A65A', okT: '#007A42', okBg: '#DDF7E9', no: '#F5281E', noT: '#C4160D', noBg: '#FFE3E1', amT: '#8A5300', amBg: '#FFEFC7', pri: '#007A42' }, escuro: { nome: 'Verde e vermelho, escuro', bg: '#14171C', card: '#20252D', text: '#F4F5F7', mut: '#B9BEC8', ok: '#00B865', okT: '#3DDC91', okBg: '#123524', no: '#F5382E', noT: '#FF8A83', noBg: '#43191A', amT: '#FBC65C', amBg: '#40300F', pri: '#3DDC91' } };
+/* ver: 'materias', 'assuntos' (os mais feitos) ou 'escolher' (o que está em sel). mv e cel são do "Meu mês" */
+let _po = { m: 'assuntos', p: 'hoje', de: '', ate: '', mes: '', cor: 'claro', conc: false, ver: 'assuntos', sel: null, ab: {}, mv: 'calendario', cel: 'ambos', tema: '', frase: {}, fi: 0, blob: null, seq: 0 };
+const POST_MAX = 14, POST_PREF = 'studyera_post', POST_GUARDA = ['cor', 'conc', 'ver', 'sel', 'mv', 'cel']; // gosto da pessoa, só neste aparelho
+try { const g = JSON.parse(localStorage.getItem(POST_PREF) || '{}'); POST_GUARDA.forEach(k => { if (g[k] != null) _po[k] = g[k]; }); } catch (e) {}
+/* Acertos por matéria e, dentro dela, por assunto */
+function postMats(LA, de, ate, key, mat) {
+  const M = {}, add = (T, k, a, n) => { if (!n) return; const v = T[k] || (T[k] = [0, 0]); v[0] += a; v[1] += n; };
+  LA.forEach(e => { if (e.d < de || e.d > ate || !e.n) return; const m = mat(e), x = M[m] || (M[m] = { a: 0, n: 0, T: {} }); x.a += e.a; x.n += e.n; if (e.tid) add(x.T, key(e.tid), e.a, e.n); else Object.entries(e.tt || {}).forEach(([t, v]) => add(x.T, key(t), v[1], v[0])); });
+  return M;
+}
+/* Linhas escolhidas para a imagem: a matéria, os assuntos dela ou os dois */
+function postEscolhidas(mats, sel) { return mats.flatMap(m => { const com = !!sel['m|' + m.nome]; return (com ? [m] : []).concat(m.tops.filter(t => sel['t|' + m.nome + '|' + t.k]).map(t => Object.assign({ sub: com }, t))); }); }
+/* Maior quantidade de dias seguidos com estudo */
+function postSeguidos(dias) { let a = 0, b = 0; dias.forEach(m => { a = m > 0 ? a + 1 : 0; b = Math.max(b, a); }); return b; }
+/* Total vem do registro de questões; os assuntos, da versão com assunto recuperado. O que não tem assunto fica em "sem" */
+function postConta(L, LA, de, ate, key) {
+  const r = { a: 0, n: 0, T: {}, sem: [0, 0] }, dentro = e => e.d >= de && e.d <= ate, add = (k, a, n) => { if (!n) return; const v = r.T[k] || (r.T[k] = [0, 0]); v[0] += a; v[1] += n; };
+  L.forEach(e => { if (dentro(e)) { r.a += e.a; r.n += e.n; } });
+  LA.forEach(e => { if (!dentro(e)) return; if (e.tid) add(key(e.tid), e.a, e.n); else Object.entries(e.tt || {}).forEach(([t, v]) => add(key(t), v[1], v[0])); });
+  const s = Object.values(r.T).reduce((x, v) => [x[0] + v[0], x[1] + v[1]], [0, 0]); r.sem = [Math.max(0, r.a - s[0]), Math.max(0, r.n - s[1])];
+  return r;
+}
+/* Cartela: um quadrado por questão; acima de 100, cada um vale k questões */
+function postCartela(a, n) { const k = Math.max(1, Math.ceil(n / 100)), t = Math.max(1, Math.round(n / k)); let g = Math.round(a / k); if (a < n && g >= t) g = t - 1; if (a > 0 && g < 1) g = 1; return { k, total: t, certas: Math.min(g, t) }; }
+function postCurto(nome) { const s = String(nome || '').split(/[:;(]| [-–] /)[0].trim() || String(nome || ''); return s.length > 34 ? s.slice(0, 32).replace(/[\s,]+\S*$/, '') + '…' : s; }
+function postNome(k) { const t = getTopicById(k); return POST_NOMES[k] || postCurto(t ? topicShort(t) : 'Outro assunto'); }
+function postPl(n, s, p) { return `${fmtInt(n)} ${n === 1 ? s : p}`; }
+function postPeriodo() {
+  const hoje = getTodayISO(), ext = d => `${Number(d.slice(8))} de ${PT_MONTHS[Number(d.slice(5, 7)) - 1].toLowerCase()}`, d5 = d => fmtDateBR(d).slice(0, 5); let R;
+  if (_po.p === 'mes') {
+    const ym = _po.mes || hoje.slice(0, 7), [y, m] = ym.split('-').map(Number), fim = `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`, nome = PT_MONTHS[m - 1]; R = resumoPeriodo('datas', hoje, ym + '-01', fim);
+    return Object.assign(R, { um: false, mes: nome, ym, fim, quando: R.ate < fim ? 'neste mês' : 'em ' + nome, rot: `${PT_MONTHS_CAP[m - 1]} de ${y}${R.ate < fim ? `, até o dia ${Number(R.ate.slice(8))}` : ''}`, d5 });
+  }
+  if (_po.p === 'ontem') { const o = addDaysISO(hoje, -1); R = resumoPeriodo('datas', hoje, o, o); } else R = resumoPeriodo(_po.p, hoje, _po.de, _po.ate);
+  const um = R.dias === 1, q = um ? (R.ate === hoje ? 'hoje' : R.ate === addDaysISO(hoje, -1) ? 'ontem' : 'em ' + ext(R.ate)) : R.ate === hoje ? `nos últimos ${R.dias} dias` : `de ${d5(R.de)} a ${d5(R.ate)}`;
+  return Object.assign(R, { um, quando: q, rot: um ? (R.ate === hoje ? 'Hoje, ' : R.ate === addDaysISO(hoje, -1) ? 'Ontem, ' : '') + ext(R.ate) : `${d5(R.de)} a ${d5(R.ate)}`, d5 });
+}
+function postDados() {
+  const vx = viewEx(), R = postPeriodo(), L = getRealQLog(vx), LA = getRealQLogAssuntos(vx), D = postConta(L, LA, R.de, R.ate, adaptKey), dm = getCombinedDayMin(vx);
+  D.R = R; D.L = L; D.dm = dm; D.e = D.n - D.a; D.pct = D.n ? Math.round(D.a / D.n * 100) : 0;
+  D.min = Object.entries(dm).reduce((s, [d, m]) => s + (d >= R.de && d <= R.ate ? m : 0), 0);
+  D.top = Object.entries(D.T).map(([k, v]) => ({ k, nome: postNome(k), a: v[0], n: v[1], e: v[1] - v[0], pct: Math.round(v[0] / v[1] * 100) })).sort((x, y) => y.n - x.n || x.pct - y.pct);
+  D.err = D.top.filter(t => t.e).sort((x, y) => y.e - x.e || x.pct - y.pct);
+  const lin = (k, nome, a, n) => ({ k, nome, a, n, e: n - a, pct: Math.round(a / n * 100) }), M = postMats(LA, R.de, R.ate, adaptKey, e => resumoMat(e, vx)), base = (!viewAll() && examMats(vx) || SUBJ3.map(([s]) => ({ nome: s, curto: s }))), pos = s => { const i = base.findIndex(b => b.nome === s); return i < 0 ? 99 : i; };
+  D.mats = Object.entries(M).map(([s, x]) => Object.assign(lin(s, s, x.a, x.n), { tops: Object.entries(x.T).map(([k, v]) => lin(k, postNome(k), v[0], v[1])).sort((p, q) => q.n - p.n || p.pct - q.pct) })).sort((x, y) => pos(x.nome) - pos(y.nome) || y.n - x.n);
+  D.dias = []; for (let d = R.de; d <= R.ate; d = addDaysISO(d, 1)) D.dias.push([d, dm[d] || 0]);
+  // Evolução: tudo o que foi feito antes do período x o período. Pelo menos 5 questões de cada lado
+  const A = postConta(L, LA, '0000', addDaysISO(R.de, -1), adaptKey); D.evo = D.top.filter(t => t.n >= 5 && A.T[t.k] && A.T[t.k][1] >= 5).map(t => ({ k: t.k, nome: t.nome, de: Math.round(A.T[t.k][0] / A.T[t.k][1] * 100), para: t.pct, n0: A.T[t.k][1], n: t.n }));
+  if (D.n >= 5 && A.n >= 5) D.evo.unshift({ k: '*', nome: 'Meu acerto geral', de: Math.round(A.a / A.n * 100), para: D.pct, n0: A.n, n: D.n });
+  D.evo = D.evo.filter(x => x.para > x.de).sort((x, y) => (y.para - y.de) - (x.para - x.de));
+  // Sessões também contam como assunto estudado, mesmo sem questão
+  const vis = new Set(D.top.map(t => t.k)); D.est = D.top.map(t => t.nome);
+  (state.customSessions || []).forEach(s => { if (s.tid && s.date >= R.de && s.date <= R.ate && Number(s.min) > 0 && inScope(s, vx) && getTopicById(s.tid)) { const k = adaptKey(s.tid); if (!vis.has(k)) { vis.add(k); D.est.push(postNome(k)); } } });
+  D.meta = R.um ? dailyGoalMin() : Math.round((Number(state.weeklyGoalMin) || 2160) * R.dias / 7);
+  return D;
+}
+/* Assuntos que dá para escolher em cada modelo */
+function postTemas(D) { return _po.m === 'evol' ? D.evo : _po.m === 'eux' ? (D.err.length ? D.err.concat(D.top.filter(t => !t.e)) : D.top) : []; }
+function postTema(D) { const L = postTemas(D); return L.find(t => t.k === _po.tema) || L[0] || null; }
+/* Frases prontas, conforme o resultado. A pessoa pode trocar ou escrever a dela */
+function postFrases(D) {
+  const pior = D.err[0], t = postTema(D);
+  switch (_po.m) {
+    case 'mes': { const b = D.dias.reduce((x, p) => p[1] > x[1] ? p : x), m = D.mats.filter(x => x.n >= 10).sort((x, y) => y.pct - x.pct)[0]; return (_po.mv === 'numeros' ? [] : [`Melhor dia: ${D.R.d5(b[0])}, com ${fmtHShort(b[1])}`]).concat(m ? [`Melhor matéria: ${m.nome}, ${m.pct}%`] : [], [`Sobrevivi a ${D.R.mes}`, 'Um dia de cada vez']); }
+    case 'erros': return !D.e ? ['Hoje não teve vilão'] : pior ? [`O vilão: ${pior.nome}`, 'Errar aqui é melhor do que errar na prova', 'Já estou refazendo'] : ['Já estou refazendo'];
+    case 'eux': return !t ? [''] : !t.e ? ['Status: relacionamento sério', 'Status: a gente se entende'] : t.pct >= 80 ? ['Status: quase um casal', 'Status: brigando pouco'] : ['Status: insistindo', 'Status: é complicado', 'Status: a gente vai conversar', 'Status: não sou eu, é a banca'];
+    case 'expec': return D.min >= D.meta ? ['a realidade ganhou', 'nem eu acreditei'] : D.min ? ['só o café apareceu', 'mas foi com vontade', 'amanhã compensa, confia'] : ['nem o café apareceu'];
+    case 'fut': return pior ? [`Gols contra em ${pior.nome}: ${pior.e}`, D.a > D.e ? 'Vitória com cara de treino' : 'O VAR está revisando', 'A banca reclamou da arbitragem'] : ['Goleada, sem sofrer gol'];
+    case 'nota': return ['1 dor nas costas', '1 café e meio', '0 arrependimentos', '1 cochilo parcelado'];
+  }
+  return [];
+}
+function postFrase(D) { const k = _po.m, L = postFrases(D); return !L.length ? '' : _po.frase[k] != null ? _po.frase[k] : L[_po.fi % L.length]; }
+function postLegenda(D) {
+  const q = D.R.quando, r = `${postPl(D.n, 'questão', 'questões')} ${q}: ${postPl(D.a, 'certa', 'certas')} e ${postPl(D.e, 'errada', 'erradas')} (${D.pct}%).`, t = postTema(D);
+  if (_po.m === 'semana' || _po.m === 'mes') return `${fmtHShort(D.min)} de estudo ${q}${D.n ? ` e ${postPl(D.n, 'questão', 'questões')}, com ${D.pct}% de acerto` : ''}.`;
+  if (_po.m === 'estudei') return `${postPl(D.est.length, 'assunto estudado', 'assuntos estudados')} ${q}.`;
+  if (_po.m === 'evol' && t) return `${t.nome}: de ${t.de}% para ${t.para}%.`;
+  if (_po.m === 'eux' && t) return `Eu x ${t.nome}: ${postPl(t.n, 'questão', 'questões')}, ${postPl(t.e, 'erro', 'erros')}.`;
+  if (_po.m === 'expec') return `Expectativa: ${fmtHShort(D.meta)}. Realidade: ${fmtHShort(D.min)}.`;
+  return r;
+}
+/* ---- cores ---- */
+function postRgb(c, fundo) { c = String(c).trim(); if (c[0] === '#') { if (c.length === 4) c = '#' + c.slice(1).replace(/./g, '$&$&'); return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)); } const v = (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number), a = v[3] == null ? 1 : v[3]; return a === 1 ? v.slice(0, 3) : v.slice(0, 3).map((x, i) => Math.round(x * a + fundo[i] * (1 - a))); }
+function postHex(v) { return '#' + v.map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join(''); }
+function postContraste(a, b) { const l = v => v.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0), p = l(a), q = l(b); return (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05); }
+/* Aproxima a cor do texto até dar para ler bem no fundo */
+function postLegivel(c, fundo, alvo) { let v = postRgb(c); const f = postRgb(fundo), t = postRgb(alvo); for (let i = 0; i < 20 && postContraste(v, f) < 4.6; i++) v = v.map((x, j) => x + (t[j] - x) * 0.12); return postHex(v); }
+function postCor() {
+  if (POST_CORES[_po.cor]) return POST_CORES[_po.cor];
+  const el = document.createElement('div'); el.setAttribute('data-theme', _po.cor); el.style.display = 'none'; document.body.appendChild(el); const cs = getComputedStyle(el), g = n => cs.getPropertyValue(n).trim(), bg = g('--bg'), b = postRgb(bg), solid = n => postHex(postRgb(g(n), b)), tx = g('--text');
+  const okBg = solid('--primary-soft'), noBg = solid('--danger-bg'), o = { bg, card: solid('--surface'), text: tx, mut: postLegivel(g('--text-muted'), bg, tx), ok: g('--primary'), okBg, okT: postLegivel(g('--primary'), okBg, tx), no: g('--danger'), noBg, noT: postLegivel(g('--danger'), noBg, tx), amBg: solid('--warn-bg'), amT: postLegivel(g('--warn'), solid('--warn-bg'), tx) }; o.pri = o.okT; el.remove(); return o;
+}
+/* ---- desenho: 1600 x 900 ---- */
+function postTxt(c, s, x, y, o) {
+  o = o || {}; s = String(s); let sz = o.s || 44; const f = () => { c.font = `${o.w || 500} ${sz}px ${o.f || '"Inter", system-ui, sans-serif'}`; }; f();
+  if (o.max) { const min = o.min || Math.min(sz, 34); while (sz > min && c.measureText(s).width > o.max) { sz -= 2; f(); } if (c.measureText(s).width > o.max) { while (s.length > 1 && c.measureText(s + '…').width > o.max) s = s.slice(0, -1); s = s.trimEnd() + '…'; } }
+  c.fillStyle = o.c; c.textAlign = o.a || 'left'; c.textBaseline = 'alphabetic'; c.fillText(s, x, y); return c.measureText(s).width;
+}
+const POST_TIT = '"Plus Jakarta Sans", "Inter", sans-serif';
+function postBox(c, x, y, w, h, r, cor) { r = Math.min(r, w / 2, h / 2); if (w <= 0 || h <= 0) return; c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); c.fillStyle = cor; c.fill(); }
+function postSinal(c, ok, x, y, t, cor) { c.strokeStyle = cor; c.lineWidth = t * 0.17; c.lineCap = c.lineJoin = 'round'; c.beginPath(); if (ok) { c.moveTo(x - t * 0.36, y + t * 0.03); c.lineTo(x - t * 0.1, y + t * 0.29); c.lineTo(x + t * 0.38, y - t * 0.27); } else { const d = t * 0.29; c.moveTo(x - d, y - d); c.lineTo(x + d, y + d); c.moveTo(x + d, y - d); c.lineTo(x - d, y + d); } c.stroke(); }
+function postMarca(c, K, x, y, s) { const o = { s: s || 46, w: 800, f: POST_TIT }; c.font = `800 ${o.s}px ${POST_TIT}`; const b = c.measureText('era.').width, a = c.measureText('study').width; postTxt(c, 'study', x - b - a, y, Object.assign({ c: K.text }, o)); postTxt(c, 'era.', x - b, y, Object.assign({ c: K.pri }, o)); }
+function postTopo(c, K, D, tit, mais) { postTxt(c, tit, 80, 122, { s: 54, w: 800, f: POST_TIT, c: K.text, max: 1060 }); postTxt(c, D.R.rot + (_po.conc && !viewAll() ? ' · ' + examName(curExam()) : '') + (mais ? ' · ' + mais : ''), 80, 182, { s: 38, c: K.mut, max: 1440 }); postMarca(c, K, 1520, 122); }
+/* Certas e erradas com ✓ e ✗, a partir de x (ou no centro) */
+function postPlacar(c, K, D, x, y, centro) {
+  const s = 46, A = postPl(D.a, 'certa', 'certas'), E = postPl(D.e, 'errada', 'erradas'); c.font = `700 ${s}px "Inter", system-ui, sans-serif`; const wa = c.measureText(A).width, we = c.measureText(E).width, tot = 58 + wa + 70 + 58 + we; if (centro) x -= tot / 2;
+  postSinal(c, true, x + 22, y - 16, 46, K.ok); postTxt(c, A, x + 58, y, { s, w: 700, c: K.okT }); x += 58 + wa + 70; postSinal(c, false, x + 22, y - 16, 46, K.no); postTxt(c, E, x + 58, y, { s, w: 700, c: K.noT });
+}
+/* Etiquetas que quebram linha; o que não couber vira "+N" */
+function postTags(c, L, x, y, w, h, s, fundo, cor, mais) {
+  const alt = s + 44, linhas = Math.floor((h + 20) / (alt + 20)), W = t => c.measureText(t).width + 56, fila = []; c.font = `600 ${s}px "Inter", system-ui, sans-serif`;
+  const monta = q => { const L2 = L.slice(0, q).concat(q < L.length ? [mais(L.slice(q))] : []); let cx = 0, ln = 0; const o = []; for (const t of L2) { const tw = Math.min(W(t), w); if (cx && cx + tw > w) { cx = 0; ln++; } if (ln >= linhas) return null; o.push([t, cx, ln, tw]); cx += tw + 20; } return o; };
+  let q = L.length, r = monta(q); while (!r && q > 0) r = monta(--q); const nl = r && r.length ? r[r.length - 1][2] + 1 : 0, y0 = y + (h - nl * (alt + 20) + 20) / 2;
+  (r || []).forEach(([t, cx, ln, tw]) => { const ty = y0 + ln * (alt + 20); postBox(c, x + cx, ty, tw, alt, 22, fundo); postTxt(c, t, x + cx + tw / 2, ty + alt / 2 + s * 0.36, { s, w: 600, c: cor, a: 'center', max: tw - 40 }); });
+}
+/* Uma linha com nome, certas de feitas, percentual e barra. Os assuntos de uma matéria mostrada ficam recuados */
+function postLinha(c, K, t, x, y, w, pas) {
+  const ap = pas < 80, s = ap ? 34 : 40, by = y + (ap ? 42 : 48), h = t.sub ? 14 : ap ? 18 : 22; if (t.sub) { x += 36; w -= 36; }
+  const ty = y + (ap ? 31 : 34), larg = postTxt(c, `${t.a} de ${t.n}`, x + w - (ap ? 108 : 130), ty, { s: ap ? 30 : 36, c: K.mut, a: 'right' }); postTxt(c, t.pct + '%', x + w, ty, { s, w: 700, c: K.text, a: 'right' }); postTxt(c, t.nome, x, ty, { s, w: t.tops ? 800 : 600, c: K.text, max: w - larg - (ap ? 132 : 158), min: 28 });
+  const wa = w * t.a / t.n, g = t.a && t.e ? 3 : 0; if (wa) postBox(c, x, by, wa - g, h, 6, K.ok); if (t.e) postBox(c, x + wa + g, by, w - wa - g, h, 6, K.no);
+}
+const POST_DESENHO = {
+  numero(c, K, D) {
+    postMarca(c, K, 1520, 122); postTxt(c, D.R.rot, 80, 122, { s: 42, c: K.mut, w: 600 });
+    postTxt(c, D.pct + '%', 800, 590, { s: 440, w: 800, f: POST_TIT, c: K.okT, a: 'center', max: 1400 });
+    postTxt(c, `de acerto em ${postPl(D.n, 'questão', 'questões')}`, 800, 700, { s: 54, w: 600, c: K.text, a: 'center' }); postPlacar(c, K, D, 800, 806, true);
+  },
+  assuntos(c, K, D) {
+    const tit = D.R.um ? 'Meu dia em questões' : D.R.mes ? 'Meu ' + D.R.mes : 'Meu desempenho', esc = _po.ver !== 'assuntos', E = esc ? postLinhas(D) : [];
+    if (E.length > 7) { // muitas linhas: duas colunas, sem o círculo
+      let q = Math.ceil(E.length / 2); if (E[q - 1].tops && E[q] && E[q].sub && E.length - q < 7) q--; const pas = Math.min(84, 500 / q); postTopo(c, K, D, tit, `${postPl(D.n, 'questão', 'questões')} no geral`);
+      E.forEach((t, i) => postLinha(c, K, t, i < q ? 80 : 830, 232 + (i < q ? i : i - q) * pas, 690, pas)); postPlacar(c, K, D, 80, 824); postTxt(c, D.pct + '%', 1520, 830, { s: 76, w: 800, f: POST_TIT, c: K.text, a: 'right' }); return;
+    }
+    postTopo(c, K, D, tit); const cx = 300, cy = 490, r = 170; c.lineWidth = 74; c.lineCap = 'butt'; const f = D.a / D.n, ini = -Math.PI / 2;
+    c.strokeStyle = K.no; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke(); if (f) { c.strokeStyle = K.ok; c.beginPath(); c.arc(cx, cy, r, ini, ini + Math.PI * 2 * f); c.stroke(); }
+    postTxt(c, D.pct + '%', cx, cy + 32, { s: 90, w: 800, f: POST_TIT, c: K.text, a: 'center', max: 236 }); postTxt(c, postPl(D.n, 'questão', 'questões') + (_po.ver === 'escolher' ? ' no geral' : ''), cx, 806, { s: 46, w: 700, c: K.text, a: 'center', max: 440 });
+    const cabe = 6, L = esc ? E : D.top.slice(0, D.top.length > cabe ? cabe - 1 : cabe), x = 610, w = 910, resto = esc ? [] : D.top.slice(L.length), extra = !esc && (resto.length || D.sem[1]), tot = L.length + (extra ? 0.6 : 0), pas = Math.min(112, 500 / Math.max(1, tot)); let y = 250 + Math.max(0, (500 - pas * tot) / 2);
+    L.forEach(t => { postLinha(c, K, t, x, y, w, pas); y += pas; });
+    if (extra) { const qr = resto.reduce((s, t) => s + t.n, 0), p = []; if (resto.length) p.push(`+ ${postPl(resto.length, 'assunto', 'assuntos')}${D.sem[1] ? '' : ` (${postPl(qr, 'questão', 'questões')})`}`); if (D.sem[1]) p.push(`${resto.length ? '' : '+ '}${postPl(D.sem[1], 'questão', 'questões')} sem assunto`); postTxt(c, p.join(' e '), x, y + 38, { s: 36, c: K.mut, max: w }); }
+    postPlacar(c, K, D, x, 806);
+  },
+  certas(c, K, D) {
+    const f = Math.max(0.3, Math.min(0.7, D.a / D.n)), m = Math.round(1600 * f); c.fillStyle = K.okBg; c.fillRect(0, 0, m, 900); c.fillStyle = K.noBg; c.fillRect(m, 0, 1600 - m, 900);
+    const lado = (x, w, ok, n, t, cor) => { postSinal(c, ok, x + w / 2, 262, 130, cor); postTxt(c, fmtInt(n), x + w / 2, 580, { s: 300, w: 800, f: POST_TIT, c: cor, a: 'center', max: w - 80 }); postTxt(c, `${t} (${ok ? D.pct : 100 - D.pct}%)`, x + w / 2, 680, { s: 54, w: 700, c: cor, a: 'center', max: w - 50 }); };
+    lado(0, m, true, D.a, D.a === 1 ? 'certa' : 'certas', K.okT); lado(m, 1600 - m, false, D.e, D.e === 1 ? 'errada' : 'erradas', K.noT);
+    postTxt(c, D.R.rot, 80, 838, { s: 40, w: 600, c: K.okT, max: m - 120 }); postMarca(c, Object.assign({}, K, { pri: K.noT }), 1520, 838);
+  },
+  cartela(c, K, D) {
+    const g = postCartela(D.a, D.n); postTopo(c, K, D, `${postPl(D.n, 'questão', 'questões')} ${D.R.um && D.R.ate === getTodayISO() ? 'hoje' : ''}`.trim(), g.k > 1 ? `cada quadrado vale cerca de ${g.k} questões` : '');
+    const w = 1440, h = 500; let col = 1, tam = 0; for (let k = 1; k <= g.total; k++) { const l = Math.ceil(g.total / k), t = Math.min((w + 14) / k, (h + 14) / l) - 14; if (t > tam) { tam = t; col = k; } } tam = Math.min(tam, 120);
+    const lin = Math.ceil(g.total / col), x0 = 800 - (col * (tam + 14) - 14) / 2, y0 = 232 + (h - lin * (tam + 14) + 14) / 2;
+    for (let i = 0; i < g.total; i++) { const ok = i < g.certas, x = x0 + (i % col) * (tam + 14), y = y0 + Math.floor(i / col) * (tam + 14); postBox(c, x, y, tam, tam, tam * 0.2, ok ? K.okBg : K.noBg); postSinal(c, ok, x + tam / 2, y + tam / 2, tam * 0.62, ok ? K.ok : K.no); }
+    postPlacar(c, K, D, 80, 824); postTxt(c, D.pct + '%', 1520, 830, { s: 76, w: 800, f: POST_TIT, c: K.text, a: 'right' });  },
+  erros(c, K, D, fr) {
+    postTopo(c, K, D, D.R.um && D.R.ate === getTodayISO() ? 'Onde eu errei hoje' : 'Onde eu errei'); postTxt(c, fmtInt(D.e), 290, 560, { s: 300, w: 800, f: POST_TIT, c: D.e ? K.noT : K.okT, a: 'center', max: 420 }); postTxt(c, `${D.e === 1 ? 'erro' : 'erros'} em ${postPl(D.n, 'questão', 'questões')}`, 290, 640, { s: 42, w: 600, c: K.text, a: 'center', max: 430 });
+    const L = D.err.map(t => `${t.nome} ${t.e}`), se = D.sem[1] - D.sem[0]; if (se > 0) L.push(`Sem assunto ${se}`);
+    if (L.length) postTags(c, L, 580, 230, 940, 490, L.length > 7 ? 36 : 42, K.noBg, K.noT, r => `+ ${postPl(r.length, 'assunto', 'assuntos')}`); else { postSinal(c, true, 1050, 470, 260, K.ok); } postTxt(c, fr, 80, 824, { s: 46, w: 600, c: K.text, max: 1440 });
+  },
+  estudei(c, K, D) {
+    postTopo(c, K, D, 'O que eu estudei'); postTags(c, D.est, 80, 240, 1440, 470, 46, K.okBg, K.okT, r => `+ ${r.length}`);
+    postTxt(c, [postPl(D.est.length, 'assunto', 'assuntos'), D.min ? fmtHShort(D.min) + ' de estudo' : '', D.n ? postPl(D.n, 'questão', 'questões') : ''].filter(Boolean).join('  ·  '), 80, 824, { s: 46, w: 700, c: K.text, max: 1200 }); if (D.n) postTxt(c, D.pct + '%', 1520, 830, { s: 76, w: 800, f: POST_TIT, c: K.okT, a: 'right' });
+  },
+  semana(c, K, D) {
+    const R = D.R, passo = R.dias <= 31 ? 1 : Math.ceil(R.dias / 12), P = []; for (let d = R.de; d <= R.ate; d = addDaysISO(d, passo)) { let m = 0; for (let i = 0; i < passo; i++) { const x = addDaysISO(d, i); if (x <= R.ate) m += D.dm[x] || 0; } P.push([d, m]); }
+    postTopo(c, K, D, R.mes ? 'Meu ' + R.mes : R.dias === 7 ? 'Minha semana' : `Meus ${R.dias} dias`); postTxt(c, fmtHShort(D.min), 80, 450, { s: 170, w: 800, f: POST_TIT, c: K.okT, max: 520 }); postTxt(c, 'de estudo', 80, 516, { s: 46, w: 600, c: K.text });
+    if (D.n) { postTxt(c, postPl(D.n, 'questão', 'questões'), 80, 626, { s: 50, w: 700, c: K.text, max: 520 }); postTxt(c, `${D.pct}% de acerto`, 80, 692, { s: 46, w: 600, c: K.okT, max: 520 }); }
+    const x0 = 680, w = 840, base = 690, alt = 400, mx = Math.max(...P.map(p => p[1])), pas = w / P.length, bw = Math.min(84, pas * 0.68), melhor = P.reduce((b, p) => p[1] > b[1] ? p : b), sem = d => ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(d + 'T12:00:00').getDay()], cada = Math.ceil(P.length / 7);
+    c.fillStyle = K.mut; c.fillRect(x0, base, w, 3); P.forEach((p, i) => { const cx = x0 + pas * (i + 0.5), h = p[1] / mx * alt, top = p === melhor; if (p[1]) postBox(c, cx - bw / 2, base - h, bw, h, 8, top ? K.ok : postHex(postRgb(K.ok).map((v, j) => v * 0.5 + postRgb(K.bg)[j] * 0.5))); if (P.length <= 7 ? p[1] : top) postTxt(c, fmtHShort(p[1]), cx, base - h - 16, { s: 34, w: 700, c: K.text, a: 'center', max: P.length <= 7 ? pas - 8 : 200, min: 26 }); if (P.length <= 10 || i % cada === 0) postTxt(c, P.length <= 10 && passo === 1 ? sem(p[0]) : R.d5(p[0]), cx, base + 54, { s: P.length <= 10 ? 40 : 32, w: 600, c: K.mut, a: 'center' }); });
+    if (passo === 1) postTxt(c, `Melhor dia: ${R.dias <= 7 ? PT_WEEKDAYS[new Date(melhor[0] + 'T12:00:00').getDay()].toLowerCase() : R.d5(melhor[0])}, com ${fmtHShort(melhor[1])}`, 80, 824, { s: 44, w: 600, c: K.text, max: 1440 });
+  },
+  mes(c, K, D, fr) {
+    const R = D.R, est = D.dias.filter(d => d[1] > 0).length, mix = (cor, f) => postHex(postRgb(cor).map((v, j) => v * f + postRgb(K.bg)[j] * (1 - f)));
+    if (_po.mv === 'numeros') {
+      postTopo(c, K, D, 'Meu ' + R.mes + ' em números'); const b = D.dias.reduce((x, p) => p[1] > x[1] ? p : x), sg = postSeguidos(D.dias.map(d => d[1]));
+      const T = [[fmtHShort(D.min), 'de estudo', K.okBg, K.okT]].concat(D.n ? [[fmtInt(D.n), D.n === 1 ? 'questão real' : 'questões reais', K.card, K.text], [D.pct + '%', 'de acerto', K.okBg, K.okT]] : [], [[`${est}`, `de ${R.dias} dias com estudo`, K.card, K.text], [fmtHShort(b[1]), `no melhor dia (${R.d5(b[0])})`, K.card, K.text], [`${sg}`, sg === 1 ? 'dia seguido' : 'dias seguidos', K.card, K.text]]), col = T.length > 4 ? 3 : 2, w = (1440 - 24 * (col - 1)) / col;
+      T.forEach(([v, l, bg, cor], i) => { const x = 80 + (i % col) * (w + 24), y = 232 + Math.floor(i / col) * 264; postBox(c, x, y, w, 240, 28, bg); postTxt(c, v, x + w / 2, y + 140, { s: 118, w: 800, f: POST_TIT, c: cor, a: 'center', max: w - 50 }); postTxt(c, l, x + w / 2, y + 202, { s: 38, w: 600, c: cor, a: 'center', max: w - 40 }); });
+      postTxt(c, fr, 80, 830, { s: 44, w: 600, c: K.text, max: 1440 }); return;
+    }
+    postTxt(c, 'Meu ' + R.mes, 80, 122, { s: 60, w: 800, f: POST_TIT, c: K.text, max: 480 }); postTxt(c, (R.ate < R.fim ? 'até ' + R.d5(R.ate) : R.ym.slice(0, 4)) + (_po.conc && !viewAll() ? ' · ' + examName(curExam()) : ''), 80, 180, { s: 38, c: K.mut, max: 480 }); postMarca(c, K, 1520, 100, 44);
+    postTxt(c, fmtHShort(D.min), 80, 352, { s: 140, w: 800, f: POST_TIT, c: K.okT, max: 470 }); postTxt(c, 'de estudo', 80, 412, { s: 42, w: 600, c: K.text }); let y = 512;
+    if (D.n) { postTxt(c, postPl(D.n, 'questão', 'questões'), 80, y, { s: 50, w: 700, c: K.text, max: 470 }); postTxt(c, `${D.pct}% de acerto`, 80, y + 66, { s: 50, w: 700, c: K.okT, max: 470 }); y += 150; } postTxt(c, `${est} de ${R.dias} dias`, 80, y, { s: 50, w: 700, c: K.text, max: 470 }); postTxt(c, 'com estudo', 80, y + 52, { s: 38, w: 600, c: K.mut }); postTxt(c, fr, 80, 834, { s: 38, w: 600, c: K.text, max: 480, min: 30 });
+    // Calendário: começa na segunda; dias que ainda não chegaram ficam só com o número
+    const [ano, mm] = R.ym.split('-').map(Number), n = Number(R.fim.slice(8)), ini = (new Date(ano, mm - 1, 1).getDay() + 6) % 7, lin = Math.ceil((ini + n) / 7), x0 = 610, pw = 130, ph = 640 / lin, gap = 10, Q = resumoDias(viewEx()); ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].forEach((s, i) => postTxt(c, s, x0 + pw * i + (pw - gap) / 2, 172, { s: 34, w: 700, c: K.mut, a: 'center' }));
+    for (let d = 1; d <= n; d++) {
+      const iso = `${R.ym}-${String(d).padStart(2, '0')}`, i = ini + d - 1, x = x0 + (i % 7) * pw, yy = 194 + Math.floor(i / 7) * ph, w = pw - gap, h = ph - gap, fut = iso > R.ate, m = D.dm[iso] || 0, q = !fut && Q[iso] && Q[iso][1] ? Q[iso] : null, pc = q ? Math.round(q[0] / q[1] * 100) : null; let bg = K.card, cor = K.mut, V = [];
+      if (!fut && _po.cel === 'acerto') { if (q) { [bg, cor] = pc >= 80 ? [K.okBg, K.okT] : pc >= 60 ? [K.amBg, K.amT] : [K.noBg, K.noT]; V = [pc + '%']; } }
+      else if (!fut) { const f = _po.cel === 'questoes' ? (q ? (q[1] < 20 ? 0.25 : q[1] < 50 ? 0.5 : q[1] < 80 ? 0.75 : 1) : 0) : m <= 0 ? 0 : m < 120 ? 0.25 : m < 240 ? 0.5 : m < 360 ? 0.75 : 1; if (f) { bg = mix(K.ok, f); cor = [K.text, K.bg].sort((p, r) => postContraste(postRgb(r), postRgb(bg)) - postContraste(postRgb(p), postRgb(bg)))[0]; } V = _po.cel === 'questoes' ? (q ? [String(q[1])] : []) : (m > 0 ? [fmtHShort(m)] : []).concat(_po.cel === 'ambos' && q ? [pc + '%'] : []); if (!f && V.length) cor = K.text; }
+      if (fut) { c.strokeStyle = K.card; c.lineWidth = 4; c.strokeRect(x + 2, yy + 2, w - 4, h - 4); } else postBox(c, x, yy, w, h, 16, bg);
+      postTxt(c, d, x + 12, yy + 32, { s: 26, w: 600, c: cor }); V.forEach((v, j) => postTxt(c, v, x + w - 12, yy + h - 14 - (V.length - 1 - j) * 34, { s: V.length > 1 ? 30 : 38, w: 800, c: cor, a: 'right', max: w - 22, min: 24 }));
+    }
+  },
+  evol(c, K, D) {
+    const t = postTema(D); postTxt(c, 'Evolução', 80, 122, { s: 54, w: 800, f: POST_TIT, c: K.text }); postMarca(c, K, 1520, 122); postTxt(c, t.nome, 800, 290, { s: 76, w: 700, f: POST_TIT, c: K.text, a: 'center', max: 1440 });
+    postTxt(c, t.de + '%', 340, 560, { s: 170, w: 700, f: POST_TIT, c: K.mut, a: 'center' }); c.strokeStyle = K.ok; c.lineWidth = 18; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(610, 500); c.lineTo(770, 500); c.moveTo(710, 440); c.lineTo(770, 500); c.lineTo(710, 560); c.stroke(); postTxt(c, t.para + '%', 1160, 590, { s: 280, w: 800, f: POST_TIT, c: K.okT, a: 'center', max: 700 });
+    postTxt(c, 'antes', 340, 660, { s: 44, w: 600, c: K.mut, a: 'center' }); postTxt(c, D.R.quando, 1160, 690, { s: 44, w: 600, c: K.text, a: 'center', max: 700 }); postTxt(c, `${postPl(t.para - t.de, 'ponto', 'pontos')} a mais`, 80, 824, { s: 50, w: 700, c: K.okT }); postTxt(c, `${fmtInt(t.n0)} questões antes, ${fmtInt(t.n)} agora`, 1520, 824, { s: 38, c: K.mut, a: 'right', max: 800 });
+  },
+  eux(c, K, D, fr) {
+    const t = postTema(D); postTopo(c, K, D, t.e && t.pct < 80 ? 'Meu relacionamento mais tóxico' : 'Meu relacionamento mais saudável'); const s = 'Eu x '; let sz = 170; const med = () => { c.font = `800 ${sz}px ${POST_TIT}`; return [c.measureText(s).width, c.measureText(t.nome).width]; }; let [a, b] = med(); while (a + b > 1440 && sz > 70) { sz -= 4; [a, b] = med(); }
+    const x = 800 - (a + b) / 2, o = { s: sz, w: 800, f: POST_TIT }; postTxt(c, s, x, 480, Object.assign({ c: K.text }, o)); postTxt(c, t.nome, x + a, 480, Object.assign({ c: t.e && t.pct < 80 ? K.noT : K.okT }, o));
+    postTxt(c, `${postPl(t.n, 'encontro', 'encontros')}, ${t.e ? postPl(t.e, 'decepção', 'decepções') : 'nenhuma decepção'}`, 800, 610, { s: 62, w: 600, c: K.text, a: 'center', max: 1440 }); postTxt(c, fr, 800, 800, { s: 48, w: 600, c: K.mut, a: 'center', max: 1440 });
+  },
+  expec(c, K, D, fr) {
+    const bom = D.min >= D.meta, f2 = bom ? K.okBg : K.noBg, t2 = bom ? K.okT : K.noT; c.fillStyle = f2; c.fillRect(800, 0, 800, 900); const lado = (x, t, h, s, cor, cs) => { postTxt(c, t, x, 230, { s: 62, w: 700, f: POST_TIT, c: cs, a: 'center' }); postTxt(c, h, x, 540, { s: 230, w: 800, f: POST_TIT, c: cor, a: 'center', max: 700 }); postTxt(c, s, x, 670, { s: 46, w: 600, c: cs, a: 'center', max: 700 }); };
+    lado(400, 'Expectativa', fmtHShort(D.meta), 'foco, café e disciplina', K.text, K.text); lado(1200, 'Realidade', fmtHShort(D.min), fr, t2, t2); postTxt(c, D.R.rot, 80, 838, { s: 38, w: 600, c: K.mut, max: 680 }); postMarca(c, Object.assign({}, K, { pri: t2 }), 1520, 838);
+  },
+  fut(c, K, D, fr) {
+    c.strokeStyle = K.okBg; c.lineWidth = 10; c.beginPath(); c.moveTo(800, 0); c.lineTo(800, 900); c.moveTo(1050, 470); c.arc(800, 470, 250, 0, Math.PI * 2); c.stroke(); c.strokeRect(-10, 270, 190, 400); c.strokeRect(1420, 270, 190, 400);
+    postTxt(c, 'Fim de jogo', 80, 122, { s: 54, w: 800, f: POST_TIT, c: K.text }); postTxt(c, D.R.rot, 80, 182, { s: 38, c: K.mut, max: 660 }); postMarca(c, K, 1520, 122);
+    postBox(c, 440, 330, 720, 280, 36, K.text); const cor = K.bg, num = (n, x) => postTxt(c, fmtInt(n), x, 540, { s: 190, w: 800, f: POST_TIT, c: cor, a: 'center', max: 250 }); num(D.a, 612); num(D.e, 988); postTxt(c, 'x', 800, 508, { s: 80, w: 700, c: cor, a: 'center' });
+    postTxt(c, 'Eu', 310, 495, { s: 76, w: 800, f: POST_TIT, c: K.okT, a: 'center' }); postTxt(c, 'Banca', 1290, 495, { s: 70, w: 800, f: POST_TIT, c: K.noT, a: 'center' }); c.font = '600 48px "Inter", system-ui, sans-serif'; const w = Math.min(1440, c.measureText(fr).width) + 80; if (fr) { c.fillStyle = K.bg; c.fillRect(800 - w / 2, 768, w, 84); } postTxt(c, fr, 800, 824, { s: 48, w: 600, c: K.text, a: 'center', max: 1440 });
+  },
+  nota(c, K, D, fr) {
+    c.fillStyle = K.okBg; c.fillRect(0, 0, 1600, 900); const x = 390, w = 820, tinta = '#1D1D1F', mono = '"Courier New", Courier, monospace', o = { s: 46, w: 700, f: mono, c: tinta }; c.fillStyle = '#FFFFFF'; c.beginPath(); c.moveTo(x, 40); for (let i = 0; i < 20; i++) { c.lineTo(x + w * (i + 0.5) / 20, 62); c.lineTo(x + w * (i + 1) / 20, 40); } c.lineTo(x + w, 860); for (let i = 20; i > 0; i--) { c.lineTo(x + w * (i - 0.5) / 20, 838); c.lineTo(x + w * (i - 1) / 20, 860); } c.closePath(); c.fill();
+    postTxt(c, 'studyera.', 800, 148, { s: 58, w: 800, f: POST_TIT, c: tinta, a: 'center' }); postTxt(c, `Nota fiscal · ${D.R.rot}`, 800, 206, { s: 36, f: mono, w: 700, c: tinta, a: 'center', max: 700 }); const tr = y => { c.strokeStyle = tinta; c.lineWidth = 3; c.setLineDash([14, 12]); c.beginPath(); c.moveTo(x + 60, y); c.lineTo(x + w - 60, y); c.stroke(); c.setLineDash([]); };
+    tr(244); [['Questões', fmtInt(D.n)], ['Certas', fmtInt(D.a)], ['Erradas', fmtInt(D.e)], ['Acerto', D.pct + '%'], ['Tempo de cadeira', fmtHShort(D.min)], ['Assuntos', fmtInt(D.top.length)]].forEach(([a, b], i) => { const y = 314 + i * 66; postTxt(c, a, x + 60, y, o); postTxt(c, b, x + w - 60, y, Object.assign({}, o, { a: 'right' })); });
+    tr(692); postTxt(c, 'Total', x + 60, 762, Object.assign({}, o, { s: 50 })); postTxt(c, fr, x + w - 60, 762, Object.assign({}, o, { s: 50, a: 'right', max: 500 }));
+  }
+};
+/* O que falta para o modelo, ou '' se dá para desenhar */
+function postLinhas(D) { return _po.ver === 'materias' ? D.mats.slice(0, POST_MAX) : postEscolhidas(D.mats, _po.sel || {}).slice(0, POST_MAX); }
+function postMarcar(k, on) {
+  if (on && postEscolhidas(_po.D.mats, _po.sel).length >= POST_MAX) { showToast(`Cabem até ${POST_MAX} linhas na imagem. Desmarque alguma primeiro.`); renderPost(); return; }
+  if (on) _po.sel[k] = 1; else delete _po.sel[k]; _po.foco = k; setPost('sel', _po.sel);
+}
+function postAbrir(nome) { _po.ab[nome] = !_po.ab[nome]; _po.foco = 'ab|' + nome; renderPost(); }
+/* Lista para marcar o que aparece: cada matéria, com os assuntos dela dentro */
+function postEscolhaHtml(D) {
+  const s = _po.sel || {}, ck = (k, t, forte) => `<label class="po-chk"><input type="checkbox" data-k="${escHtml(k)}"${s[k] ? ' checked' : ''} onchange="postMarcar(this.dataset.k,this.checked)" /> <span>${forte ? `<strong>${escHtml(t.nome)}</strong>` : escHtml(t.nome)} · ${t.pct}% de ${t.n}</span></label>`;
+  return `<div class="po-esc">${D.mats.map(m => { const q = m.tops.filter(t => s['t|' + m.nome + '|' + t.k]).length, ab = _po.ab[m.nome]; return `<div class="po-mat"><div class="po-mh">${ck('m|' + m.nome, m, true)}${m.tops.length ? `<button class="btn btn-soft" data-k="${escHtml('ab|' + m.nome)}" data-m="${escHtml(m.nome)}" aria-expanded="${!!ab}" onclick="postAbrir(this.dataset.m)">${ab ? 'Fechar' : 'Assuntos'}${q ? ` (${q})` : ''}</button>` : ''}</div>${ab ? `<div class="po-tops">${m.tops.map(t => ck('t|' + m.nome + '|' + t.k, t)).join('')}</div>` : ''}</div>`; }).join('')}</div>`;
+}
+function postFalta(D) {
+  if (_po.m === 'mes') return D.min || D.n ? '' : 'Nenhum estudo registrado neste mês.';
+  if (_po.m === 'assuntos' && D.n && _po.ver !== 'assuntos' && !postLinhas(D).length) return 'Marque pelo menos uma matéria ou um assunto.';
+  if (_po.m === 'semana') return D.R.dias < 2 ? 'Este modelo precisa de mais de um dia. Escolha 7 dias.' : D.min ? '' : 'Nenhuma hora de estudo neste período.';
+  if (_po.m === 'expec') return '';
+  if (_po.m === 'estudei') return D.est.length ? '' : 'Nenhum assunto registrado neste período.';
+  if (!D.n) return 'Nenhuma questão real neste período. Escolha outro dia.';
+  if (_po.m === 'evol') return D.evo.length ? '' : 'Ainda não dá para mostrar evolução: é preciso ter 5 questões ou mais antes e agora, e o acerto ter subido. Tente 7 ou 30 dias.';
+  if (_po.m === 'eux') return postTema(D) ? '' : 'As questões deste período estão sem assunto.';
+  return '';
+}
+function openPost() {
+  const b = _rsDia && anaTab === 'resumo' ? _rsDia.split('|') : null; _po.frase = {}; _po.fi = 0; _po.tema = '';
+  if (b) Object.assign(_po, { p: 'datas', de: b[0], ate: b[1] }); else if (['hoje', 7, 30].includes(_rs.p)) _po.p = _rs.p; else { const R = resumoPeriodo(_rs.p, getTodayISO(), _rs.de, _rs.ate); Object.assign(_po, { p: 'datas', de: R.de, ate: R.ate }); }
+  _po.mes = ''; _po.ab = {}; if (_po.m === 'mes') _po.p = 'mes'; else if (_po.m === 'semana' && postPeriodo().dias < 2) _po.p = 7;
+  renderPost();
+}
+function setPost(k, v) {
+  if (k === 'p' && v === 'datas' && !_po.de) { const R = postPeriodo(); _po.de = R.de; _po.ate = R.ate; }
+  if ((k === 'de' || k === 'ate') && !v) return;
+  _po[k] = v; if (k === 'm') { _po.fi = 0; _po.tema = ''; if (v === 'mes') _po.p = 'mes'; else if (v === 'semana' && postPeriodo().dias < 2) _po.p = 7; }
+  if (k === 'ver' && v === 'escolher' && !_po.sel) { _po.sel = {}; _po.D.mats.forEach(m => { _po.sel['m|' + m.nome] = 1; }); } // começa com todas as matérias marcadas
+  if (['p', 'de', 'ate', 'mes', 'tema'].includes(k)) _po.frase = {};
+  if (POST_GUARDA.includes(k)) try { const g = {}; POST_GUARDA.forEach(x => { g[x] = _po[x]; }); localStorage.setItem(POST_PREF, JSON.stringify(g)); } catch (e) {}
+  renderPost();
+}
+function outraFrase() { delete _po.frase[_po.m]; _po.fi++; renderPost(); }
+function renderPost() {
+  const D = postDados(), box = document.getElementById('modalBox'), sc = box.scrollTop, falta = postFalta(D), F = postFrases(D), temas = postTemas(D), t = postTema(D), today = getTodayISO();
+  const chip = (k, v, l) => `<button class="btn ${_po[k] === v ? 'btn-primary' : 'btn-outline'}" aria-pressed="${_po[k] === v}" onclick="setPost('${k}',${typeof v === 'number' ? v : `'${v}'`})">${l}</button>`, sec = (tit, h) => `<div class="po-sec"><div class="po-lab">${tit}</div>${h}</div>`, row = h => `<div class="rs-chips">${h}</div>`, dt = (k, l, v) => `<label class="xm-lab" style="font-size:14px;">${l} <input class="input" type="date" max="${today}" value="${v}" style="width:auto;" onchange="setPost('${k}',this.value)" /></label>`;
+  const share = !!(navigator.canShare && window.File && navigator.canShare({ files: [new File(['x'], 'x.png', { type: 'image/png' })] })), dis = falta ? ' disabled' : '', m = POST_MODELOS.map(x => chip('m', x[0], x[1])), atual = today.slice(0, 7);
+  const meses = [...new Set([atual].concat(Object.keys(D.dm).filter(d => D.dm[d] > 0), D.L.map(e => e.d)).map(d => d.slice(0, 7)))].filter(x => x <= atual).sort().reverse(), selMes = `<select class="input" aria-label="Mês" onchange="setPost('mes',this.value)">${meses.map(x => `<option value="${x}"${(_po.mes || atual) === x ? ' selected' : ''}>${PT_MONTHS_CAP[Number(x.slice(5)) - 1]} de ${x.slice(0, 4)}</option>`).join('')}</select>`;
+  openModal(`<div class="po"><div class="card-header" style="margin-bottom:12px;"><h3 style="font-size:20px;">Criar post</h3><button class="btn btn-soft" onclick="closeModal()">Fechar</button></div>
+    <div class="po-g"><div class="po-prev">${falta ? `<div class="po-vazio">${falta}</div>` : '<canvas id="poCanvas" width="1600" height="900" role="img"></canvas>'}
+      <div class="xm-row po-acts"><button class="btn btn-primary" onclick="baixarPost()"${dis}>Baixar imagem</button>${window.ClipboardItem ? `<button class="btn btn-outline" onclick="copiarPost()"${dis}>Copiar imagem</button>` : ''}${share ? `<button class="btn btn-outline" onclick="compartilharPost()"${dis}>Compartilhar</button>` : ''}</div>
+      ${sec('Legenda', `<textarea class="input" id="poLeg" rows="2" aria-label="Legenda do post">${falta ? '' : escHtml(postLegenda(D))}</textarea><button class="btn btn-soft" style="margin-top:8px;" onclick="copiarLegenda()"${dis}>Copiar legenda</button>`)}</div>
+    <div>${sec(_po.m === 'mes' ? 'Mês' : 'Período', (_po.m === 'mes' ? '' : row(chip('p', 'hoje', 'Hoje') + chip('p', 'ontem', 'Ontem') + chip('p', 7, '7 dias') + chip('p', 30, '30 dias') + chip('p', 'mes', 'Mês') + chip('p', 'datas', 'Escolher datas'))) + (_po.p === 'mes' ? selMes : '') + (_po.p === 'datas' ? `<div class="xm-row">${dt('de', 'De', D.R.de)}${dt('ate', 'até', D.R.ate)}</div>` : ''))}
+      ${sec('Modelo', row(m.slice(0, POST_ZOEIRA).join('')))}${sec('Para zoar', row(m.slice(POST_ZOEIRA).join('')))}
+      ${_po.m === 'assuntos' && D.n ? sec('O que mostrar', row(chip('ver', 'materias', 'Só matérias') + chip('ver', 'assuntos', 'Assuntos mais feitos') + chip('ver', 'escolher', 'Escolher')) + (_po.ver === 'escolher' ? postEscolhaHtml(D) : '')) : ''}
+      ${_po.m === 'mes' ? sec('Formato', row(chip('mv', 'calendario', 'Calendário') + chip('mv', 'numeros', 'Em números'))) + (_po.mv === 'calendario' ? sec('Em cada dia', row(chip('cel', 'ambos', 'Horas e acerto') + chip('cel', 'horas', 'Horas') + chip('cel', 'acerto', 'Acerto') + chip('cel', 'questoes', 'Questões'))) : '') : ''}
+      ${temas.length > 1 ? sec('Assunto', `<select class="input" aria-label="Assunto" onchange="setPost('tema',this.value)">${temas.map(x => `<option value="${escHtml(x.k)}"${t && t.k === x.k ? ' selected' : ''}>${escHtml(x.nome)}${_po.m === 'evol' ? ` (${x.de}% → ${x.para}%)` : ` (${postPl(x.e, 'erro', 'erros')} em ${x.n})`}</option>`).join('')}</select>`) : ''}
+      ${F.length && !falta ? sec('Frase', `<div class="xm-row" style="flex-wrap:nowrap;"><input class="input" id="poFrase" maxlength="70" aria-label="Frase da imagem" value="${escHtml(postFrase(D))}" oninput="_po.frase[_po.m]=this.value;drawPost()" style="flex:1;min-width:0;" />${F.length > 1 ? '<button class="btn btn-soft" onclick="outraFrase()">Outra</button>' : ''}</div>`) : ''}
+      ${sec('Cores', `<select class="input" aria-label="Cores da imagem" onchange="setPost('cor',this.value)">${Object.entries(POST_CORES).map(([k, x]) => [k, x.nome]).concat(THEMES.map(x => [x.id, 'Tema ' + x.name])).map(([k, n]) => `<option value="${k}"${_po.cor === k ? ' selected' : ''}>${n}</option>`).join('')}</select>`)}
+      ${viewAll() || ['numero', 'certas', 'evol', 'expec', 'fut', 'nota'].includes(_po.m) ? '' : `<label class="po-chk"><input type="checkbox"${_po.conc ? ' checked' : ''} onchange="setPost('conc',this.checked)" /> Mostrar o nome do concurso</label>`}</div></div></div>`);
+  box.scrollTop = sc; if (_po.foco) { const f = [...box.querySelectorAll('[data-k]')].find(x => x.dataset.k === _po.foco); if (f) f.focus({ preventScroll: true }); _po.foco = ''; } _po.blob = null; _po.D = D; if (!falta) drawPost();
+}
+async function drawPost() {
+  const cv = document.getElementById('poCanvas'), D = _po.D, seq = ++_po.seq; if (!cv) return; _po.blob = null;
+  try { await Promise.race([Promise.all(['800 60px "Plus Jakarta Sans"', '700 60px "Plus Jakarta Sans"', '500 40px Inter', '600 40px Inter', '700 40px Inter'].map(f => document.fonts.load(f, 'ação %'))), new Promise(r => setTimeout(r, 2500))]); } catch (e) {} // sem internet, usa a letra do aparelho
+  if (seq !== _po.seq || !cv.isConnected) return; const c = cv.getContext('2d'), K = postCor(); c.setTransform(1, 0, 0, 1, 0, 0); c.setLineDash([]); c.fillStyle = K.bg; c.fillRect(0, 0, 1600, 900);
+  POST_DESENHO[_po.m](c, K, D, postFrase(D)); cv.setAttribute('aria-label', postLegenda(D)); cv.toBlob(b => { if (seq === _po.seq) _po.blob = b; }, 'image/png');
+}
+function postArq() { return `studyera-${_po.m}-${_po.D.R.ate}.png`; }
+function postPronto() { if (!_po.blob) showToast('A imagem ainda está sendo montada. Tente de novo.'); return !!_po.blob; }
+function baixarPost() { if (!postPronto()) return; const u = URL.createObjectURL(_po.blob), a = document.createElement('a'); a.href = u; a.download = postArq(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); showToast('Imagem baixada.'); }
+function copiarPost() { if (!postPronto()) return; navigator.clipboard.write([new ClipboardItem({ 'image/png': _po.blob })]).then(() => showToast('Imagem copiada. É só colar no post.')).catch(() => showToast('Não deu para copiar aqui. Use Baixar imagem.')); }
+function compartilharPost() { if (!postPronto()) return; navigator.share({ files: [new File([_po.blob], postArq(), { type: 'image/png' })], text: document.getElementById('poLeg').value }).catch(e => { if (!e || e.name !== 'AbortError') showToast('Não deu para compartilhar aqui. Use Baixar imagem.'); }); }
+function copiarLegenda() { const el = document.getElementById('poLeg'); navigator.clipboard.writeText(el.value).then(() => showToast('Legenda copiada.')).catch(() => { el.select(); showToast('Selecione e copie a legenda.'); }); }
+/* ==================== PRINT DA QUESTÃO ====================
+   Monta uma imagem com a questão inteira (texto associado, figuras, tabelas, alternativas) e copia, para colar numa IA.
+   O gabarito só aparece se a questão já foi respondida. Nada é gravado: só a área de transferência muda. */
+function printBtn(tipo, id, sm) { return `<button type="button" class="btn btn-soft${sm ? ' btn-sm' : ''}" style="color:var(--text);border:1.5px solid var(--primary);" title="Copia a questão inteira como imagem, para colar na IA" onclick="printQuestao('${tipo}','${String(id).replace(/'/g, "\\'")}',this)"><i data-lucide="camera" style="width:15px;height:15px;"></i>Copiar print</button>`; }
+/* Qual alternativa foi marcada, a partir do texto "Marquei: ..." do caderno */
+function printMarcada(txt, opts) {
+  const m = String(txt || '').match(/Marquei\s*:\s*([^\n]+)/i); if (!m) return -1;
+  const n = s => normTxt(String(s || '')).replace(/\s+/g, ' ').trim(), v = n(m[1]), v2 = n(m[1].replace(/^\s*\(?[A-E]\)?\s*[).:\-–—]\s*/, '')), i = (opts || []).findIndex(o => n(o) && (n(o) === v || n(o) === v2)); if (i >= 0) return i;
+  const l = m[1].trim().match(/^\(?([A-E])\)?(?:\s*[).:\-–—]|$)/); return l && l[1].toUpperCase().charCodeAt(0) - 65 < (opts || []).length ? l[1].toUpperCase().charCodeAt(0) - 65 : -1;
+}
+function printModelo(tipo, id) {
+  let q = null, marc = -1, viu = false, nota = '';
+  if (tipo === 'b') { const l = getFilteredSolverList(); q = l.find(x => x.id === id) || getPracticeQuestions().find(x => x.id === id); viu = solverAnswered !== null; if (viu && !(q && q.selfCheck)) marc = solverAnswered; }
+  else if (tipo === 's') { q = simExam && simExam.questions[Number(id)]; if (q && simExam.mode !== 'active') { viu = true; const c = simExam.answers[Number(id)]; marc = c === undefined ? -1 : c; } }
+  else {
+    const e = getAllErrors().find(x => x.id === id); if (!e) return null; viu = true;
+    const b = e.qid && getPracticeQuestions().find(x => x.id === e.qid), mq = String(e.txt || '').match(/Marquei\s*:\s*([^\n]+)/i);
+    if (b) { q = Object.assign({}, b, { subj: e.subj || b.subj, topic: e.topic || b.topic }); marc = printMarcada(e.txt, b.opts); }
+    else { q = { q: String(e.txt || '').replace(/\n?\s*Marquei\s*:[^\n]*/gi, '').trim(), subj: e.subj, topic: e.topic, opts: [], ans: -1 }; const d = new DOMParser().parseFromString(String(e.ok || ''), 'text/html').body.textContent.trim(); nota = [mq ? 'Marquei: ' + mq[1].trim() : '', d ? 'Gabarito: ' + d : ''].filter(Boolean).join('\n'); }
+  }
+  if (!q) return null;
+  const sp = splitInlineAssocFromStem(q), top = String(q.topic || '').trim();
+  return {
+    cab: [q.subj, normTxt(top) !== normTxt(q.subj || '') ? top : '', [q.banca, q.ano].filter(Boolean).join(' ')].filter(Boolean).join(' · '),
+    assoc: sp.assoc ? printBlocos(formatAssocTextHtml(sp.assoc, '')) : [], stem: printBlocos(formatRichQuestionHtml(sp.stem, '', false)),
+    opts: (q.opts || []).map(o => printBlocos(formatRichQuestionHtml(o, '', true))), marc, gab: viu && q.ans >= 0 ? q.ans : -1, nota
+  };
+}
+/* HTML da questão → lista de parágrafos, tabelas e imagens (DOMParser não baixa nada) */
+function printBlocos(html) {
+  const out = []; let buf = '', st = {};
+  const solta = () => { buf.split(/\n+/).map(s => s.replace(/[ \t\u00a0]+/g, ' ').trim()).filter(s => s && !/^(\\(quad|qquad|,|;)\s*)+$/.test(s)).forEach(s => out.push({ t: 'p', s, b: !!st.b, c: !!st.c })); buf = ''; };
+  const anda = n => {
+    if (n.nodeType === 3) { buf += n.nodeValue; return; } if (n.nodeType !== 1 || n.tagName === 'A' || n.style.display === 'none') return;
+    if (n.tagName === 'BR') { buf += '\n'; return; }
+    if (n.tagName === 'IMG') { solta(); out.push({ t: 'img', u: n.getAttribute('src') }); return; }
+    if (n.tagName === 'TABLE') { solta(); out.push({ t: 'tab', l: [...n.rows].map(r => [...r.cells].map(c => c.textContent.trim())) }); return; }
+    const bl = /^(P|DIV|LI|UL|OL)$/.test(n.tagName), a = st; if (bl) { solta(); st = { b: a.b || Number(n.style.fontWeight) >= 700, c: a.c || n.style.textAlign === 'center' }; }
+    n.childNodes.forEach(anda); if (bl) { solta(); st = a; }
+  };
+  new DOMParser().parseFromString(html, 'text/html').body.childNodes.forEach(anda); solta(); return out;
+}
+/* Quebra um texto em linhas que cabem em "larg"; palavra maior que a linha é cortada */
+function printLinhas(s, larg, mede) {
+  const L = []; let l = '';
+  String(s).split(' ').forEach(p => {
+    if (mede(l ? l + ' ' + p : p) <= larg) { l = l ? l + ' ' + p : p; return; }
+    if (l) L.push(l); l = '';
+    while (p.length > 1 && mede(p) > larg) { let k = p.length - 1; while (k > 1 && mede(p.slice(0, k)) > larg) k--; L.push(p.slice(0, k)); p = p.slice(k); }
+    l = p;
+  });
+  if (l) L.push(l); return L;
+}
+function printDesenhar(M, imgs) {
+  const K = { t: '#111827', m: '#4B5563', b: '#D1D5DB', ok: '#15803D', okB: '#DCFCE7', no: '#B91C1C', noB: '#FEE2E2', f2: '#F3F4F6' }, cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const fonte = (s, w) => `${w || 500} ${s}px "Inter", system-ui, sans-serif`;
+  const monta = W => {
+    const ops = [], P = 48; let y = P;
+    const texto = (s, x, w, sz, o) => { o = o || {}; c.font = fonte(sz, o.w); const f = c.font, lh = Math.round(sz * 1.45); printLinhas(s, w, t => c.measureText(t).width).forEach(l => { const yy = y + Math.round(sz * 1.06); ops.push(() => { c.font = f; c.fillStyle = o.c || K.t; c.textAlign = o.a ? 'center' : 'left'; c.fillText(l, o.a ? x + w / 2 : x, yy); }); y += lh; }); };
+    const tabela = (l, x, w) => {
+      const sz = 25, n = Math.max(...l.map(r => r.length)), nat = []; c.font = fonte(sz, 600);
+      for (let j = 0; j < n; j++) nat[j] = Math.min(Math.max(70, ...l.map(r => c.measureText(r[j] || '').width + 26)), w);
+      const tot = nat.reduce((a, b) => a + b, 0), cw = tot <= w ? nat : (() => { const min = Math.min(110, w / n), sob = w - min * n, ex = nat.map(v => Math.max(0, v - min)), se = ex.reduce((a, b) => a + b, 0) || 1; return ex.map(v => min + sob * v / se); })();
+      l.forEach((r, i) => { const y0 = y; let alt = 0, cx = x; const cel = cw.map((lw, j) => { y = y0 + 9; const k = ops.length; texto(r[j] || '', cx + 13, lw - 26, sz, { w: i ? 500 : 700 }); alt = Math.max(alt, y - y0 + 9, 50); const o = [cx, lw, ops.splice(k)]; cx += lw; return o; }); cel.forEach(([ax, lw, t]) => { ops.push(() => { c.fillStyle = i ? '#FFFFFF' : K.f2; c.fillRect(ax, y0, lw, alt); c.strokeStyle = '#9CA3AF'; c.lineWidth = 1.5; c.strokeRect(ax, y0, lw, alt); }); ops.push(...t); }); y = y0 + alt; });
+      y += 18;
+    };
+    const blocos = (B, x, w, o) => B.forEach(b => {
+      if (b.t === 'tab') return tabela(b.l, x, w);
+      if (b.t === 'p') { texto(b.s, x, w, o.s, { w: b.b ? 700 : o.w, a: b.c }); y += o.g; return; }
+      const im = imgs[b.u]; if (!im) { texto('[Aqui há uma imagem que não pôde entrar no print]', x, w, 25, { w: 700, c: K.no }); y += o.g; return; }
+      const e = Math.min(w / im.width, 1.8, Math.max(1, 1300 / im.height)), iw = im.width * e, ih = im.height * e, yy = y + 6, ix = o.g ? x + (w - iw) / 2 : x; ops.push(() => { c.fillStyle = '#FFFFFF'; c.fillRect(ix, yy, iw, ih); c.drawImage(im, ix, yy, iw, ih); }); y += ih + 20;
+    });
+    const w = W - P * 2;
+    if (M.cab) { texto(M.cab, P, w, 25, { w: 700, c: K.m }); y += 14; const yy = y; ops.push(() => { c.fillStyle = K.b; c.fillRect(P, yy, w, 2); }); y += 24; }
+    if (M.assoc.length) { const y0 = y; blocos(M.assoc, P + 26, w - 26, { s: 27, g: 12, w: 500 }); const y1 = y - 6; ops.push(() => { c.fillStyle = K.b; c.fillRect(P, y0, 6, y1 - y0); }); y += 22; }
+    blocos(M.stem, P, w, { s: 29, g: 14, w: 500 }); y += 10;
+    M.opts.forEach((B, i) => {
+      const y0 = y, g = i === M.gab, r = i === M.marc && M.gab >= 0 && !g, m = i === M.marc, k = ops.length; y += 15; const yt = y; blocos(B, P + 84, w - 104, { s: 28, g: 0, w: 500 });
+      const rot = [g ? '✓ Resposta certa' : '', m ? (r ? '✗ ' : '') + 'Eu marquei esta' : ''].filter(Boolean).join(' · '); if (rot) texto(rot, P + 84, w - 104, 24, { w: 700, c: g ? K.ok : r ? K.no : K.t });
+      y = Math.max(y, y0 + 58) + 14; const y1 = y;
+      ops.splice(k, 0, () => { postBox(c, P, y0, w, y1 - y0, 14, g ? K.ok : r ? K.no : m ? K.t : K.b); postBox(c, P + 2, y0 + 2, w - 4, y1 - y0 - 4, 12, g ? K.okB : r ? K.noB : '#FFFFFF'); c.font = fonte(28, 800); c.fillStyle = K.t; c.textAlign = 'left'; c.fillText(String.fromCharCode(65 + i) + ')', P + 24, yt + 30); }); y += 12;
+    });
+    if (M.nota) { y += 8; M.nota.split('\n').forEach(s => texto(s, P, w, 27, { w: 700 })); }
+    return { h: Math.ceil(y + P - 10), ops };
+  };
+  let W, r; for (W of [1200, 1500, 1900, 2300]) { r = monta(W); if (r.h <= W * 1.5) break; }
+  const e = Math.min(1, Math.sqrt(16e6 / (W * r.h)), 16000 / r.h); cv.width = Math.round(W * e); cv.height = Math.round(r.h * e); c.scale(e, e); c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, r.h); c.textBaseline = 'alphabetic'; r.ops.forEach(f => f());
+  return cv;
+}
+const _printImgs = {};
+function printImg(u) { return new Promise((ok, no) => { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.onload = () => ok(im); im.onerror = no; im.src = u; }); }
+/* Figura do Tec/Gran nunca é baixada por fetch: esse pedido leva o cabeçalho Origin, com o endereço deste site. O Chrome fotografa a própria guia, com a permissão da pessoa. Aqui só entram imagens guardadas no próprio site (data:). */
+async function printBaixar(u) {
+  if (!/^data:image\//i.test(u)) return false;
+  try { const r = await fetch(u, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return false; const b = await r.blob(), l = URL.createObjectURL(b); try { const im = await printImg(l); const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; cv.getContext('2d').drawImage(im, 0, 0); _printImgs[u] = cv; return true; } finally { URL.revokeObjectURL(l); } } catch (_) { return false; }
+}
+async function printCapturar(us) {
+  const md = navigator.mediaDevices; if (!md || !md.getDisplayMedia || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return;
+  showToast('Esta questão tem imagem. Clique em Permitir para ela entrar no print.');
+  let st = null, cx = null; const espera = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    st = await md.getDisplayMedia({ video: { displaySurface: 'browser', cursor: 'never', width: { ideal: Math.round(innerWidth * devicePixelRatio) }, height: { ideal: Math.round(innerHeight * devicePixelRatio) } }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+    const v = document.createElement('video'); v.muted = true; v.srcObject = st; await v.play();
+    cx = document.createElement('div'); cx.id = 'printTela'; cx.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;border:12px solid #0B7A4B;display:flex;align-items:center;justify-content:center;'; document.body.appendChild(cx);
+    for (const u of us) {
+      let im; try { im = await printImg(u); } catch (_) { continue; }
+      cx.replaceChildren(im); await espera(450);
+      const lg = document.documentElement.clientWidth; /* sem a barra de rolagem */
+      const e = Math.min((lg - 80) / im.naturalWidth, (innerHeight - 60) / im.naturalHeight, 2); im.style.cssText = `width:${im.naturalWidth * e}px;height:${im.naturalHeight * e}px;flex:none;`; await espera(450);
+      const k = v.videoWidth / innerWidth, r = im.getBoundingClientRect(), t = document.createElement('canvas'), g = t.getContext('2d', { willReadFrequently: true }); t.width = v.videoWidth; t.height = v.videoHeight; g.drawImage(v, 0, 0);
+      /* confere a moldura verde: se não for esta guia, não usa */
+      const verde = (x, y) => { const p = g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data; return Math.abs(p[0] - 11) < 40 && Math.abs(p[1] - 122) < 40 && Math.abs(p[2] - 75) < 40; };
+      if (![[5, innerHeight / 2], [lg - 6, innerHeight / 2], [innerWidth / 2, 5], [innerWidth / 2, innerHeight - 6]].every(p => verde(p[0], p[1]))) continue;
+      const cv = document.createElement('canvas'); cv.width = Math.round(r.width * k); cv.height = Math.round(r.height * k); cv.getContext('2d').drawImage(t, r.left * k, r.top * k, r.width * k, r.height * k, 0, 0, cv.width, cv.height); _printImgs[u] = cv;
+    }
+  } catch (_) { /* a pessoa não permitiu: o print sai com o aviso no lugar da imagem */ } finally { if (cx) cx.remove(); if (st) st.getTracks().forEach(t => t.stop()); }
+}
+let _printBlob = null, _printOcup = false;
+async function printMontar(M) {
+  const us = [...new Set([M.assoc, M.stem, ...M.opts].flat().filter(b => b.t === 'img').map(b => b.u))], falta = () => us.filter(u => !_printImgs[u]);
+  await Promise.all(falta().map(printBaixar)); if (falta().length) await printCapturar(falta());
+  if (document.fonts) await Promise.all([500, 700, 800].map(w => document.fonts.load(`${w} 28px Inter`).catch(() => 0)));
+  const cv = printDesenhar(M, _printImgs), b = await new Promise(r => cv.toBlob(r, 'image/png')); if (!b) throw Error('sem imagem');
+  return { b, falta: falta().length };
+}
+async function printQuestao(tipo, id, btn) {
+  if (_printOcup) return; const M = printModelo(tipo, id); if (!M) { showToast('Não encontrei esta questão.'); return; }
+  _printOcup = true; if (btn) btn.disabled = true;
+  try {
+    const pronto = printMontar(M); let ok = false;
+    /* o iPhone só aceita copiar se o pedido sair no próprio toque: por isso a imagem vai como promessa */
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pronto.then(r => r.b) })]); ok = true; } catch (_) { /* tenta de novo com a imagem pronta */ }
+    const r = await pronto; _printBlob = r.b;
+    if (!ok) { try { window.focus(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': r.b })]); ok = true; } catch (_) { /* mostra a imagem para copiar */ } }
+    if (ok) showToast(r.falta ? 'Print copiado, mas sem a imagem da questão.' : 'Print copiado! Agora é só colar na IA.'); else printMostrar();
+  } catch (_) { showToast('Não deu para montar o print desta questão.'); }
+  finally { _printOcup = false; if (btn) btn.disabled = false; }
+}
+function printMostrar() {
+  const u = URL.createObjectURL(_printBlob); setTimeout(() => URL.revokeObjectURL(u), 600000);
+  openModal(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;"><h3 style="margin:0;">Print da questão</h3><button class="btn btn-soft btn-sm" onclick="closeModal()">Fechar</button></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;"><button class="btn btn-primary" onclick="printCopiar()">Copiar imagem</button><a class="btn btn-outline" href="${u}" download="questao.png">Baixar imagem</a></div><img src="${u}" alt="Print da questão" style="width:100%;border:1px solid var(--border);border-radius:10px;" />`);
+}
+function printCopiar() { navigator.clipboard.write([new ClipboardItem({ 'image/png': _printBlob })]).then(() => { closeModal(); showToast('Print copiado! Agora é só colar na IA.'); }).catch(() => showToast('Não deu para copiar aqui. Use Baixar imagem.')); }
 /* ==================== QUESTÕES DE HOJE ====================
    O site sugere quantas questões reais fazer de cada assunto e a pessoa muda como quiser. O que foi feito aqui, no Tec ou no Gran conta sozinho. */
 let _qd = null;
@@ -12534,6 +12993,7 @@ function renderSimExamResult() {
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 ${isOk ? `<button type="button" class="btn ${isGuess ? 'btn-soft' : 'btn-outline'} btn-sm" style="padding:2px 8px;font-size:11px;" onclick="toggleSimResultGuess(${i})">${isGuess ? '🎯 Chutei ✓' : '🎯 Marcar chute'}</button>` : ''}
+                ${printBtn('s', i, true)}
                 <span class="badge ${badgeCls}">${badgeTxt}</span>
               </div>
             </div>
@@ -13119,6 +13579,7 @@ function renderErrors(){
       </details>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${errorHasClickableQ(e, _errPracticeIds) ? `<button class="btn btn-primary btn-sm" onclick="redoErrorInBank('${e.id}')">Refazer no banco →</button>` : '<span class="badge neutral" style="font-size:10.5px;" title="Erro registrado sem a questão com alternativas: revise o conceito aqui.">Erro de conceito</span>'}
+        ${printBtn('e', e.id, true)}
         <button class="btn btn-soft btn-sm" onclick="openAiReviewForError('${e.id}')" title="Gerar revisão conceitual deste erro e atualizar status após revisar">📖 Revisar conceito</button>
         <button class="btn btn-outline btn-sm" onclick="openAiForError('${e.id}')" title="Gerar prompt de questões inéditas sobre este conceito/assunto"><i data-lucide="sparkles" style="width:13px;height:13px;"></i>Gerar questões</button>
         <button class="btn btn-sm" style="${st==='rev'?'background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn);font-weight:700;':'background:var(--success-bg);color:var(--success);border:1px solid var(--success);font-weight:700;'}" onclick="toggleErr('${e.id}')">${st==='rev'?'Reabrir (volta a pendente)':'Marcar como superado'}</button>

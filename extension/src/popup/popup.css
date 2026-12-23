@@ -666,3 +666,47 @@ input:checked + .slider::before {
 .sep {
   color: var(--border);
 }
+
+/* Print da questão */
+.print-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.print-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 13px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  background: var(--primary);
+  color: #fff;
+}
+
+.print-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.print-btn.falta {
+  background: #B45309;
+}
+
+.print-msg {
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text);
+}
+
+.print-img {
+  width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

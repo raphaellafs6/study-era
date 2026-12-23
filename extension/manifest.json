@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "StudyEra — Assistente Pessoal",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Assistente pessoal de estudos sincronizado com o StudyEra.",
   "permissions": [
     "storage",
@@ -17,6 +17,14 @@
   "background": {
     "service_worker": "src/background.js",
     "type": "module"
+  },
+  "commands": {
+    "print-questao": {
+      "suggested_key": {
+        "default": "Alt+Q"
+      },
+      "description": "Copiar print da questão"
+    }
   },
   "action": {
     "default_title": "StudyEra — Captura de Questões",

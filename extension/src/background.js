@@ -6,6 +6,7 @@ import {
   MAIN_STATE_DOC,
   DEFAULT_SETTINGS
 } from "./config.js";
+import { fazerPrint } from "./print.js";
 
 const MAX_HISTORY = 50;
 const SYNC_COOLDOWN_MS = 2 * 60 * 1000;
@@ -1059,8 +1060,30 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
+/* Atalho (Alt+Q): tira o print e copia, sem precisar abrir a extensão */
+chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== "print-questao") return;
+  const r = await fazerPrint(tab).catch((e) => ({ ok: false, error: String(e && e.message) }));
+  let copiou = false;
+  if (r.ok) {
+    const c = await chrome.tabs.sendMessage(tab.id, { type: "PRINT_COPY", png: r.png }).catch(() => null);
+    copiou = Boolean(c && c.ok);
+  }
+  chrome.runtime.sendMessage({ type: "PRINT_ATALHO", r: { ok: r.ok, error: r.error, falta: r.falta, copiou } }).catch(() => {});
+  if (!r.ok || !copiou) await flashBadge("!", "#DC2626");
+  else await flashBadge(r.falta ? (r.falta === "cima" ? "↑" : "↓") : "COP", r.falta ? "#D97706" : "#16A34A");
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== "object") return;
+
+  if (msg.type === "PRINT_FAZER") {
+    chrome.tabs.get(msg.tabId)
+      .then(fazerPrint)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
 
   if (msg.type === "QUESTION_ANSWERED" && msg.data) {
     handleQuestionAnswered(msg.data, Boolean(msg.manual))
