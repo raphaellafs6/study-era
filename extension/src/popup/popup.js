@@ -23,6 +23,7 @@ const els = {
   pageMap: document.getElementById("pageMap"),
   indexSummary: document.getElementById("indexSummary"),
   btnSyncIndex: document.getElementById("btnSyncIndex"),
+  statPct: document.getElementById("statPct"),
   statTotal: document.getElementById("statTotal"),
   statOk: document.getElementById("statOk"),
   statErr: document.getElementById("statErr"),
@@ -288,17 +289,24 @@ async function loadState() {
   els.cfgCargo.value = settings.cargoOverride || "";
 
   const today = todayISO();
+  let totalNum = 0, okNum = 0, errNum = 0;
   if (dailyStats && dailyStats.date === today) {
-    els.statTotal.textContent = String(Number(dailyStats.total) || 0);
-    els.statOk.textContent = String(Number(dailyStats.ok) || 0);
-    els.statErr.textContent = String(Number(dailyStats.err) || 0);
+    totalNum = Number(dailyStats.total) || 0;
+    okNum = Number(dailyStats.ok) || 0;
+    errNum = Number(dailyStats.err) || 0;
   } else {
     const todayItems = history.filter((h) => h.date === today && !h.savedOnly && !h.recapture);
-    const okCount = todayItems.filter((h) => h.correct && !h.doubt).length;
-    const errCount = todayItems.filter((h) => !h.correct || h.doubt).length;
-    els.statTotal.textContent = String(todayItems.length);
-    els.statOk.textContent = String(okCount);
-    els.statErr.textContent = String(errCount);
+    okNum = todayItems.filter((h) => h.correct && !h.doubt).length;
+    errNum = todayItems.filter((h) => !h.correct || h.doubt).length;
+    totalNum = todayItems.length;
+  }
+  els.statTotal.textContent = String(totalNum);
+  els.statOk.textContent = String(okNum);
+  els.statErr.textContent = String(errNum);
+  if (els.statPct) {
+    const pct = totalNum > 0 ? Math.round((okNum / totalNum) * 100) : null;
+    els.statPct.textContent = pct === null ? "—" : `${pct}%`;
+    els.statPct.className = "stats-pct " + (pct === null ? "pct-neutral" : pct >= 80 ? "pct-ok" : pct >= 60 ? "pct-warn" : "pct-err");
   }
 
   const canMarkDoubt = Boolean(lastFullCapture && !lastFullCapture.savedOnly && lastFullCapture.correct && !lastFullCapture.doubt);
@@ -448,8 +456,7 @@ printEls.btn.addEventListener("click", async () => {
   try {
     const r = await chrome.runtime.sendMessage({ type: "PRINT_FAZER", tabId: tab.id });
     if (r && r.ok) {
-      printEls.img.src = r.png;
-      printEls.img.classList.remove("hidden");
+      printEls.img.classList.add("hidden");
       try {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": await (await fetch(r.png)).blob() })]);
       } catch (_) {

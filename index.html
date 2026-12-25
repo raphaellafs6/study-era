@@ -8626,6 +8626,113 @@ function buildHomeCharts() {
   buildNotaChart('chartHomeEvo', 'homeEvo', 10);
 }
 
+let simPlayState = { pt: 8, mat: 7, esp: 15 };
+function _calcSimPlay() {
+  const pt = Math.max(0, Math.min(10, Number(simPlayState.pt) || 0));
+  const mat = Math.max(0, Math.min(10, Number(simPlayState.mat) || 0));
+  const esp = Math.max(0, Math.min(20, Number(simPlayState.esp) || 0));
+  const qTot = pt + mat + esp;
+  const ptPts = +(pt * 2.5).toFixed(1);
+  const matPts = +(mat * 2.5).toFixed(1);
+  const espPts = +(esp * 2.5).toFixed(1);
+  const nota = +(qTot * 2.5).toFixed(1);
+  return { pt, mat, esp, qTot, ptPts, matPts, espPts, nota };
+}
+function setSimPlayVal(key, val) {
+  simPlayState[key] = Number(val) || 0;
+  updateSimPlaygroundUI();
+}
+function applyCurrentPerfToSimPlay() {
+  const sq = typeof getCombinedSubjQ === 'function' ? getCombinedSubjQ(viewEx()) : {};
+  const pct = s => { const [a, n] = sq[s] || [0, 0]; return n ? a / n : 0.7; };
+  const espA = ((sq['Específicos'] || [0, 0])[0] + (sq['Informática'] || [0, 0])[0]);
+  const espN = ((sq['Específicos'] || [0, 0])[1] + (sq['Informática'] || [0, 0])[1]);
+  simPlayState.pt = Math.round(pct('Português') * 10);
+  simPlayState.mat = Math.round(pct('Matemática') * 10);
+  simPlayState.esp = Math.round((espN ? espA / espN : 0.7) * 20);
+  ['pt','mat','esp'].forEach(k => { const el = document.getElementById('simPlayRange_' + k); if (el) el.value = simPlayState[k]; });
+  updateSimPlaygroundUI();
+}
+function updateSimPlaygroundUI() {
+  const d = _calcSimPlay();
+  const nEl = document.getElementById('simPlayNota');
+  const qEl = document.getElementById('simPlayQCount');
+  const stEl = document.getElementById('simPlayStatus');
+  if (nEl) {
+    nEl.textContent = d.nota.toFixed(1).replace('.', ',');
+    nEl.style.color = d.nota >= 90 ? '#16A34A' : (d.nota >= 50 ? '#D97706' : '#DC2626');
+  }
+  if (qEl) qEl.textContent = `${d.qTot} / 40 questões (${Math.round((d.qTot / 40) * 100)}%)`;
+  if (stEl) {
+    if (d.nota >= 90) stEl.innerHTML = '<span class="badge success">Acima da meta (90+)!</span>';
+    else if (d.nota >= 50) stEl.innerHTML = `<span class="badge warn">Acima do corte (50) · faltam ${Math.ceil((90 - d.nota) / 2.5)} q p/ 90</span>`;
+    else stEl.innerHTML = `<span class="badge danger">Abaixo do corte (50) · faltam ${Math.ceil((50 - d.nota) / 2.5)} q p/ 50</span>`;
+  }
+  const setLbl = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
+  setLbl('simPlayVal_pt', `${d.pt}/10 (${d.ptPts.toFixed(1).replace('.', ',')} pts)`);
+  setLbl('simPlayVal_mat', `${d.mat}/10 (${d.matPts.toFixed(1).replace('.', ',')} pts)`);
+  setLbl('simPlayVal_esp', `${d.esp}/20 (${d.espPts.toFixed(1).replace('.', ',')} pts)`);
+  if (charts.simPlay) {
+    charts.simPlay.data.datasets[0].data = [d.ptPts, d.matPts, d.espPts, d.nota];
+    charts.simPlay.data.datasets[0].backgroundColor[3] = d.nota >= 90 ? '#16A34A' : (d.nota >= 50 ? '#F59E0B' : '#DC2626');
+    charts.simPlay.update('none');
+  }
+}
+function buildSimPlayChart() {
+  const el = document.getElementById('chartSimPlay');
+  if (!el || typeof Chart === 'undefined') return;
+  destroyChart('simPlay');
+  const d = _calcSimPlay();
+  const txt = getCss('--text-muted') || '#64748B', grid = getCss('--border') || '#E2E8F0';
+  const totalCol = d.nota >= 90 ? '#16A34A' : (d.nota >= 50 ? '#F59E0B' : '#DC2626');
+  const REF_LINES = {
+    id: 'simPlayRefLines',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: ca, scales: { y } } = chart;
+      ctx.save();
+      [[50, '#DC2626', 'Corte 50'], [90, '#16A34A', 'Meta 90']].forEach(([val, col, lbl]) => {
+        const yp = y.getPixelForValue(val);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(ca.left, yp);
+        ctx.lineTo(ca.right, yp);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.font = '700 10px Inter, system-ui, sans-serif';
+        ctx.fillText(lbl, ca.right - 46, yp - 4);
+      });
+      ctx.restore();
+    }
+  };
+  charts.simPlay = new Chart(el, {
+    type: 'bar',
+    data: {
+      labels: ['Português (25)', 'Matemática (25)', 'Específicos (50)', 'Nota Total (100)'],
+      datasets: [{
+        data: [d.ptPts, d.matPts, d.espPts, d.nota],
+        backgroundColor: ['#7C3AED', '#2563EB', '#C026D3', totalCol],
+        borderRadius: 8,
+        barPercentage: 0.55
+      }]
+    },
+    plugins: [REF_LINES],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${Number(c.raw).toFixed(1).replace('.', ',')} pontos` } }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: txt, font: { size: 11 } } },
+        y: { min: 0, max: 100, grid: { color: grid }, ticks: { color: txt, stepSize: 25, callback: v => v + ' pts' } }
+      }
+    }
+  });
+}
+
 let anaTab = 'geral';
 function setAnaTab(t, btn) { anaTab=t; btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); renderAnalytics(); }
 let tempoPeriod = 'dia'; // dia | semana | mes
@@ -9480,8 +9587,50 @@ function renderAnalytics() {
             </ul>
           </details>`;
         })()}
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <div class="card-title">Simulador interativo de nota · Prova de 100 pontos</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Arraste os controles para simular quantas questões precisa acertar em cada matéria (40 questões · 2,5 pts cada · vale para os dois cargos)</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="applyCurrentPerfToSimPlay()">Usar meu % atual</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="simPlayState={pt:9,mat:9,esp:18};['pt','mat','esp'].forEach(k=>{const e=document.getElementById('simPlayRange_'+k);if(e)e.value=simPlayState[k];});updateSimPlaygroundUI();">Meta 90 (36q)</button>
+          </div>
+        </div>
+        <div class="grid-2" style="gap:18px;align-items:center;">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Nota simulada</div>
+                <div style="display:flex;align-items:baseline;gap:6px;">
+                  <span id="simPlayNota" class="font-display tabular" style="font-size:36px;font-weight:800;line-height:1.1;">75,0</span>
+                  <span style="font-size:13px;color:var(--text-muted);font-weight:600;">/ 100 pts</span>
+                </div>
+                <div id="simPlayQCount" class="tabular" style="font-size:12px;color:var(--text-muted);margin-top:2px;">30 / 40 questões (75%)</div>
+              </div>
+              <div id="simPlayStatus"></div>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><strong>Português</strong><span class="tabular" id="simPlayVal_pt">8/10 (20,0 pts)</span></div>
+              <input type="range" id="simPlayRange_pt" min="0" max="10" step="1" value="${simPlayState.pt}" oninput="setSimPlayVal('pt',this.value)" style="width:100%;accent-color:#7C3AED;cursor:pointer;" />
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><strong>Matemática</strong><span class="tabular" id="simPlayVal_mat">7/10 (17,5 pts)</span></div>
+              <input type="range" id="simPlayRange_mat" min="0" max="10" step="1" value="${simPlayState.mat}" oninput="setSimPlayVal('mat',this.value)" style="width:100%;accent-color:#2563EB;cursor:pointer;" />
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><strong>Conhecimentos Específicos</strong><span class="tabular" id="simPlayVal_esp">15/20 (37,5 pts)</span></div>
+              <input type="range" id="simPlayRange_esp" min="0" max="20" step="1" value="${simPlayState.esp}" oninput="setSimPlayVal('esp',this.value)" style="width:100%;accent-color:#C026D3;cursor:pointer;" />
+            </div>
+          </div>
+          <div class="chart-box" style="height:250px;"><canvas id="chartSimPlay"></canvas></div>
+        </div>
       </div>`;
     setTimeout(()=>{
+      updateSimPlaygroundUI();
+      buildSimPlayChart();
       if (isS) buildNotaChart('chartAna2', 'ana2');
       const rEl = document.getElementById('chartAna1');
       if (rEl && radarGeral.length >= 3) {
