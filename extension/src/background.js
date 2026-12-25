@@ -386,6 +386,14 @@ async function getStore() {
   };
 }
 
+async function setActionBadge(text, color) {
+  await chrome.action.setBadgeText({ text });
+  await chrome.action.setBadgeBackgroundColor({ color });
+  if (chrome.action.setBadgeTextColor) {
+    await chrome.action.setBadgeTextColor({ color: "#FFFFFF" });
+  }
+}
+
 async function refreshBaseBadge(enabledOverride, currentViewOverride) {
   if (Date.now() < flashActiveUntil) return;
   const store = await getStore();
@@ -393,35 +401,30 @@ async function refreshBaseBadge(enabledOverride, currentViewOverride) {
   const view = currentViewOverride !== undefined ? currentViewOverride : store.currentView;
 
   if (!enabled) {
-    await chrome.action.setBadgeText({ text: "" });
+    await setActionBadge("OFF", "#DC2626");
     return;
   }
 
   if (view && view.match && !view.justAnswered) {
     if (view.match.lastCorrect && !view.match.lastDoubt) {
-      await chrome.action.setBadgeText({ text: "JÁ✓" });
-      await chrome.action.setBadgeBackgroundColor({ color: "#16A34A" });
+      await setActionBadge("JÁ✓", "#16A34A");
       return;
     }
     if (view.match.lastDoubt) {
-      await chrome.action.setBadgeText({ text: "JÁ★" });
-      await chrome.action.setBadgeBackgroundColor({ color: "#D97706" });
+      await setActionBadge("JÁ★", "#D97706");
       return;
     }
-    await chrome.action.setBadgeText({ text: "JÁ!" });
-    await chrome.action.setBadgeBackgroundColor({ color: "#DC2626" });
+    await setActionBadge("JÁ!", "#DC2626");
     return;
   }
 
-  await chrome.action.setBadgeText({ text: "ON" });
-  await chrome.action.setBadgeBackgroundColor({ color: "#6554CF" });
+  await setActionBadge("ON", "#16A34A");
 }
 
 async function flashBadge(text, color) {
   if (badgeResetTimer) clearTimeout(badgeResetTimer);
   flashActiveUntil = Date.now() + 2500;
-  await chrome.action.setBadgeText({ text });
-  await chrome.action.setBadgeBackgroundColor({ color });
+  await setActionBadge(text, color);
   badgeResetTimer = setTimeout(() => {
     flashActiveUntil = 0;
     refreshBaseBadge();
@@ -1043,6 +1046,11 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.settings && changes.settings.newValue) {
     const isNowEnabled = Boolean(changes.settings.newValue.enabled);
+    if (badgeResetTimer) {
+      clearTimeout(badgeResetTimer);
+      badgeResetTimer = null;
+    }
+    flashActiveUntil = 0;
     refreshBaseBadge(isNowEnabled);
     if (isNowEnabled) {
       syncSolvedIndexFromCloud(false).catch(() => {});
